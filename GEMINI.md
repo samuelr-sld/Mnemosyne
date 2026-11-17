@@ -1,46 +1,28 @@
 # GEMINI.md
 
-Guidance for Gemini CLI in this repository. Keep this file in sync with `CLAUDE.md`; only the
-"Gemini CLI notes" section differs. The sources of truth are
-"Hybrid AI Second Brain: Architecture Specification v2" (finalized 2026-11-16) for design decisions and
-"Implementation Roadmap v3.3 and Agent Task Delegation" (2026-11-17,
-`docs/Hybrid AI Second Brain Implementation Roadmap v3.3 and Agent Task Delegation.pdf`) for repo layout,
-guardrails G1-G8, lanes, task cards and schedule. Where the two differ, the newer roadmap wins and this
-file already reflects it. For any other disagreement between code and either document, stop and ask; do
-not silently pick one.
+Guidance for Gemini CLI in this repository. Everything except this intro, the lane section and (in `GEMINI.md`) the Gemini CLI notes is identical in `CLAUDE.md` and `GEMINI.md`; edit both together. Each agent reads only its own file.
 
-## READ FIRST: v3.3 overrides (supersede anything below that conflicts)
+## Sources and precedence
 
-Spec v2 is retired. Sources of truth are now `docs/spec-v3.2.txt` (design) and `docs/roadmap-v3.3.txt` (order of work, guardrails G1 to G8, task cards, checkpoints). If the two conflict, stop and ask; do not pick one. Everything below this block keeps applying (the four working principles, invariants, secrets rules, platform constraints, Gemini CLI notes) except where this table says otherwise.
+- `docs/spec-v3.2.txt` (design) and `docs/roadmap-v3.3.txt` (order of work, guardrails G1 to G8, lanes,
+  task cards, checkpoints) are the working copies of the v3.2 specification and the v3.3 roadmap. The
+  PDF in `docs/` is the original of the roadmap.
+- The roadmap wins on sequencing, ownership and guardrails, and where its R-table (roadmap Section 1)
+  explicitly overrides the spec (R10, R12, R14). Deviations Sam records in this file override the roadmap.
+  Any other conflict between spec and roadmap, or between either and the code: stop and ask Sam. Do not
+  silently pick one.
 
-| Topic | Old text below | Now |
-| --- | --- | --- |
-| Repo layout | single `src/` tree | pnpm monorepo: `packages/shield`, `packages/contracts`, `apps/web`, `apps/extension`, `eval/` |
-| Package manager | npm | pnpm |
-| Protection level | `regex_only`, "Reduced protection" badge | `rules_only`, "Rules only" badge |
-| Nano pass | detects names, addresses and more | add-only: may add detections, never remove a rules detection |
-| Branded type | produced inside `src/ai/shield/` | declared once in `packages/contracts`; minted only by `mintSanitized()` in `packages/shield`; UI code never creates sanitized text |
-| Egress gate | `egressGate.ts` | `EgressService` (G6) plus the Egress Gate modal in the UI |
-| MVP scope | 8 features incl. Config scanner and Rotate-key | Capture, Extension inbox, Shield, Ask (Nano-first, "Improve with cloud"), Synthesize, Safe Copy, Trace, Constellation (timeboxed). Config scanner and Rotate-key are cut to the roadmap. Extension: E1 MVP, E2 target, E3 stretch |
-| URL capture | none | links saved as URL, title and note, never fetched; the extension reads page text on device |
-| Ask without Nano | offer cloud Ask via the gate | same; the screen must never be a dead end, and Ask never falls back to the cloud automatically |
-| Schedule | Nov 16 to 30 list below | roadmap Sections 3 and 5; feature freeze end of Nov 27 |
+Recorded deviations:
 
-**Evaluation isolation.** Do not read `eval/`. It is also listed in `.geminiignore`.
-
-**Style.** No em-dashes in docs, comments or UI copy.
-
-## Lane: you are the FE agent
-
-A separate BE agent (Claude Code, in another worktree) works in parallel. Ignore `CLAUDE.md`.
-
-- **You own:** `apps/web/src/features/**`, `apps/web/src/app/`, `apps/web/src/components/`, `apps/web/src/mocks/`, `apps/extension/popup/`, `apps/extension/guard/`, and the spike files your cards name (`docs/spikes/03-*`, `spikes/03-guard/`).
-- **You never touch:** `packages/shield`, the Dexie schema, `hybridRouter.ts`, service worker logic, `apps/extension/manifest.json`, `apps/extension/serviceWorker.ts`, `firebase.json`, `eval/`.
-- **Contracts are read-only for you.** Types and service interfaces come from `packages/contracts`. If you need a change, write a note in `docs/contract-changes/` and stop; Sam approves it.
-- **Mocks first.** Implement every service interface as a mock in `apps/web/src/mocks/` with seeded data. UI code talks only to the service interfaces. Never call Firebase, `getAI`, `LanguageModel`, Dexie or `chrome.runtime` directly from UI code.
-- **UI rules from the guardrails:** Approve and Send in the Egress Gate stays disabled while unresolved re-scan findings exist; memories with `injectionFlag` need a blocking acknowledgement; the Trace panel shows real `InferenceResult` fields only; the extension guard never edits the host page's input, never blocks sending, and renders inside a Shadow DOM root.
-- **Branches:** one branch per task card, in your own worktree, named with the lowercase card ID (example: `p0-fe-01`). The standing rule below still holds: do not commit or push unless Sam asks. Sam merges.
-- **Sign-ins:** when a check needs a signed-in site, stop and tell Sam what to do. Never ask for or type credentials, and never send a real chat message. Never invent observations.
+- BE owns `eval/runner/` and `eval/results/` only, because roadmap Section 4 rule 6 excludes `eval/` from
+  the Shield agent's workspace (the Section 4 table gives the BE lane all of `eval/`).
+- `docs/contract-changes/` and `docs/spikes/` paths exist although the roadmap does not name them.
+- Sam, not the BE agent, runs the first-contact evaluations (the run steps of cards P1-BE-02 and
+  P1-BE-07). The BE agent builds the runner against a hand-written fixture and receives only the
+  aggregate results.
+- After the first-contact scores are saved, Sam copies `eval/` into the repo and lifts the deny rules in
+  `.claude/settings.json`. From then on the BE agent may read the dataset to tune, and every tuned score
+  is reported as in-sample (spec Section 7.4). Roadmap Section 4 rule 6 applies until then.
 
 ## Project
 
@@ -52,14 +34,18 @@ user. Hosted PWA for desktop Chrome, built for the Web/Chrome track of #BuildHyb
 (Firebase AI Logic). Solo developer.
 
 - Headline features: Shield, Egress gate, Safe Copy.
-- Supporting features: Capture, Ask, Synthesize (the memory the firewall protects).
+- Supporting features: Capture, Ask, Synthesize, the Memory Constellation and the companion extension
+  (the memory the firewall protects).
 - Primary user: student and indie developers using AI coding agents. Secondary: researchers.
 - Privacy claim (use this wording, never stronger): "Nothing leaves the device without local
   scrubbing and user approval." Never claim zero PII leaves the device.
 
 **Hard deadline:** Nov 30, 2026, 2:00 PM PST (Dec 1, 6:00 AM PHT). Target is one day early.
 
-## Stack
+Dev machine: Windows laptop, i5 12th gen, 16 GB RAM, RTX 3050 Ti 4 GB. Nano may need the CPU path;
+check `chrome://on-device-internals`.
+
+## Stack and commands
 
 - React 19, TypeScript (strict), Vite, Tailwind, deployed as a PWA to Firebase Hosting. pnpm workspace
   monorepo: `apps/web`, `apps/extension` (MV3 Chrome extension), `packages/contracts`, `packages/shield`.
@@ -71,9 +57,7 @@ user. Hosted PWA for desktop Chrome, built for the Web/Chrome track of #BuildHyb
 - App Check: reCAPTCHA Enterprise in production, debug token on localhost.
 - License: Apache-2.0.
 
-## Commands
-
-The repo may not be scaffolded yet. Once it is, keep this section accurate.
+The repo may not be scaffolded yet. Once it is, keep this block accurate.
 
 ```bash
 pnpm install
@@ -116,10 +100,9 @@ Minimum code that solves the problem. Nothing speculative.
   Nano JSON parsing and network calls fail in practice, so those do get handled.)
 - If 200 lines could be 50, rewrite it. Ask: "Would a senior engineer call this overcomplicated?"
 
-In this project: brute-force dot product, not a vector database; plain functions for the regex
-and Nano passes, not a strategy-pattern plugin system; a static table for rotate-key links.
-Complexity is added when a real requirement appears, not before. A 14-day deadline makes this
-doubly important.
+In this project: brute-force dot product, not a vector database; plain functions for the rules
+and Nano passes, not a strategy-pattern plugin system. Complexity is added when a real requirement
+appears, not before.
 
 ### 3. Surgical changes
 
@@ -155,30 +138,13 @@ a check passed without running it.
 
 - Add or update unit tests for every Shield, router or gate change.
 - Do not commit or push unless asked.
+- Style: no em-dashes in docs, comments or UI copy.
+- Hardware steps: when a check needs Sam's own Chrome or laptop (Nano, loading the extension), build
+  the harness and exact steps, leave measured cells as `TODO(Sam)`, and say so. Never invent
+  measurements or observations.
 
 These guidelines are working if diffs contain fewer unnecessary changes, fewer rewrites happen
 because of overcomplication, and clarifying questions come before implementation, not after mistakes.
-
-## Roadmap v3.3 operating rules
-
-Work is split into a BE lane and an FE lane with disjoint write access; the integrator (Sam) approves
-contracts and signs off checkpoints. If the lane or task card is not stated, ask.
-
-- BE lane writes: `packages/shield`, `packages/contracts`, `apps/web/src/{memory,ai,services}/`,
-  `apps/web/src/sw.ts`, `apps/extension/serviceWorker.ts`, `apps/extension/manifest.json`, `eval/`,
-  `firebase.json`. Never touches `.tsx`, CSS or Shadow DOM markup.
-- FE lane writes: `apps/web/src/{features,app,components,mocks}/`, `apps/extension/{popup,guard}/`.
-  Never touches Shield rules, the Dexie schema, the router or service-worker logic.
-- One branch per task card, named by its ID (for example `p1-be-06`). Each PR cites its acceptance
-  criteria and the guardrails it touches. No card from the next phase merges before the checkpoint
-  is signed off.
-- G8 contract freeze: types in `packages/contracts` are frozen at CP0 (Nov 18, tag v1). A change needs
-  an integrator-approved contract-change note; both lanes rebase the same day.
-- Evaluation isolation: the 200-prompt dataset is generated and SHA-256-hashed in a separate session
-  (P0-EV-01) before any Shield code exists. Shield work never reads `eval/`; its tests use
-  hand-written fixtures. Only the evaluation runner (P1-BE-02) reads the dataset.
-- FE builds against mocks in `apps/web/src/mocks/`; `services/index.ts` switches mock and real.
-- Feature freeze at CP4 (end of Nov 27). After it, only hotfixes tied to the judge-test checklist merge.
 
 ## Non-negotiable invariants
 
@@ -197,7 +163,7 @@ These are the product. Breaking one is a bug even if tests pass.
    'ONLY_IN_CLOUD')`. No other module calls the model.
 4. **Everything through Firebase AI Logic.** All generative calls use `getGenerativeModel` from
    `firebase/ai`. Never call Chrome's `LanguageModel` directly.
-5. **Every cloud-bound request passes the Egress gate:** sanitize the user's prompt, regex re-scan
+5. **Every cloud-bound request passes the Egress gate:** sanitize the user's prompt, rules re-scan
    the assembled payload, show the preview drawer, allow manual redaction, require approval, write
    the `EgressLog` entry (`egressLogs` table) before sending. Text edited in the gate is re-scanned
    before re-minting. Memories with `injectionFlag === true` cannot enter the gate without explicit
@@ -209,11 +175,32 @@ These are the product. Breaking one is a bug even if tests pass.
    `maximumFileSizeToCacheInBytes` above the 2 MiB default).
 8. **Trace is real.** Every model call returns `{ text, requestedMode, inferenceSource, latencyMs }`.
    The Trace panel shows real pipeline events only, never model-generated "reasoning steps".
-9. **Fixed extension identity (G7).** The public key sits in `manifest.json`, the derived ID in
+9. **Fixed extension identity.** The public key sits in `manifest.json`, the derived ID in
    `VITE_EXTENSION_ID`, and `key.pem` is in `.gitignore` and never committed. The extension service
    worker validates `sender.origin` on every external message.
 
-## Architecture
+### Guardrails G1 to G8 (detail: roadmap Section 2)
+
+- G1 compiler-enforced routing: invariants 1 to 3.
+- G2 lazy App Check: `ensureAppCheck()` is a singleton called only inside `runCloudCapable`, so offline
+  Ask works; warm the token when the Egress gate opens; verify ordering against an earlier `getAI()` call.
+- G3 transaction discipline: finish the rules and Nano passes before opening a Dexie transaction; never
+  await a Nano call, fetch, worker message or timer inside one; a single `rw` transaction over `memories`,
+  `entities` and `chunks` resolves placeholders and inserts; `entities.value` has a unique index and a
+  `ConstraintError` triggers a re-read.
+- G4 offset integrity: sort matches by start, then length descending; overlaps mask the union span; the
+  hard tier beats the soft tier.
+- G5 tolerant re-hydration: match placeholders ignoring case, brackets, backticks and spacing; flag
+  unknown placeholders visibly; escape literal placeholder patterns in source text at ingestion.
+- G6 egress integrity: invariant 5.
+- G7 fixed extension identity: invariant 9.
+- G8 contract freeze: `packages/contracts` is frozen at CP0; a change needs a note in
+  `docs/contract-changes/` approved by Sam, and both lanes rebase the same day.
+
+## Architecture, Shield and routing
+
+Ownership follows roadmap Section 4. `README.md` and `main` belong to the integrator (Sam); neither
+lane edits `README.md`.
 
 ```
 apps/web/src/
@@ -222,54 +209,56 @@ apps/web/src/
   services/             # BE: Memory/Ask/Egress/Synthesize/Inbox/GraphService; index.ts mock/real switch
   sw.ts                 # BE: service worker (Workbox precache)
   features/             # FE: capture, vault, ask, synthesize, constellation, safeCopy, trace/TracePanel.tsx
-                        #     (configScanner has no task card in roadmap v3.3)
-  app/ components/ mocks/   # FE
+  app/ components/ mocks/   # FE (mocks implement every service interface)
 apps/extension/         # MV3: serviceWorker.ts, manifest.json (BE); popup/, guard/ (FE)
-packages/contracts/     # shared types frozen at v1: SanitizedText, MemoryItem, Chunk, Entity, EgressLog,
+packages/contracts/     # BE: shared types frozen at v1: SanitizedText, MemoryItem, Chunk, Entity, EgressLog,
                         # OutboxItem, ShieldResult, InferenceResult, extension message protocol
-packages/shield/        # rules pass, union-span merge, mintSanitized(), scanForGuard(), aliasForClipboard()
-eval/                   # evaluation dataset (hash-committed), runner results; BE-only, never read by Shield work
+packages/shield/        # BE: rules pass, union-span merge, mintSanitized(), scanForGuard(), aliasForClipboard()
+eval/runner/, eval/results/   # BE; the dataset, its scripts, hash and card belong to Sam (see Secrets)
+firebase.json           # BE
+docs/spikes/            # 00-nano, 01-outbox, 02-newline: BE; 03-guard: FE
+docs/contract-changes/  # contract-change notes (G8)
 ```
 
 The roadmap fixes directories, not file names, and does not say where the Nano pass and registry live;
 ask rather than guess.
 
-### Shield pipeline (sanitize on write, once per memory)
+The extension is a write-only outbox in `chrome.storage.session` (spec D3 and Section 5.1): it has no read
+path to memories. The web app drains it and acknowledges items after commit. The extension reads page text
+on the device; the app never fetches URLs.
 
-1. Regex pass: API keys, JWT/Bearer tokens, `.env` assignments, DB connection strings, emails,
-   phone numbers (incl. PH mobile formats), TIN, PhilSys, card numbers, private IPv4. Overlapping
-   matches mask the union span (sorted by start, then length descending; hard tier beats soft tier,
-   G4), and a Luhn check separates card numbers from PhilSys numbers.
-2. Nano pass (`ONLY_ON_DEVICE`, JSON schema): names, addresses, account identifiers, project codenames.
-3. Verification: accept an entity only if its string occurs in the source text after normalizing
-   whitespace and case; mask every occurrence, not just the first.
-4. Global registry: same value maps to the same placeholder across all memories. `entities.value`
-   has a unique index; a `ConstraintError` triggers a re-read.
-5. Store `rawText`, `sanitizedText`, `protection: 'full' | 'rules_only'`.
+### Shield pipeline (sanitize on write, once per memory; spec Section 7.1)
 
-Transaction discipline (G3): finish the rules pass and Nano pass before opening any Dexie transaction;
-one `rw` transaction over `memories`, `entities` and `chunks` then resolves placeholders and inserts.
-Never await a Nano call, fetch, worker message or timer inside a transaction (IndexedDB auto-commits
-and throws `PrematureCommitError`).
+1. Rules pass (scan7): API keys, JWT/Bearer tokens, `.env` assignments, DB connection strings, emails,
+   phone numbers (incl. PH mobile formats), TIN, PhilSys, card numbers, private IPv4. G4 union-span
+   masking applies, and a Luhn check separates card numbers from PhilSys numbers.
+2. Injection flag: text with an instruction-override phrase sets `injectionFlag`. Flagged memories are
+   stored but excluded from Ask retrieval until the user reviews and clears the flag (D12).
+3. Nano pass (`ONLY_ON_DEVICE`, JSON schema, add-only): names, addresses, account identifiers, project
+   codenames. It may add detections and never removes a rules detection.
+4. Verification: accept an entity only if its string occurs in the source text after normalizing
+   whitespace and case, and replace every occurrence (roadmap R10 overrides the spec's exact-string rule).
+5. Global registry: the same value maps to the same placeholder across all memories.
+6. Store `rawText`, `sanitizedText`, `protection: 'full' | 'rules_only'`, `injectionFlag`, provenance.
 
-Re-hydration (G5): match placeholders ignoring case, brackets, backticks and spacing; flag placeholders
-absent from `entities` visibly; escape literal placeholder patterns in source text at ingestion.
+Degraded mode: if Nano is unavailable or returns invalid JSON, keep the rules result, mark `rules_only`,
+and show the persistent "Rules only" badge. The app must stay fully usable.
 
-Degraded mode: if Nano is unavailable or returns invalid JSON, keep the rules-only result, mark
-`rules_only`, and show the persistent "Reduced protection" badge. The app must stay fully usable, and
-Ask offers the cloud option through the Egress gate instead of a dead end. If Spike 0 records a Nano
-no-go at CP0, Ask becomes cloud-first through the gate and the full tier is presented as conditional
-on supported hardware.
+Ask is Nano-first (D17). Cloud answers come only through the Egress gate with per-request user approval,
+via "Improve with cloud" or the opt-in "Use cloud answers by default" setting (off by default). Ask never
+falls back to the cloud automatically (spec 4.4.4). With Nano unavailable, Ask offers the gated cloud
+option and is never a dead end.
 
-### Routing table
+### Routing table (spec Table 8)
 
 | Workload | Input | Mode | On failure |
 | --- | --- | --- | --- |
-| Entity detection | raw chunk | `ONLY_ON_DEVICE` + schema | keep regex result, `rules_only` |
+| Entity detection | raw chunk | `ONLY_ON_DEVICE` + schema | keep the rules result, mark `rules_only` |
 | Title, tags, summary | sanitized | `PREFER_ON_DEVICE` | SDK cloud fallback (safe) |
-| Ask | raw top-k + question | `ONLY_ON_DEVICE` | offer cloud Ask via the gate |
+| Ask (default) | raw top-k + question | `ONLY_ON_DEVICE` | offer the cloud answer via the gate |
+| Ask, "Improve with cloud" or cloud-by-default setting | sanitized chunks + question, user-approved | `ONLY_IN_CLOUD` | fall back to the Nano answer when offline or cloud disabled |
 | Synthesize | sanitized, approved | `ONLY_IN_CLOUD` | disabled offline |
-| Embeddings | raw chunks | Transformers.js worker | BM25 (MiniSearch) |
+| Embeddings, Constellation | raw chunks | Transformers.js worker | BM25 (MiniSearch), `USE_BM25_FALLBACK` |
 
 ### Platform constraints to respect
 
@@ -278,29 +267,95 @@ on supported hardware.
   a two-line summary of the prior exchange, and the question.
 - `initializeDeviceModel()` needs a user gesture: call only from the "Enable on-device AI" button.
 - No token counting in hybrid mode: budget by characters (~4 chars/token) until Spike 0 records the
-  measured input quota, which then sets the Ask prompt budget. 800/100 chunker (~200-token chunks), k = 4.
-- Retrieval threshold starts at 0.45 and is calibrated from 20 labelled question pairs (P1-BE-05).
-  Constellation uses the mean vector per memory and 3 nearest neighbors, not a fixed similarity cutoff.
-- Initialize App Check lazily, before the first cloud call only, so offline Ask works (G2): an
-  `ensureAppCheck()` singleton called only inside `runCloudCapable`, token warmed when the Egress gate
-  opens. Verify ordering against an earlier `getAI()` call on Nov 25.
-- Hosted pages cannot fetch other sites (CORS): no URL capture in the web app.
-- Prompt API languages: English, Japanese, Spanish, German, French. Filipino text relies on regex.
+  measured input quota. 800/100 chunker (~200-token chunks), k = 4.
+- Retrieval threshold starts at 0.45; calibration is roadmap card P1-BE-05. Constellation uses the mean
+  vector per memory and 3 nearest neighbors, not a fixed similarity cutoff.
+- Hosted pages cannot fetch other sites (CORS): links are saved as URL, title and note without fetching.
+- Prompt API languages: English, Japanese, Spanish, German, French. Filipino text relies on the rules pass.
 
-## Scope guard
+## Scope
 
-MVP (8): Capture, Shield, Ask, Synthesize, Safe Copy, Trace, Config scanner, Rotate-key guidance.
-Roadmap v3.3 also schedules, as task cards: Egress gate UI, Vault, Inbox, extension E1 (clipper, Nov 26),
-minimal extension E2 (regex-only paste guard on one demo site, Nov 26) and Memory Constellation
-(Nov 27, 4-hour hard stop). If CP3 slips more than half a day, cut Constellation first and move E2 to
-the CP4 window. E3 ("Check against my memory" menu) is optional and only after submission.
-Config scanner and Rotate-key guidance have no task cards in roadmap v3.3: ask before starting them.
-Stretch (unscheduled): image capture. Cut: voice notes, animated CoT graph.
-Post-hackathon roadmap only: full paste guard, GLiNER PII model, MCP server, realistic pseudonyms,
-encryption at rest, open-source Shield package.
+- MVP (spec Table 4, with the roadmap task cards): Capture (paste, type, PDF and text files, links), extension
+  inbox, Vault, Shield, Egress gate, Ask, Synthesize, Safe Copy, Trace, and the Constellation (timeboxed).
+  Extension tiers (spec Table 5): E1 MVP, E2 target, E3 stretch.
+- Stretch, unscheduled: image capture. Cut: voice notes, animated reasoning graph.
+- Cut to the post-hackathon roadmap (spec D11 and Section 16): Config scanner, Rotate-key guidance, full
+  paste guard, GLiNER PII model, MCP server, realistic pseudonyms, encryption at rest, open-source Shield
+  package.
 
-Do not start stretch or post-hackathon work, add dependencies the roadmap does not name (it names
-pnpm, Vitest, ESLint, Workbox, pdfjs-dist, react-force-graph-2d), or add server-side code without asking.
+Do not start stretch, cut or post-hackathon work, add dependencies beyond the Stack section and those the
+roadmap names (pnpm, Vitest, ESLint, Workbox, pdfjs-dist, react-force-graph-2d), or add server-side code
+without asking.
+
+## Secrets and test data (this is a secret-scanning product)
+
+- Never read, print or edit `.env*`, `key.pem`, `firebase-debug.log` or any real credential file.
+- Never put real keys, tokens or personal data anywhere: code, tests, fixtures, docs, commit messages.
+- The 200-prompt evaluation set is synthetic (120 with planted secrets/PII, 80 clean).
+- Build realistic-looking fake secrets at runtime (for example `'sk-' + 'test' + 'FAKE'.repeat(10)`)
+  so GitHub push protection and other scanners do not flag the repo. This applies to code, tests and
+  fixtures you write. The frozen dataset is written by a separate session and may contain literal fake
+  keys; Sam handles any push-protection prompt.
+- Use obviously fake identities (for example "Juan Dela Cruz", `09170000000`) in fixtures.
+- Evaluation isolation (hard rule): the evaluation dataset file is not in this repo until Sam finishes the
+  first-contact run; only `eval/dataset.sha256` is committed. Never open `eval/dataset.json` or
+  `eval/source/` before then, including through Bash, Grep or Glob. The runner takes a `--dataset <path>`
+  argument and is built against a hand-written fixture, as are the Shield tests. Sam runs the first-contact
+  run. The dataset may be read only after Sam copies `eval/` into the repo and lifts the deny rule
+  (recorded deviations); any tuning is then reported as in-sample. Never change the deny rules in
+  `.claude/settings.json` or the `eval/` entry in `.geminiignore` yourself.
+
+## Evaluation targets (Shield)
+
+Run in `full`, `rules_only` and offline modes (spec Section 7.4). Record the first-contact score before any
+tuning (see Secrets and test data). Secret recall >= 95%;
+false-positive rate <= 5% on the 80 clean prompts; report name/address recall, precision, and median/p95
+on-device latency per 200-token chunk as measured. Never fabricate or round up results. Cards:
+roadmap P1-BE-02, P1-BE-07, P3-BE-01.
+
+## Schedule and checkpoints
+
+Phases, dates, task cards and checkpoint criteria: roadmap Sections 3, 5 and 6; spec Section 13 (schedule)
+and Section 14 (decision log). Feature freeze is CP4: after it only hotfixes tied to the judge-test checklist
+merge.
+
+- CP0 fallback (D17, roadmap Section 6): if CP0 records a Nano no-go, Ask becomes cloud-first through the Egress
+  gate with per-request user approval, and the full tier is presented as conditional on supported hardware.
+  Never a silent or automatic fallback.
+- Cut rule: if CP3 slips by more than half a day, cut the Constellation first, then move E2 to the CP4
+  window (roadmap Section 6).
+
+## Open questions (do not decide these in code)
+
+- Non-generative local embeddings outside Firebase AI Logic: open (spec Section 15); `USE_BM25_FALLBACK`
+  is ready.
+- Which cloud model for Synthesize beyond the default? Check the supported models list first.
+- Storage positioning for the README and pitch, and the app name: deferred (spec Sections 14 and 15).
+
+## Lane: you are the FE agent
+
+A separate BE agent (Claude Code, in another worktree) works in parallel. Sam is the integrator.
+
+- **You own** the paths tagged FE in the Architecture tree, and the spike note `docs/spikes/03-guard`
+  with its harness.
+- **You never edit** paths tagged BE, `packages/shield` (importing `scanForGuard` and `aliasForClipboard` is
+  expected), the Dexie schema, `hybridRouter.ts`, service worker logic, `eval/`, or `README.md`.
+- **Contracts are read-only for you.** Types and service interfaces come from `packages/contracts`. If you
+  need a change, write a note in `docs/contract-changes/` and stop; Sam approves it (G8).
+- **Mocks first.** Implement every service interface as a mock in `apps/web/src/mocks/` with seeded data.
+  UI code talks only to the service interfaces. In `apps/web`, never call Firebase, `getAI`, `LanguageModel`,
+  Dexie or `chrome.runtime` directly.
+- **Extension exception:** `apps/extension/popup` and `apps/extension/guard` may call
+  `chrome.runtime.sendMessage` for the internal message types defined in `packages/contracts` (capture,
+  pending count). They never call drain or ack.
+- **UI rules from the guardrails:** Approve and Send in the Egress gate stays disabled while unresolved
+  re-scan findings exist; memories with `injectionFlag` need a blocking acknowledgement; the Trace panel
+  shows real `InferenceResult` fields only; the extension guard never edits the host page's input, never
+  blocks sending, and renders inside a Shadow DOM root.
+- **Branches:** one branch per task card, in your own worktree, named with the lowercase card ID (example:
+  `p0-fe-01`). Each PR cites its acceptance criteria and the guardrails it touches. Sam merges.
+- **Sign-ins:** when a check needs a signed-in site, stop and tell Sam what to do. Never ask for or type
+  credentials, and never send a real chat message.
 
 ## Gemini CLI notes
 
@@ -312,46 +367,3 @@ pnpm, Vitest, ESLint, Workbox, pdfjs-dist, react-force-graph-2d), or add server-
 - List `.env*` and other credential files in `.geminiignore` so they are never loaded into context.
 - Do not run shell commands that deploy, delete data or push without explicit approval, even in
   YOLO or auto-accept mode.
-
-## Secrets and test data (this is a secret-scanning product)
-
-- Never read, print or edit `.env*`, `key.pem`, `firebase-debug.log` or any real credential file.
-- Never put real keys, tokens or personal data anywhere: code, tests, fixtures, docs, commit messages.
-- The 200-prompt evaluation set is synthetic (120 with planted secrets/PII, 80 clean).
-- Build realistic-looking fake secrets at runtime (for example `'sk-' + 'test' + 'FAKE'.repeat(10)`)
-  so GitHub push protection and other scanners do not flag the repo.
-- Use obviously fake identities (for example "Juan Dela Cruz", `09170000000`) in fixtures.
-
-## Evaluation targets (Shield)
-
-Run in `full` and `rules_only` modes and offline. First contact: rules_only on Nov 19 (P1-BE-02), full
-on Nov 21-22 (P1-BE-07; the roadmap gives both dates), results stored separately in `eval/results/`;
-later runs after detector tuning are labelled in-sample. Secret recall >= 95%; false-positive rate <= 5%
-on the 80 clean prompts; report name/address recall, precision, and median/p95 on-device latency
-per 200-token chunk as measured. Never fabricate or round up results.
-
-## Schedule
-
-Six checkpoint gates (CP0 to CP5); the integrator signs one off before the next phase's cards merge.
-
-- Nov 17-18, Phase 0 (CP0 Nov 18): Spike 0 (Nano via `firebase/ai`: offline zero-network, on-device
-  JSON schema, input quota, init API), Spike 1 (MV3 outbox relay), Spike 3 (input listener on the D14
-  demo site); fixed extension key; scaffold; isolated evaluation-set session; Shield rules core.
-- Nov 19-23, Phase 1 (CP1 Nov 21, CP2 Nov 23): Dexie, evaluation runner, parsers, retrieval, router,
-  ingestion pipeline, local Ask, PWA precache, Capture/Vault/Ask/Trace UI.
-- Nov 24-26, Phase 2 (CP3 Nov 26): Egress gate, re-hydration, cloud path and App Check, Synthesize,
-  Safe Copy, extension E1/E2, Inbox, Trace v2. Spike 2 (newline fallback) on Nov 26.
-- Nov 27-28, Phase 3: evaluation runs, Constellation or cut, D15/D16 copy. CP4 feature freeze end of
-  Nov 27. Nov 28: production deploy and clean-profile judge test (without Nano, then with the unpacked
-  extension), CP5.
-- Nov 29: demo video (under 3 minutes). Nov 30: submit, before Dec 1, 06:00 PHT.
-
-Dev machine: Windows laptop, i5 12th gen, 16 GB RAM, RTX 3050 Ti 4 GB. Nano may need the CPU path;
-check `chrome://on-device-internals`.
-
-## Open questions (do not decide these in code)
-
-- Are non-generative local embeddings outside Firebase AI Logic allowed? (BM25 fallback ready behind
-  a `USE_BM25_FALLBACK` flag; the roadmap risk register lists them as possibly ruled out.)
-- Which cloud model for Synthesize beyond the default? Check the supported models list first.
-- Encrypt the entity registry at rest after the hackathon?
