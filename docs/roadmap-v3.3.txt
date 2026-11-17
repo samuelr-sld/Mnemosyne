@@ -1,0 +1,717 @@
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  Hybrid AI Second Brain: Implementation
+  Roadmap v3.3 and Agent Task Delegation
+    Nov 17, 2026       ·   ​@Sam
+
+
+
+
+  1. Revision Summary (v3.2 to v3.3)
+  Version 3.3 keeps the v3.2 architecture unchanged and corrects five sequencing gaps
+  and six design details, plus three consistency fixes added after review. The changes move
+  the riskiest assumptions (Gemini Nano through Firebase AI Logic, IndexedDB transaction
+  semantics, and first-contact recall) into the first 72 hours, and they split the work into two
+  parallel agent lanes with frozen shared contracts.
+
+
+     #          Change                                                          Rationale                        Applied in
+
+     R1         New Spike 0: Gemini Nano via                                    The full tier, offline Ask and   P0-BE-01
+                firebase/ai (offline zero-network,                              demo steps 3 to 5 all depend
+                on-device structured output, input                              on it; v3.2 had no spike
+                quota, init API)
+
+     R2         Nano pass runs outside Dexie                                    IndexedDB auto-commits on        Guardrail
+                transactions; the rw transaction                                non-IDB awaits                   G3, P1-BE-
+                covers only entity resolution and                               ( PrematureCommitError )         06
+                inserts
+
+     R3         First-contact rules_only evaluation                             A Day 11 first contact leaves    P1-BE-02,
+                on Nov 19; first-contact full                                   no recovery time                 P1-BE-07
+                evaluation on Nov 21
+
+     R4         Minimal E2 built on Nov 26 alongside                            Demo step 1 relied on the        P2-FE-07
+                E1                                                              least-guaranteed feature
+
+     R5         Feature freeze at end of Nov 27; Nov                            No freeze existed; judges are    CP4, CP5
+                28 reserved for deploy and clean-                               most likely to lack Nano
+                profile judge testing
+
+     R6          SanitizedText minted by one                                    A brand is compile-time only     Guardrail
+                function; lint bans as                                          and casts bypass it              G1, P0-BE-
+                SanitizedText                                                                                    04
+
+
+
+
+                                                                                                                         Page 1 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+     #          Change                                                          Rationale                       Applied in
+
+     R7         Egress Gate edits are re-scanned                                User edits and flagged          Guardrail
+                before re-minting; injection-flagged                            content could reach the cloud   G6, P2-BE-
+                memories are blocked from egress                                                                01
+
+     R8         Union-span masking for partial                                  Prevents fragment leaks and     Guardrail
+                overlaps; Luhn check separates card                             category confusion              G4, P0-BE-
+                numbers from PSN                                                                                05
+
+     R9         Tolerant re-hydration regex;                                    Cloud models rewrite            Guardrail
+                unknown placeholders flagged;                                   placeholder syntax              G5, P2-BE-
+                literal placeholders escaped at                                                                 02
+                ingestion
+
+     R10        Nano entity verification normalizes                             includes() misses near-         P1-BE-06
+                whitespace and case and replaces all                            matches and implies a single
+                occurrences                                                     replacement
+
+     R11        Workbox                                                         MiniLM and WASM exceed          P1-BE-09,
+                 maximumFileSizeToCacheInBytes                                  the 2 MiB default; Day 1 was    P2-BE-05
+                raised; Spike 2 deferred to Nov 26                              overloaded
+
+     R12        SanitizedText brand fixed as the                                Spec and roadmap disagreed;     G1, P0-BE-
+                spec's string-literal form 'sanitized'                          a later change forces both      04
+                before contracts v1                                             lanes to rebase under G8
+
+     R13        Evaluation set generated and hashed                             Spec Section 7.4 requires the   P0-EV-01,
+                in an isolated session before any                               set to be frozen before the     P0-BE-05,
+                Shield work; eval/ kept out of the                              detector sees it                P1-BE-02
+                Shield agent's context
+
+     R14        With Nano unavailable, Ask offers                               Spec Section 4.4 routes Ask     P1-FE-03,
+                the cloud option through the Egress                             to the cloud when Nano is       P2-FE-02,
+                Gate instead of a dead end                                      absent; the roadmap only        P3-JT-01
+                                                                                disabled local Ask
+
+
+
+
+  2. Architectural Guardrails (G1 to G8)
+  Eight invariants bind both agent lanes. Any pull request that violates one is rejected
+  regardless of feature completeness.
+
+
+
+
+                                                                                                                        Page 2 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+     1. G1: Compiler-enforced routing. SanitizedText = string & { readonly __brand:
+         'sanitized' } . The brand uses the spec's string-literal form, declared once in
+         packages/contracts and frozen at tag v1, because a unique symbol type stops
+         matching when two copies of the package resolve. The brand is minted only by
+         mintSanitized() in packages/shield . ESLint no-restricted-syntax rejects as
+         SanitizedText everywhere else. hybridRouter.ts exposes exactly two wrappers:
+            a. runLocalOnly(prompt: string, schema?) , hardcoded to ONLY_ON_DEVICE .
+            b. runCloudCapable(prompt: SanitizedText, mode: 'PREFER_ON_DEVICE' |
+                'ONLY_IN_CLOUD') .
+     2. G2: Lazy App Check. ensureAppCheck() is a singleton invoked only inside
+          runCloudCapable . Ordering against an earlier getAI() call is verified on Nov 25. The
+         token is warmed when the Egress Gate opens.
+     3. G3: Transaction discipline. No Nano call, fetch, worker message or timer is awaited
+        inside a Dexie transaction. Rules pass and Nano pass complete first; a single rw
+         transaction over memories , entities and chunks then resolves placeholders and
+         inserts. entities.value carries a unique index; a ConstraintError triggers a re-
+         read.
+     4. G4: Offset integrity. Matches are sorted by start ascending, then length
+         descending. Overlaps mask the union span, labelled with the winning category (hard
+         tier beats soft tier).
+     5. G5: Re-hydration tolerance. Placeholder matching ignores case, brackets, backticks
+        and spacing. Placeholders absent from entities are flagged visibly. Source text
+         containing a literal placeholder pattern is escaped at ingestion.
+     6. G6: Egress integrity. Every outbound payload passes a final rules pass. Payload text
+        edited in the Egress Gate is re-scanned before re-minting. Memories with
+          injectionFlag === true cannot enter the gate without explicit acknowledgement.
+         Each approved payload is logged to egressLogs before the call.
+     7. G7: Fixed extension identity. The public key sits in manifest.json ; the derived ID is
+        in VITE_EXTENSION_ID . key.pem is listed in .gitignore . The service worker
+         validates sender.origin on every external message.
+     8. G8: Contract freeze. Shared types in packages/contracts are frozen at CP0 (Nov
+        18). Changes require a contract-change note approved by the integrator, and both
+        lanes rebase the same day.
+
+
+
+
+                                                                                           Page 3 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  3. Revised Phase Timeline
+  The schedule keeps the five v3.2 phases but runs each as two parallel lanes separated by
+  six checkpoint gates. Feature freeze (CP4) falls at the end of Nov 27, leaving Nov 28 for
+  deployment and clean-profile testing and Nov 29 to 30 for the demo and submission.
+
+
+
+
+                                                                                       Page 4 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  v3.3 timeline · 5 phases, 2 lanes, 6 gates
+
+  Each line in a lane box corresponds to one or more task cards in Section 5; the next phase
+  starts only after its gate is signed off.
+
+
+
+
+                                                                                        Page 5 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  4. Delegation Model
+  Work is split into two agent lanes that own disjoint directories and communicate only
+  through packages/contracts . Because the system has no conventional server,
+  "backend" denotes the local data, AI, security and extension-runtime layer; "frontend"
+  denotes every rendered surface, including extension UI.
+
+
+     Lane                  Owns (write access)                                  Responsibilities       Never
+                                                                                                       touches
+
+     BE agent               packages/shield ,                                   Storage, parsing,      Any .tsx
+                            packages/contracts ,                                embeddings,            file, CSS,
+                            apps/web/src/memory/ ,                              retrieval, Shield      Shadow
+                            apps/web/src/ai/ ,                                  pipeline, hybrid       DOM
+                            apps/web/src/services/ ,                            router, egress and     markup
+                            apps/web/src/sw.ts ,                                re-hydration logic,
+                            apps/extension/serviceWorker.ts ,                   extension outbox
+                            apps/extension/manifest.json ,                      and messaging,
+                            eval/ , firebase.json                               evaluation,
+                                                                                deployment
+
+     FE agent               apps/web/src/features/** (UI),                      All screens, Egress    Shield rules,
+                            apps/web/src/app/ ,                                 Gate UI, Trace         Dexie
+                            apps/web/src/components/ ,                          panel, Constellation   schema,
+                            apps/web/src/mocks/ ,                               render, E1 popup,      router,
+                            apps/extension/popup/ ,                             E2 content script      service
+                            apps/extension/guard/                               UI, empty and error    worker logic
+                                                                                states, copy for D15
+                                                                                and D16
+
+     Integrator             packages/contracts approvals,                       Contract changes,      n/a
+     (Sam)                  README.md , main branch                             checkpoint sign-off,
+                                                                                merge order, demo
+                                                                                recording,
+                                                                                submission
+
+
+
+  Operating rules
+     1. Contracts first. packages/contracts defines MemoryItem , Chunk , Entity ,
+          EgressLog , OutboxItem , ShieldResult , InferenceResult { text,
+         requestedMode, inferenceSource, latencyMs } , the extension message protocol
+
+
+
+                                                                                                                 Page 6 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+         ( drain , ack ), and service interfaces ( MemoryService , AskService ,
+          EgressService , SynthesizeService , InboxService , GraphService ).
+     2. Mocks unblock FE. On Nov 18 the FE agent implements each service interface in
+        apps/web/src/mocks/ , so UI work never waits on BE. A single services/index.ts
+         switch selects mock or real implementations.
+     3. One branch per task card. Branch name equals the task ID (for example p1-be-06 ).
+        Each pull request cites its acceptance criteria and the guardrails it touches.
+     4. E2 split. The BE agent exports scanForGuard(text) and aliasForClipboard(text)
+         from packages/shield ; the FE agent owns the content script, debouncing and
+         Shadow DOM UI.
+     5. Hand-off notes. When a BE service goes real, the BE agent posts the interface
+        version and any behavioural difference from the mock; the FE agent swaps it at the
+         next checkpoint.
+     6. Evaluation isolation. The evaluation dataset is generated and hash-committed by a
+        separate agent session (P0-EV-01) before any Shield code exists. The Shield agent's
+         workspace excludes eval/, its tests use hand-written fixtures, and only the evaluation
+         runner (P1-BE-02) reads the dataset.
+
+
+  5. Task Cards by Stage
+  Forty-seven task cards cover five stages; each card is one branch and one pull request.
+  IDs encode stage and lane ( P1-BE-06 = Phase 1, backend lane, card 6). A card may start
+  once every dependency has merged or, for FE cards, once the dependency's mock exists.
+
+
+  Phase 0: Spikes and Scaffold (Nov 17 to 18)
+
+    ID          Feature           Task                                          Date     Depends    Acceptance
+                                                                                         on
+
+    P0-         Hybrid AI         Spike 0: Nano via                             Nov 17   none       docs/spikes/00-nano.md
+    BE-01                          firebase/ai . Test offline                                       with go/no-go for D17 and
+                                  zero-network, on-device JSON                                      measured quota
+                                  schema, input quota, init API
+                                  name
+
+    P0-         Extension         Spike 1: MV3 outbox relay                     Nov 17   P0-BE-03   Dummy item drains to
+    BE-02                         ( storage.session , drain ,                                       localhost:5173 and is
+                                   ack , sender.origin )                                            deleted on ack
+
+
+
+
+                                                                                                                            Page 7 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+    ID          Feature           Task                                          Date     Depends     Acceptance
+                                                                                         on
+
+    P0-         Extension         Generate RSA key, set                         Nov 17   none        Same ID on two unpacked
+    BE-03                         manifest.key ,                                                     installs
+                                  VITE_EXTENSION_ID , gitignore
+                                   key.pem
+
+    P0-         Scaffold          pnpm workspace,                               Nov 18   none         pnpm lint and pnpm test
+    BE-04                          packages/contracts , ESLint                                       run in CI; contracts tagged v1
+                                  rule banning as                                                    with SanitizedText frozen as
+                                  SanitizedText , Vitest config                                      the string-literal 'sanitized'
+                                                                                                     brand
+
+    P0-         Evaluation Isolated agent session with no                       Nov 17   none        Hash committed before the
+    EV-01                  access to packages/shield:                           to 18                first Shield commit; the
+                           generate 120 planted and 80                                               Shield agent's workspace
+                           clean prompts, write                                                      excludes eval/
+                           eval/dataset.json, commit its
+                                  SHA-256 hash
+
+    P0-         Shield             packages/shield : scan7, URI,                Nov 18   P0-BE-04,   Vitest covers overlaps,
+    BE-05                         PSN with Luhn split, PH mobile,                        P0-EV-01    partial overlaps, offsets, card
+                                  private IP, union-span merge,                                      versus PSN; tests use hand-
+                                  injection heuristic,                                               written fixtures and the
+                                   mintSanitized() ,                                                 Shield agent never reads
+                                   scanForGuard() ,                                                  eval/
+                                   aliasForClipboard()
+
+    P0-FE-      E2 Guard          Spike 3: capture-phase                        Nov 17   none        D14 locked with a written
+    01                            input / paste listener on                                          note on innerText
+                                  Gemini, ChatGPT, Claude                                            cleanliness per site
+
+    P0-FE-      App Shell         Vite and React shell, routes                  Nov 18   P0-BE-04    Routes render; Lighthouse
+    02                            (Capture, Vault, Ask,                                              PWA installable
+                                  Synthesize, Constellation),
+                                  layout, tokens
+
+    P0-FE-      Mocks             Mock implementations of all                   Nov 18   P0-BE-04    services/index.ts toggles
+    03                            six service interfaces with                                        mock and real
+                                  seeded data
+
+
+
+
+                                                                                                                              Page 8 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  Phase 1: Local Core and Shield Pipeline (Nov 19 to 23)
+
+    ID          Feature            Task                                         Date     Depends     Acceptance
+                                                                                         on
+
+    P1-BE-      Storage            Dexie schema: four tables,                   Nov 19   P0-BE-04    Migration test passes on a
+    01                             unique index on                                                   fresh profile
+                                    entities.value
+
+    P1-BE-      Evaluation         Build runner CLI, verify the                 Nov 19   P0-BE-05,   Hash matches the P0-EV-01
+    02                             P0-EV-01 dataset hash, run                            P0-EV-01    commit, which predates the
+                                   first-contact rules_only                                          first Shield commit; results
+                                                                                                     stored in
+                                                                                                     eval/results/first-
+                                                                                                     contact-rules.json
+
+    P1-BE-      Ingestion          Parsers: pdfjs-dist                          Nov 19   P1-BE-01    PDF, .md , .env and URL
+    03                             worker, FileReader, no-fetch                                      fixtures parse offline
+                                   link saver
+
+    P1-BE-      Retrieval           embedWorker , 800/100                       Nov 20   P1-BE-01    Threshold chosen from 20
+    04                             chunker, dot-product top-4,                                       labelled question pairs; flagged
+                                   threshold calibration,                                            chunks never returned
+                                   injection filter, BM25 flag
+
+    P1-BE-      Hybrid AI           hybridRouter.ts with                        Nov 21   P0-BE-01    Type test: passing raw string
+    05                             both wrappers returning                                           to runCloudCapable fails
+                                   InferenceResult ;                                                 compilation
+                                   ensureAppCheck() stub
+
+    P1-BE-      Shield             Ingestion pipeline: rules,                   Nov 21   P1-BE-01,   Five concurrent captures yield
+    06                             Nano outside transaction,                             P1-BE-05    identical placeholders; no
+                                   normalized all-occurrence                                         PrematureCommitError
+                                   verification, rw resolve,
+                                   mint, store, background
+                                   title job
+
+    P1-BE-      Evaluation         First-contact full tier run                  Nov 22   P1-BE-06    Results stored separately from
+    07                                                                                               rules run
+
+    P1-BE-      Ask                 AskService local path with                  Nov 23   P1-BE-04,   Answers return with
+    08                             prompt budget from                                    P1-BE-05    inferenceSource: ON_DEVICE
+                                   measured quota, plus a
+                                   localAvailable flag the UI
+                                   reads
+
+    P1-BE-      PWA                Workbox precache: shell,                     Nov 23   P1-BE-04    All assets present in Cache
+    09                             WASM, MiniLM,                                                     Storage; Ask works with
+                                    pdf.worker ; raise file-size                                     DevTools Offline
+                                   limit
+
+
+
+
+                                                                                                                                  Page 9 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+    ID          Feature            Task                                         Date      Depends       Acceptance
+                                                                                          on
+
+    P1-FE-      Capture            Paste box, drag-and-drop                     Nov 19    P0-FE-03      Works against mock and real
+    01                             zone, link input, progress                   to 21                   MemoryService
+                                   states
+
+    P1-FE-      Vault              Memory list, raw versus                      Nov 22    P1-FE-01      Highlights align with Shield
+    02                             sanitized diff with                                                  offsets on fixtures
+                                   highlights,
+                                    full / rules_only badge,
+                                   Review and Clear Flag
+
+    P1-FE-      Hybrid AI          "Enable on-device AI"                        Nov 21    P0-FE-03      Unavailable state explains
+    03                             control, model download                                              rules_only and replaces the
+                                   progress, Nano-unavailable                                           disabled local Ask with an Ask
+                                   state that offers the cloud                                          with cloud action (stubbed
+                                   Ask option                                                           until P2-FE-02), never a dead
+                                                                                                        end
+
+    P1-FE-      Ask / Trace        Ask screen with cited                        Nov 23    P0-FE-03      Trace shows mode, source and
+    04                             chunks; Trace panel v1 (five-                                        latency for every answer
+                                   step strip from
+                                    InferenceResult )
+
+    P1-FE-      Integration Swap Capture, Vault and                             Nov 23    P1-BE-06,     Phase 1 exit test passes
+    05                      Ask to real services                                          P1-BE-08
+
+
+
+  Phase 2: Cloud Path, Egress Gate and Extension (Nov 24 to 26)
+
+    ID          Feature                 Task                                        Date     Depends       Acceptance
+                                                                                             on
+
+    P2-         Egress                  EgressService : sanitize                    Nov      P1-BE-06      Edited payload containing a
+    BE-01                               question, combine sanitized                 24                     key is re-flagged before
+                                        memories, final rules pass,                                        minting; with Nano
+                                        re-scan edits, block flagged                                       unavailable, the Ask
+                                        memories, log                                                      question alone also passes
+                                                                                                           through the gate
+
+    P2-         Re-hydration            Tolerant regex, unknown-                    Nov      P1-BE-06      Fixtures with API_KEY_1 ,
+    BE-02                               placeholder flags, ingestion                24                     [Api Key 1] and
+                                        escaping                                                           backticked forms all resolve
+
+    P2-         Cloud                    ONLY_IN_CLOUD path, App                    Nov      P2-BE-01      Cloud call succeeds; offline
+    BE-03                               Check (reCAPTCHA                            25                     calls still make zero
+                                        Enterprise, debug token),                                          requests
+                                        ordering check, token warm-
+                                        up
+
+
+
+
+                                                                                                                                   Page 10 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+    ID          Feature                 Task                                    Date   Depends     Acceptance
+                                                                                       on
+
+    P2-         Synthesize /            SynthesizeService and                   Nov    P2-BE-01,   Both write egressLogs
+    BE-04       Safe Copy               Safe Copy formatter with                25     P2-BE-02    rows
+                                        egress logging
+
+    P2-         Extension E1            Context menu, page save,                Nov    P0-BE-02    Multi-line code block keeps
+    BE-05                               executeScript , Spike 2                 26                 \n on the D14 site
+                                        newline fallback, badge
+                                        counter
+
+    P2-         Inbox                    InboxService : drain on                Nov    P2-BE-05,   Killing the tab mid-drain
+    BE-06                               focus, pipeline with                    26     P1-BE-06    loses no item
+                                        provenance, ack after
+                                        commit, not-installed
+                                        detection
+
+    P2-FE-      Egress Gate             Modal: payload view,                    Nov    P0-FE-03    Approve disabled while
+    01                                  category counts,                        24                 unresolved re-scan findings
+                                        rules_only warnings, inline                                exist
+                                        editor with re-scan warnings,
+                                        Approve and Send
+
+    P2-FE-      Cloud Ask               "Improve with cloud", cloud-            Nov    P2-FE-01    Markers render for
+    02                                  default toggle, re-hydrated             24                 unresolved placeholders;
+                                        answer with unknown-                                       with Nano unavailable, Ask
+                                        placeholder markers                                        sends the question through
+                                                                                                   the Egress Gate to the
+                                                                                                   cloud with no dead end
+
+    P2-FE-      Synthesize /            Multi-select flow through the           Nov    P2-FE-01    Flagged memories show a
+    03          Safe Copy               gate; Safe Copy button and              25                 blocking acknowledgement
+                                        toast
+
+    P2-FE-      Trace                   Trace panel v2: network chip,           Nov    P1-FE-04    Transition visible within one
+    04                                   ON_DEVICE to IN_CLOUD                  25                 answer cycle
+                                        transition, redaction count
+
+    P2-FE-      Inbox                   Inbox list with provenance;             Nov    P0-FE-03    No console errors without
+    05                                  hidden when extension                   26                 the extension
+                                        absent
+
+    P2-FE-      Extension E1            Popup: "Save this page",                Nov    P2-BE-05    Popup matches badge
+    06                                  pending count                           26                 count
+
+    P2-FE-      Extension E2            Minimal guard on D14 site:              Nov    P0-FE-01,   API key and PH mobile
+    07                                  300 ms debounce, Shadow                 26     P0-BE-05    caught; host CSS
+                                        DOM badge and popover,                                     unaffected
+                                        "Copy safe version"
+
+
+
+
+                                                                                                                          Page 11 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+  Phase 3: Evaluation, Constellation and Hardening (Nov 27 to 28)
+
+    ID          Feature               Task                                      Date    Depends     Acceptance
+                                                                                        on
+
+    P3-         Evaluation            Repeat runs for full ,                    Nov     P1-BE-07    eval/results/summary.md
+    BE-01                              rules_only , offline; median             27                  ready for the demo slide
+                                      and p95 latency; tuned runs
+                                      labelled in-sample; export
+                                      table
+
+    P3-         Constellation          GraphService : mean vector               Nov     P1-BE-04    Graph for 50 memories
+    BE-02                             per memory, top-3 neighbours              27                  computes in under 1 s
+
+    P3-         Deploy                Firebase Hosting deploy; add              Nov     CP4         Production URL drains the
+    BE-03                             HTTPS origin to                           28                  extension outbox
+                                       externally_connectable ;
+                                      rebuild extension
+
+    P3-         Constellation          react-force-graph-2d                     Nov     P3-BE-02    Cut entirely if not done by 4
+    FE-01                             render, channel colours,                  27                  hours
+                                      dashed rules_only , last-Ask
+                                      highlight; 4-hour hard stop
+
+    P3-         Branding              D15 product name and D16                  Nov     none        Copy reviewed by integrator
+    FE-02                             storage positioning in UI                 27
+
+    P3-         Hardening             Nano-unavailable, extension-              Nov     CP4         No dead ends on a clean
+    FE-03                             absent and cloud-error polish;            28                  profile
+                                      E2 polish
+
+    P3-         Judge test            Joint: clean Chrome profile               Nov     P3-BE-03    Checklist passes, including an
+    JT-01                             without Nano, then with                   28                  Ask answered through the
+                                      unpacked extension                                            cloud option with Nano absent;
+                                                                                                    issues logged as P3 hotfixes
+                                                                                                    only
+
+
+
+  Phase 4: Demo and Submission (Nov 29 to 30)
+
+    ID           Feature             Task                                         Date       Depends    Acceptance
+                                                                                             on
+
+    P4-FE-       Demo                Evaluation results slide from                Nov        P3-BE-01   Recall, FPR, full versus
+    01                                summary.md                                  29                    rules-only delta, latency
+                                                                                                        shown
+
+    P4-IN-       Demo                Integrator records the 8-step                Nov        CP5        Video under 3 minutes
+    01                               video (Capture may open if E2 is             29
+                                     unstable)
+
+
+
+
+                                                                                                                               Page 12 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+    ID           Feature             Task                                       Date   Depends       Acceptance
+                                                                                       on
+
+    P4-IN-       Submission          Devpost package: URL, repo with            Nov    P4-IN-01      Submitted before Dec 1,
+    02                               eval/ hash, install instructions,          30                   06:00 PHT with a day of
+                                     video                                                           margin
+
+    P4-          E3                  "Check against my memory"                  Nov    P4-IN-02      Only after submission
+    OPT-01       (optional)          menu opening /ask#q= with                  30
+                                      history.replaceState cleanup
+
+
+
+
+  6. Integration Checkpoints and Exit Criteria
+  Six checkpoints gate the lanes; no card from the next stage merges until the integrator
+  signs off the current checkpoint. Feature freeze takes effect at CP4 (end of Nov 27); after
+  it, only hotfixes tied to the judge-test checklist merge.
+
+
+     Checkpoint                       Date (PHT)              Gate criteria                                 Sign-off
+
+     CP0:                             Nov 18, end             Contracts v1 tagged with the brand            Integrator
+     Foundations                      of day                  decision; eval dataset hash committed
+                                                              from the isolated session; pnpm test
+                                                              green on Shield; dummy item drains
+                                                              over externally_connectable ; D14
+                                                              locked; Nano go/no-go recorded
+
+     CP1: Pipeline                    Nov 21, end             Ingestion pipeline merged;                    Integrator
+                                      of day                  concurrent-capture test green; first-
+                                                              contact rules_only results
+                                                              committed
+
+     CP2: Phase 1 exit                Nov 23,                 Wi-Fi off: PDF and .env capture               Integrator +
+                                      end of day              produce full copies; Ask answers              both lanes
+                                                              with zero network calls; first-contact
+                                                              full results committed
+
+     CP3: Phase 2 exit                Nov 26,                 Demo steps 1 to 6 run end-to-end;             Integrator +
+                                      end of day              Trace reflects ON_DEVICE and                  both lanes
+                                                               IN_CLOUD ; E1 drains with ack after
+                                                              commit
+
+
+
+
+                                                                                                                         Page 13 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+     Checkpoint                       Date (PHT)              Gate criteria                               Sign-off
+
+     CP4: Feature                     Nov 27,                 Evaluation summary exported;                Integrator
+     freeze                           end of day              Constellation merged or cut; D15 and
+                                                              D16 copy merged
+
+     CP5: Release                     Nov 28,                 Production deploy live; clean-profile       Integrator
+     candidate                        end of day              judge checklist passes; README
+                                                              install steps verified by a second
+                                                              person
+
+
+  Fallback rules. If CP0 records a Nano no-go, D17 changes to cloud-first Ask through the
+  Egress Gate, and the full tier is presented as conditional on supported hardware. If CP3
+  slips by more than half a day, P3-FE-01 (Constellation) is cut and P2-FE-07 (E2) moves to
+  the CP4 window.
+
+
+  7. Updated Risk Register
+  The highest residual risk is Nano availability on judge hardware; it is mitigated by a
+  designed rules_only path, not eliminated.
+
+
+     Risk                                             Likelihood            Impact   Mitigation                 Owner
+
+     Nano unavailable or slow                         High                  High     P1-FE-03 unavailable       FE + BE
+     on judge machines                                                               state with cloud Ask
+                                                                                     option; rules_only
+                                                                                     badge; CP0 fallback rule
+
+      firebase/ai on-device                           Medium                High     Spike 0 verifies under     BE
+     path makes a network call                                                       DevTools Offline before
+     offline                                                                         Nov 19
+
+     Dexie                                            Medium                High     G3; concurrent-capture     BE
+      PrematureCommitError or                                                        test in P1-BE-06
+     duplicate placeholders
+
+     Secrets recall below 95%                         Medium                High     First contact on Nov 19    BE
+     at first contact                                                                and 21 leaves 6 days to
+                                                                                     tune; tuned runs
+                                                                                     labelled in-sample
+
+
+
+
+                                                                                                                       Page 14 of 15
+Hybrid AI Second Brain: Implementation Roadmap v3.3 and Agent Task Delegation
+
+
+
+
+     Risk                                             Likelihood            Impact   Mitigation                 Owner
+
+     Cloud model mangles                              High                  Medium   G5 tolerant regex and      BE
+     placeholders                                                                    visible flags
+
+     Precache silently omits                          High                  Medium   Raised Workbox limit;      BE
+     model or WASM files                                                             Cache Storage check in
+                                                                                     P1-BE-09
+
+      storage.session loses                           Medium                Low      Documented as a            BE + FE
+     captures on browser                                                             privacy trade-off;
+     restart                                                                         popup shows pending
+                                                                                     count
+
+     Chat site DOM change                             Medium                Medium   Single D14 site; Capture   FE
+     breaks E2 listener                                                              can open the demo
+
+     Contract drift between                           Medium                Medium   G8 freeze; mocks           Integrator
+     lanes                                                                           implement the same
+                                                                                     interfaces
+
+     Non-Firebase embeddings                          Low                   Medium   USE_BM25_FALLBACK          BE
+     ruled out by organizers                                                         flag
+
+     Schedule slip past CP3                           Medium                High     Cut Constellation first,   Integrator
+                                                                                     then defer E2 to the
+                                                                                     CP4 window
+
+     Evaluation set                                   Medium                High     P0-EV-01 isolated          BE
+     contaminated by detector                                                        session, hash
+     tuning or agent context                                                         committed first, eval/
+                                                                                     excluded from the
+                                                                                     Shield agent
+
+
+
+
+                                                                                                                     Page 15 of 15
+

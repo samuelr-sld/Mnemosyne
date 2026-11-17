@@ -1,0 +1,883 @@
+ Hybrid AI Second Brain
+ Project Specification v3.2: Initial Source of Truth
+
+ Field                        Value
+
+ Date                         November 17, 2026 (revision v3.2)
+
+ Author                       Sam
+
+ Event                        #BuildHybridAI 2026 (Firebase AI Logic), Web/Chrome track (Devpost, 2026)
+
+ Deadline                     November 30, 2026, 2:00 PM PST (December 1, 6:00 AM in the Philippines)
+
+ Status                       Initial source of truth. Governs where earlier documents conflict.
+
+ Consolidates                 Architecture specification v2 (Sam, 2026a), companion extension scope v3 (Sam, 2026c), and the
+                              scope review decisions of November 17, 2026
+
+ Evidence record              Chrome built-in AI spike report (Sam, 2026b), unchanged and cited as evidence
+
+ Product name                 Undecided; a codename is used
+
+
+
+ 0. Document control
+ This specification merges the v2 architecture, the v3 extension scope, and the decisions reached in the
+ November 17 review into one document. Every decision carries one of three statuses: Decided, Deferred (with
+ a due date), or Pending test. The full decision log is in Section 14. Changes after this version are recorded as
+ numbered revisions in the revision history at the end of the document.
+
+
+ 1. Summary and positioning
+ The product is a privacy firewall between users and cloud AI, backed by a private local memory. Users keep
+ their ideas in a second brain that lives in the browser, and nothing reaches a cloud model until it has been
+ scrubbed on-device and approved by the user. The product has two parts:
+  1. A hosted web app (PWA) for Chrome on desktop that captures, protects, stores, and queries memories. It
+    is the only owner of memory and the only place where memories can be read.
+  2. A companion Chrome extension that works beside AI chat websites, in the manner of a writing assistant
+    that lives in the browser. It warns users about personal information in what they type and sends highlighted
+    text or whole pages into the second brain through a one-way, write-only channel.
+ Privacy claim. "Nothing leaves the device without local scrubbing and user approval." The product does not
+ claim that zero personal information ever leaves, because detection is imperfect.
+ Feature hierarchy. The Shield, the Egress gate, Safe Copy, and the extension guard are the headline.
+ Capture, Ask, Synthesize, and the Memory Constellation form the memory that the firewall protects. The
+ submission text and video lead with the firewall, because the note-taking space alone is crowded
+ (NotebookLM, Notion AI, Obsidian plugins).
+ Why hybrid is essential. On-device components are the gatekeeper for the cloud model. Raw content is read
+ only on the device (by rules and Gemini Nano); the cloud model only ever sees sanitized copies.
+ Local relevance. The Shield follows the data-minimization principle of the Philippine Data Privacy Act of 2012:
+ only the data a cloud task needs, stripped of identifiers, is sent. The product supports good practice under the
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                            Page 1
+ Act and does not claim to make a user compliant.
+Table 1. Users
+
+ Persona                                Pain                                           Why this rank
+
+ Primary: student and indie             Code, logs, and .env files are pasted into     Secrets are structured, so rules catch them
+ developers using AI coding             prompt boxes without review.                   even without Gemini Nano. The before and
+ agents                                                                                after is visible in a short demo.
+
+ Secondary: students and                Notes and literature are scattered, and        Same pipeline, no extra features.
+ researchers                            interview or participant data cannot go to a
+                                        cloud model.
+
+ User statement. "As a student building with AI, I want to paste my project context into any AI tool without
+ leaking keys or personal data."
+
+ 1.1 Problem evidence
+Table 2. Problem evidence
+
+ Finding                                                                                            Source
+
+ 8.5% of business prompts to generative AI tools contained sensitive data (Q4 2024).                Help Net Security (2025)
+
+ 27.4% of the corporate data employees put into AI tools was sensitive, up from 10.7% a             Cyberhaven (2024)
+ year earlier.
+
+ 73.8% of workplace ChatGPT usage ran through non-corporate accounts.                               Cyberhaven (2024)
+
+ 40% of files uploaded to generative AI tools contained PII or PCI data.                            LayerX Security (2025)
+
+ 28.65 million new hardcoded secrets reached public GitHub commits in 2025, up 34% year             GitGuardian (2026)
+ over year.
+
+ Leaked AI-service secrets rose 81% to 1,275,105 in 2025; 8 of the 10 fastest-growing               GitGuardian (2026)
+ leaked secret types were AI-related.
+
+ Public commits co-authored by an AI coding agent leaked secrets at 3.2%, about twice the           SC Media (2026)
+ 1.5% baseline.
+
+ 24,008 unique secrets were exposed in MCP configuration files in 2025.                             GitGuardian (2026)
+
+ 64% of secrets confirmed valid in 2022 were still unrevoked in January 2026.                       GitGuardian (2026)
+
+ Browser users keep tabs open for fear of losing context, which leads to overload and               Chang et al. (2021)
+ abandoned sessions.
+
+ The first four findings measure employees in general. The GitGuardian findings are developer-specific but
+ measure secrets in code commits, not prompts. The pitch therefore states that people paste sensitive data into
+ AI tools and that AI-assisted development is increasing secret exposure; it does not claim a measured
+ prompt-leak rate for developers.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                   Page 2
+ 2. System overview
+
+        AI chat site                            Extension                            Web app origin                      Cloud Gemini
+     ChatGPT, Gemini,                        Guard (rules only)                  Shield (rules + Nano)                   Firebase AI Logic
+                               capture                           drain (one-way)                            Synthesize
+    Claude (one guarded                      Write-only outbox                   IndexedDB memories                          App Check
+         site first)                      chrome.storage.session                   Ask (Nano, offline)
+                                                                                  Constellation, Trace                   sanitized copies
+     user types, pastes,                  no model, no Firebase,                      Egress gate                         only, after user
+         highlights                          no persistent data   #q= deep link       Safe Copy                              approval
+
+
+
+
+                                                On-device boundary: raw text never leaves this region
+
+
+
+ Read path: memories are readable only inside the web app. No arrow leads from the web app back to the extension.
+
+ Figure 1. System overview and data flow.
+
+Table 3. Surfaces
+
+ Surface            Job                                                   Where it runs                                   Network use
+
+ Extension          Input guard (E2): warn about personal                 Locally, rules only (shared Shield package)     None
+                    information, suggest an alias, offer "Copy
+                    safe version"
+
+ Extension          Capture (E1): save a selection or the current         Write-only outbox in                            None
+                    page                                                  chrome.storage.session
+
+ Extension          Check (E3): open Ask with the selection               Deep link to the web app using a URL            None
+                    prefilled                                             fragment
+
+ Web app            Capture, Shield, storage, Ask, Safe Copy,             Locally (IndexedDB, Gemini Nano,                None
+                    Trace, Constellation                                  embeddings)
+
+ Web app            Synthesize                                            Cloud Gemini through Firebase AI Logic;         Required
+                                                                          sanitized copies after approval
+
+  • Shell: React 19, TypeScript, Vite, and Tailwind, deployed to Firebase Hosting as a PWA. A hosted URL lets
+    judges test without installing anything.
+  • Offline: a service worker caches the app shell, the ONNX WASM runtime, the quantized
+    all-MiniLM-L6-v2 weights, and the pdf.js worker. No CDN fetches at runtime.
+  • Local compute: embedding and vector search run in a Web Worker. Gemini Nano calls run on the main
+    thread, because the Prompt API is not exposed to workers.
+  • App Check: reCAPTCHA Enterprise provider in production, debug token on localhost.
+  • Single origin: one hosted origin owns IndexedDB. The extension stores no memories, which avoids the
+    cross-origin storage problem of the original extension-first design.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                         Page 3
+ 3. Scope
+
+ 3.1 Web app
+Table 4. Web app scope
+
+ Feature                      What it does                                                                   Status
+
+ Capture                      Paste text or code, type a note, drop a PDF (parsed locally with pdf.js),      MVP
+                              drop a plain-text file (.txt, .md, source code), or save a link (URL, title,
+                              user note; the app never fetches the URL).
+
+ Extension inbox              Drains the extension outbox when the app opens and ingests each item           MVP
+                              through the Shield.
+
+ Shield                       Scrubs every memory once at ingestion and stores a sanitized copy.             MVP
+
+ Ask                          Chatbot over memories. Gemini Nano answers first from raw local                MVP
+                              memories and works offline; "Improve with cloud" reruns the question on
+                              cloud Gemini with sanitized copies after approval.
+
+ Synthesize                   Cross-document reasoning in cloud Gemini over sanitized copies, after          MVP
+                              user approval.
+
+ Safe Copy                    Copies sanitized context to the clipboard for any coding agent.                MVP
+
+ Trace                        Shows requested mode, actual inference source, and redaction count for         MVP
+                              every AI call.
+
+ Memory Constellation         Minimal force-directed graph of memories (Section 8.2).                        MVP, timeboxed to
+                                                                                                             half a day
+
+ Image capture                PNG or JPEG described on-device; needs a Chrome flag today.                    Stretch
+
+ Config scanner               Scan .env or mcp.json files for secrets.                                       Cut to roadmap
+
+ Rotate-key guidance          Revocation links and a rotation checklist per secret type.                     Cut to roadmap
+
+ Voice notes                  On-device audio is unsupported through Firebase AI Logic.                      Cut
+
+ Animated reasoning           The Trace panel shows the same pipeline at a fraction of the cost.             Cut
+ graph
+
+
+ 3.2 Extension
+Table 5. Extension scope (build order E1, E2, E3)
+
+ Tier        Feature                                                                            Status
+
+ E1          "Remember this" on a selection and "Save this page", both into the                 MVP
+             write-only outbox
+
+ E2          Input guard on one chat site: badge, findings list, alias suggestion, "Copy        Target; the first item dropped if the
+             safe version"                                                                      schedule slips
+
+ E3          "Check against my memory": fragment deep link to Ask                               Stretch
+
+ Link capture, which v2 moved to a stretch goal because a hosted page cannot fetch other sites, is restored: the
+ extension reads the open page's text on the device, and the web app accepts bare links without fetching them.
+ No URL is ever fetched through a server.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                    Page 4
+ 4. User workflows
+
+ 4.1 Guarding a prompt (E2)
+  1. The user types or pastes into the input box of the guarded chat site.
+  2. The content script reads the input through document-level input and paste listeners and runs the shared
+    rules after a 300 ms debounce.
+  3. A badge next to the input shows the number of findings. Clicking it lists them with suggested placeholders
+    such as "Person A" or [API_KEY_1].
+  4. Hard-tier matches (email, phone, credential, ID number, address, payment card) are shown as warnings.
+    Soft-tier matches (name with affiliation) ask the user to confirm. Text with an instruction-override phrase is
+    flagged as sensitive (fail closed).
+  5. "Copy safe version" places the text with deterministic aliases on the clipboard. The guard never edits the
+    host page's input and never blocks sending.
+
+ 4.2 Saving a selection or page (E1)
+  1. The user highlights text in an AI conversation and chooses "Remember this" from the right-click menu (or a
+    small floating button on the guarded site), or clicks "Save this page" from the extension action.
+  2. Under activeTab, the service worker reads the selection with window.getSelection() or the page text
+    with document.body.innerText through scripting.executeScript, and adds an item to the outbox.
+  3. The extension icon shows a count of pending items.
+  4. When the web app opens, it drains the outbox, runs normal ingestion (Shield, sanitized copy, chunking,
+    embedding, storage), and acknowledges the items, which the extension then deletes.
+
+ 4.3 Saving files and links in the app
+ PDFs and plain-text files are dropped onto Capture and parsed locally. A link is saved as a URL, title, and note
+ without fetching. All three pass through the Shield.
+
+ 4.4 Asking the chatbot (Nano first, cloud on request)
+  1. The user asks a question in the web app. Ask retrieves raw chunks and Gemini Nano answers on-device
+    (ONLY_ON_DEVICE). This works with the network disabled.
+  2. Under each answer, "Improve with cloud" reruns the same question on cloud Gemini (ONLY_IN_CLOUD).
+    The question and the retrieved chunks are sent as sanitized copies through the Egress gate, and the
+    approval drawer shows the exact payload. Placeholders in the reply are re-hydrated locally.
+  3. A setting, "Use cloud answers by default", is off by default. When the user turns it on, Ask goes to the cloud
+    first (still through the gate) and falls back to Nano when the device is offline or the cloud is disabled.
+  4. When Gemini Nano is unavailable, Ask goes directly to the cloud option. Ask never falls back from Nano to
+    the cloud without the user's action, because Ask reads raw text.
+
+ 4.5 Checking against memory (E3)
+ The user highlights a claim and chooses "Check against my memory". The extension opens /ask#q=... with
+ the selection URL-encoded in the fragment and capped at 2,000 characters. The fragment is never sent to
+ Firebase Hosting, and the app removes it with history.replaceState after reading it. Ask answers on-device.
+ Returning the answer to the chat page is out of scope.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                   Page 5
+ 4.6 Safe Copy, Synthesize, and the Constellation
+ Safe Copy places a sanitized copy on the clipboard. Synthesize sends approved, sanitized copies to the cloud
+ model through the Egress gate. The Constellation lets the user browse memories as a graph and open any
+ node.
+
+
+ 5. Extension architecture
+
+ 5.1 Write-only outbox
+ The extension is a write-only outbox. It holds pending captures in memory and never reads, stores, or queries
+ memories. Data moves in one direction only, from the chat site to the second brain. The product states this as:
+ "The extension can write to your second brain but can never read it."
+Table 6. Extension message contract
+
+ Message          Direction                                   Effect                              Guard
+
+ capture          Context menu, action, or content            Adds an OutboxItem to               Internal to the extension
+                  script to service worker                    chrome.storage.session
+
+ drain            Web app to extension, through               Returns all queued items            Accepted only when
+                  externally_connectable                                                          sender.origin is the app
+                                                                                                  origin
+
+ ack              Web app to extension                        Deletes the acknowledged item IDs   Same origin check; prevents
+                                                                                                  loss if ingestion fails midway
+
+ (none)           Extension to web app                        No read, search, or query message   Enforced by design
+                                                              exists
+
+
+ 5.2 Storage and identity
+  • Outbox storage: chrome.storage.session is held in memory, is not written to disk, and is cleared when
+    the browser closes (Google, n.d.-a). By default it is not exposed to content scripts. Unscrubbed text waits
+    there briefly and never leaves the device.
+  • Fixed extension ID: the manifest carries a key so that unpacked installs on judges' machines have the
+    same ID the web app calls. If the extension is not installed, the drain call fails and the app hides the inbox.
+  • Web page messaging: the web app calls chrome.runtime.sendMessage(EXT_ID, ...), which
+    externally_connectable allows only for listed origins (Google, n.d.-d).
+
+
+ 5.3 Permissions
+Table 7. Minimal permissions (no access to all sites)
+
+ Permission                                    Reason
+
+ contextMenus                                  "Remember this" and "Check against my memory" on selections
+
+ activeTab, scripting                          Read the selection or page text only after a user gesture on that tab
+
+ storage                                       Session outbox
+
+ Host access to one chat site                  Guard content script (E2) and floating "Remember" button
+
+ externally_connectable                        Web app origin and localhost for development
+ matches
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                   Page 6
+ 5.4 Guard implementation notes
+  • Chat inputs are rich-text contenteditable editors, not plain text boxes. The guard reads innerText of the
+    nearest editable element from the event target.
+  • The badge and findings list render inside a shadow root so the host page's styles cannot break them.
+  • The guard runs the same rules package as the web app (Section 10). Two copies of the detector are not
+    permitted.
+
+
+ 6. Hybrid routing
+ One rule governs routing: raw text may only be sent with ONLY_ON_DEVICE; any mode that can reach the
+ cloud accepts sanitized text only. The rule is enforced in the type system, not by convention.
+Table 8. Routing
+
+ Workload                         Input                           InferenceMode              On failure
+
+ Entity detection (Shield         Raw chunk                       ONLY_ON_DEVICE, JSON       Keep the rules result; mark the
+ stage 3)                                                         schema                     memory rules_only
+
+ Title, tags, summary             Sanitized copy                  PREFER_ON_DEVICE           SDK falls back to cloud; safe
+                                                                                             because the input is sanitized
+
+ Ask (default)                    Raw top-k chunks and            ONLY_ON_DEVICE             Offer the cloud answer through the
+                                  question                                                   gate
+
+ Ask, "Improve with cloud"        Sanitized chunks and            ONLY_IN_CLOUD              Fall back to the Nano answer when
+ or cloud-default setting         sanitized question,                                        offline or the cloud is disabled
+                                  user-approved
+
+ Synthesize                       Sanitized copies,               ONLY_IN_CLOUD              Disabled offline with a clear
+                                  user-approved                                              message
+
+ Embeddings and                   Raw chunks                      Transformers.js in a Web   BM25 lexical search (MiniSearch) if
+ Constellation                                                    Worker (not generative)    organizers rule embeddings out
+
+  • All generative calls go through getGenerativeModel from firebase/ai; LanguageModel is never called
+    directly.
+  • A branded type SanitizedText is produced only by the Shield. runCloudCapable(input: SanitizedText)
+    and runLocalOnly(input: string) are the only two entry points.
+  • On-device inference is single-turn: system instruction, retrieved chunks, a two-line summary of the prior
+    exchange, and the question.
+  • initializeDeviceModel() is called from an "Enable on-device AI" button because it needs a user gesture
+    and may trigger a long download.
+  • Prompt size is budgeted by characters (about 4 per token), with chunks of roughly 200 tokens and k = 4.
+  • The cloud model is the SDK default, gemini-3.5-flash-lite. A larger model for Synthesize is set through
+    inCloudParams only after checking the supported models list.
+  • Every call returns { text, requestedMode, inferenceSource, latencyMs } for the Trace panel.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                  Page 7
+ 7. Privacy Shield
+ The Shield runs once per memory at ingestion ("sanitize on write"), so cloud requests never wait on redaction
+ and the user can inspect the sanitized copy at any time. Extension captures follow the same path as every
+ other memory.
+
+ 7.1 Ingestion pipeline
+  1. Rules pass (scan7, ported). API keys, JWT and Bearer tokens, .env assignments (including
+    underscore-prefixed keys), database connection strings, emails, phone numbers (including PH mobile
+    formats), TIN and PhilSys numbers, other ID numbers, addresses, payment cards, private IPv4 ranges, and
+    names with affiliations (soft tier). Matches carry start and end offsets and are replaced with typed
+    placeholders such as [API_KEY_1].
+  2. Injection flag. Text containing an instruction-override phrase is flagged. Flagged memories are stored but
+    excluded from Ask retrieval until the user reviews and clears the flag. This matters most for chatbot output
+    saved through the extension, which is untrusted content.
+  3. Nano pass (ONLY_ON_DEVICE, add-only). Each chunk is sent with a JSON schema that returns { text,
+    category } pairs. The model may add detections and may never remove a rules detection, because
+    injected instructions suppressed a real credential in two spike configurations (Sam, 2026b).
+  4. Verification. A returned entity is accepted only if its exact string occurs in the source text.
+  5. Global entity registry. The same value always maps to the same placeholder across all memories.
+  6. Store. The memory keeps rawText, sanitizedText, protection level full or rules_only, the injection
+    flag, and provenance.
+ Degraded mode (corrected from v2). Without Gemini Nano, step 3 is skipped and the memory is stored as
+ rules_only with a persistent "Rules only" badge. Because the rules hard tier covers addresses and the soft
+ tier covers names with affiliations, protection without Nano is stronger than v2 stated: secrets, contact details,
+ IDs, and addresses are still caught.
+
+ 7.2 Egress gate
+  1. The user's own prompt is sanitized with the same pipeline.
+  2. The assembled payload is re-scanned with the rules as a last check.
+  3. A preview drawer shows the exact outbound text, redaction counts by category, and any rules_only
+    memories.
+  4. The user can redact more text by hand, then approves or cancels.
+  5. The approved payload is written to the egress log before it is sent.
+ Re-hydration. Placeholders in the cloud response are replaced locally from the registry. The registry never
+ leaves IndexedDB.
+
+ 7.3 Stated limits
+  • Detection is imperfect; the approval gate is the final control.
+  • Chrome's Prompt API supports English, Japanese, Spanish, German, and French. Filipino text relies on the
+    rules in practice.
+  • Known rule gaps from the spike remain: emails written as "name at example.com", digits spelled as words,
+    one-word names with a team, and one false-positive pattern (Sam, 2026b).
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                    Page 8
+  • Data at rest in IndexedDB is not encrypted in the MVP. Anyone with access to the same browser profile can
+    read it.
+
+ 7.4 Evaluation
+ The Shield is measured on a labeled set of 200 synthetic prompts (120 with planted items, 80 clean), run in
+ full, rules_only, and offline modes. The gap between full and rules_only is the measured value of the
+ on-device model.
+  • Independence: the set is written by someone other than the detector's author, or generated and frozen
+    (with a recorded file hash) before the detector sees it.
+  • First contact: the first score is recorded before any tuning. If rules are later changed, both the first-contact
+    and the tuned scores are reported, and the tuned score is labeled in-sample.
+Table 9. Evaluation metrics
+
+ Metric                       Method                                                        Target
+
+ Recall per category          120 prompts with planted keys, tokens, .env lines,            Secrets 95% or higher; names and
+                              connection strings, emails, PH phones, TIN and PhilSys        addresses reported as measured
+                              numbers, names, and addresses
+
+ False-positive rate          80 clean prompts: ordinary code, logs, and research text      5% or lower
+
+ Precision                    Correct redactions over all redactions                        Reported as measured
+
+ On-device latency            Median and p95 per 200-token chunk on the development         Reported as measured
+                              laptop
+
+ Offline coverage             Same set with the network disabled                            Identical to the online run
+
+
+
+ 8. Data schema and retrieval
+ Four Dexie tables in the web app hold all memory state; the extension holds only the transient outbox. Nothing
+ is stored server-side.
+
+  type SanitizedText = string & { readonly __brand: 'sanitized' };
+
+  type MemoryType = 'note' | 'code' | 'pdf' | 'text_file' | 'link' | 'web_page' | 'selection';
+
+  interface Provenance {
+    channel: 'app' | 'extension';
+    siteUrl?: string;                                  // page the capture came from
+    capturedAt: number;
+  }
+
+  interface MemoryItem {
+    id: string;                                        // UUIDv4
+    type: MemoryType;
+    title: string;
+    rawText: string;                                   // never leaves the device
+    sanitizedText: SanitizedText;                      // the only form eligible for cloud
+    protection: 'full' | 'rules_only';
+    injectionFlag: boolean;                            // excluded from Ask until cleared
+    provenance: Provenance;
+    summary: string;
+    tags: string[];
+    createdAt: number;
+  }
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                              Page 9
+  interface Chunk { id?: number; memoryId: string; index: number;
+    text: string;                        // ~200-token window, raw
+    embedding: Float32Array; }           // 384-dim, L2-normalized
+
+  interface Entity { placeholder: string; value: string; category: string; }
+
+  interface EgressLog {
+    id: string; timestamp: number;
+    purpose: 'synthesis' | 'tagging' | 'cloud_ask' | 'safe_copy';
+    memoryIds: string[];
+    payload: SanitizedText;              // exact text sent
+    redactedCount: number; categories: string[];
+    requestedMode: string;
+    inferenceSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
+  }
+
+  // Extension only, held in chrome.storage.session
+  interface OutboxItem {
+    id: string; kind: 'selection' | 'web_page';
+    text: string; siteUrl: string; title: string; capturedAt: number;
+  }
+
+
+
+ 8.1 Retrieval
+ The Web Worker embeds the query with quantized all-MiniLM-L6-v2 and computes a brute-force dot product
+ over all chunks, which is adequate up to roughly 10,000 chunks. The top 4 chunks above a similarity threshold
+ are returned; the threshold starts at 0.45 and is tuned on real notes. Chunks of flagged memories are skipped.
+
+ 8.2 Memory Constellation (minimal)
+  • Each memory is a node linked to its 3 nearest neighbors by mean chunk vector, drawn with
+    react-force-graph-2d. A fixed similarity threshold is avoided because it produces either no edges or far
+    too many.
+  • Node color shows the source type (typed, file, link, extension capture); an outline marks rules_only
+    memories.
+  • Nodes retrieved for the last answer are highlighted.
+  • Labels show the sanitized title, so the view also demonstrates the Shield.
+  • Timebox: half a day in the November 27 to 28 block. A view of clips in conversation order is a roadmap item
+    built on provenance.
+
+
+ 9. Security model
+ Firebase secures what it hosts and serves, but memories live in IndexedDB on the user's device, where
+ Firebase's protections do not apply. The accurate claim is: memories are readable only on this device, in
+ this browser profile, through the web app.
+Table 10. Protection by layer
+
+ Layer                        Protected by                                       Status in MVP
+
+ App delivery                 Firebase Hosting: HTTPS, managed certificates      Protected
+
+ Synthesize calls             Firebase AI Logic keeps the Gemini key             Protected once App Check is enabled
+                              server-side; App Check blocks calls from outside
+                              the app
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                           Page 10
+Table 10. Protection by layer
+
+ Layer                        Protected by                                              Status in MVP
+
+ Memories in                  Browser same-origin policy only                           Protected from other websites; readable by
+ IndexedDB                                                                              anyone using the same profile (DevTools,
+                                                                                        malicious extensions, shared laptops)
+
+ Extension outbox             Memory-only session storage, not exposed to               Protected; cleared at browser close
+                              content scripts
+
+ Extension to app             Origin check on drain and ack; fixed extension ID         Protected
+ channel
+
+ Deep link                    URL fragment, cleared after reading                       Not sent to the server
+
+Table 11. Threats and responses
+
+ Threat                                                           Response
+
+ A compromised chat page tries to pull memories                   No read path exists (Section 5.1).
+ through the extension
+
+ Another site calls drain to steal pending captures               Rejected by the sender.origin check and the
+                                                                  externally_connectable allow-list.
+
+ Saved chatbot output carries a prompt injection                  Flagged at ingestion and excluded from Ask until reviewed.
+
+ A captured URL leaks into server logs                            Fragment deep links only; the app never fetches saved links.
+
+ Someone with device access reads memories                        Not mitigated in the MVP; stated limit. Encryption at rest is on the
+                                                                  roadmap.
+
+ Others exhaust the Synthesize quota with the public              App Check.
+ config
+
+
+
+ 10. Required detector work
+ scan7 missed no labels on any spike test set, but those scores are in-sample (Sam, 2026b). Five changes are
+ required before it serves both surfaces:
+  1. Shared package. Port scan7 once as a pure TypeScript package (packages/shield) used by both the
+    web app and the extension.
+  2. Match offsets. Return start and end offsets for placeholders, the registry, and guard findings, with tests for
+    overlapping and masked matches.
+  3. Rule gaps against v2. Add database connection strings, PhilSys numbers, and labeled private IPv4
+    (currently masked but unlabeled).
+  4. Injection flag. Expose the flag as a first-class output and enforce the add-only rule for the Nano pass.
+  5. Fresh evaluation set. Build and freeze the 200-prompt set under the independence rule in Section 7.4.
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                     Page 11
+ 11. Trace panel and demo
+ The Trace panel is the proof of hybrid behavior. For every request it shows a five-step strip (Query, Retrieve,
+ Shield, Model, Answer) with the requested InferenceMode, the returned inferenceSource, latency, and
+ redaction counts. It records real pipeline events only. A network status chip makes the offline case visible.
+ Demo script (3 minutes maximum).
+  1. Type a prompt containing an API key and a teammate's phone number into the guarded chat site. The
+    badge flags both; "Copy safe version" produces aliased text. (Skipped if E2 is dropped.)
+  2. Highlight a chatbot answer and choose "Remember this". Open the web app; the inbox ingests it through
+    the Shield.
+  3. Paste a messy prompt into Capture. Each detection is highlighted and the sanitized copy appears.
+  4. Go offline. Ask a question; the trace shows ONLY_ON_DEVICE and ON_DEVICE.
+  5. Go online. Click "Improve with cloud" on the same answer; the approval drawer shows the sanitized
+    payload and the trace changes to IN_CLOUD.
+  6. Run Synthesize across several memories; the approval drawer shows the outbound text, the trace shows
+    IN_CLOUD, and names are restored locally.
+  7. Open the Constellation, colored by source.
+  8. Close on the evaluation result: secret recall, false-positive rate, and on-device latency.
+
+
+ 12. Risks
+Table 12. Risks
+
+ Risk                                                           Status         Check or fallback
+
+ Outbox relay works end to end (capture, drain, ack,            Pending test   Build first on November 17 to 18; E1 changes
+ ingestion)                                                                    shape if it fails
+
+ Document-level input and paste events read the                 Pending test   Decides the first guarded site
+ chosen site's editor
+
+ Selections keep line breaks when read through                  Pending test   Test with a multi-line code block
+ executeScript
+
+ Gemini Nano runs too slowly on the development                 Open           Background queue with progress; record on
+ laptop                                                                        qualifying hardware
+
+ Rules require Gemini Nano 4 for the Web track                  Open           Confirm the downloaded model version
+
+ Local embeddings conflict with "all AI inference               Open           Ask organizers; fall back to BM25
+ through Firebase AI Logic"
+
+ JSON schema output differs on-device                           Open           Validate 20 outputs; parse defensively
+
+ App Check blocks on-device calls offline                       Open           Initialize App Check lazily before the first cloud call
+
+ Judges lack qualifying hardware                                Known limit    Rules-only mode stays fully usable; the video
+                                                                               carries the on-device proof
+
+ Web Store review cannot finish before November 30              Known limit    Unpacked install steps, fixed extension key, demo
+                                                                               video
+
+ Reported accuracy is in-sample                                 Known limit    Fresh, frozen evaluation set
+
+ Schedule overrun                                               Open           Drop E2 first, then E3 and the Constellation
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                   Page 12
+ 13. Schedule
+Table 13. Schedule
+
+ Dates                  Work
+
+ Nov 17 to 18           Outbox relay test first, then the input-event test and the v2 spikes. Scaffold the monorepo, Firebase
+                        project, and Hosting. Start the shared Shield package with offsets.
+
+ Nov 19 to 23           Local core: schema with provenance and injection flag; capture (paste, type, PDF, text files, links);
+                        embeddings; Shield; Ask. Evaluation set written and frozen.
+
+ Nov 24 to 26           Cloud path (Egress gate, Synthesize, re-hydration, Safe Copy, Trace, App Check) and extension E1
+                        with the app inbox.
+
+ Nov 27 to 28           Hardening, evaluation runs, Constellation (half day), E2 if capacity allows, README (after the local-only
+                        positioning decision), unpacked install steps, hosted deployment.
+
+ Nov 29                 Demo recording (3 minutes maximum, public on YouTube).
+
+ Nov 30                 Submission one day before the hard deadline; E3 only if the day is free.
+
+
+
+ 14. Decision log
+Table 14. Decision log
+
+ ID        Decision                                                                                      Status
+
+ D1        Detection is local and rule-based. No cloud model reads unscrubbed text.                      Decided
+
+ D2        Gemini Nano runs only in the web app (Shield and Ask) and may add detections but              Decided
+           never remove them.
+
+ D3        The extension is a write-only outbox: no persistent data, no model, no Firebase code,         Decided
+           no read path.
+
+ D4        Guard connectivity is not an offline concern; local detection is justified by privacy.        Decided
+
+ D5        Aliases are deterministic local placeholders.                                                 Decided
+
+ D6        "Check against memory" is a deep link to Ask using a URL fragment.                            Decided
+
+ D7        Model-written guard suggestions are deferred; cloud suggestions, if added, see only           Decided
+           redacted text.
+
+ D8        Guard UX is a badge plus "Copy safe version". No in-place editing, no underline               Decided
+           overlays.
+
+ D9        Files (PDF, plain text) and links are kept. Page content is captured on-device by the         Decided
+           extension; the app never fetches URLs.
+
+ D10       Memory Constellation is a minimal MVP feature, timeboxed to half a day.                       Decided
+
+ D11       Config scanner and Rotate-key guidance are cut to the roadmap.                                Decided
+
+ D12       Every memory records provenance; injection-flagged memories are excluded from Ask             Decided
+           until reviewed.
+
+ D13       App Check is enabled. Firebase does not protect local data, and the product says so.          Decided
+
+ D14       First guarded site: chosen by the input-event test, with Gemini preferred.                    Pending test (Nov 18)
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                Page 13
+Table 14. Decision log
+
+ ID        Decision                                                                                           Status
+
+ D15       Positioning of local-only storage (no account, no sync, no encryption at rest).                    Deferred (due Nov 27)
+
+ D16       Application name.                                                                                  Deferred
+
+ D17       Ask is Nano-first. Cloud answers come from "Improve with cloud" or an opt-in default               Decided (v3.2)
+           setting, always with sanitized copies through the Egress gate. Automatic SDK fallback
+           is never used for Ask.
+
+
+
+ 15. Open questions
+  • Does the organizer accept non-generative local embeddings outside Firebase AI Logic?
+  • Which cloud model should Synthesize use beyond the default gemini-3.5-flash-lite?
+  • How should local-only storage be positioned in the README and pitch (D15)?
+  • What is the product name (D16)?
+
+
+ 16. Roadmap (after the hackathon)
+Table 15. Roadmap
+
+ Item                                                      What it adds
+
+ Send-time interception on several chat sites              The guard can hold a message until the user approves it
+
+ Inline highlights in the chat input                       Underline-style findings, replacing the badge
+
+ Automatic capture of whole conversations                  Conversation-ordered memories and a chain view in the Constellation
+
+ Model-written guard suggestions                           Natural rewrites instead of placeholders
+
+ Import of chat exports (ChatGPT, Claude)                  Bulk capture, after verifying current export formats
+
+ Config scanner and Rotate-key guidance                    Restored from v2
+
+ Encryption at rest and an app lock                        Web Crypto encryption with a key from a passphrase or device unlock
+                                                           (WebAuthn PRF)
+
+ Dedicated on-device PII model                             A small GLiNER-family model in WASM for names and addresses
+
+ MCP server for the vault                                  Coding agents request sanitized context directly
+
+ Realistic pseudonyms                                      Consistent fake values instead of tags such as [PERSON_3]
+
+ Open-source Shield package                                The rules and the evaluation set published for reuse (Apache-2.0)
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                   Page 14
+ 17. Repository structure
+  hybrid-second-brain/
+  ├── packages/
+  │   └── shield/                              # shared rules, offsets, injection flag, aliases
+  ├── apps/
+  │   ├── web/
+  │   │   ├── public/                          # manifest.webmanifest, ONNX WASM, MiniLM, pdf.worker
+  │   │   └── src/
+  │   │        ├── ai/                         # firebase.ts, hybridRouter.ts, shield/ (Nano pass, gate)
+  │   │        ├── memory/                     # db.ts (Dexie), embedWorker.ts, parsers.ts
+  │   │        ├── features/                   # capture/ inbox/ ask/ synthesize/ safeCopy/ trace/ constellation/
+  │   │        ├── sw.ts                       # offline shell and assets
+  │   │        └── App.tsx
+  │   └── extension/
+  │       ├── manifest.json                    # MV3, fixed key, minimal permissions
+  │       ├── serviceWorker.ts                 # context menus, outbox, drain and ack handlers
+  │       └── guard/                           # content script, shadow-root badge
+  ├── eval/                                    # frozen 200-prompt set, hash, runner
+  ├── firebase.json
+  ├── README.md                                # setup, unpacked install, App Check debug token
+  └── LICENSE                                  # Apache-2.0
+
+
+
+
+ Revision history
+ Version          Date                      Change
+
+ v2               Nov 16, 2026              Architecture specification; firewall positioning; eight-feature MVP
+
+ v3               Nov 17, 2026              Companion extension scope (E1 to E3)
+
+ v3.1             Nov 17, 2026              Consolidated source of truth: write-only outbox, fragment deep link, provenance and
+                                            injection flag, guard UX, files and links retained, minimal Constellation, cuts, security
+                                            model, corrected degraded mode
+
+ v3.2             Nov 17, 2026              Ask becomes Nano-first with "Improve with cloud" and an opt-in cloud-default setting
+                                            (D17); routing table, workflow 4.4, and demo script updated
+
+
+
+ References
+ Chang, J. C., Hahn, N., Kim, Y., Coupland, J., Breneisen, B., Kim, H. S., Hwong, J., & Kittur, A. (2021). When the tab
+    comes due: Challenges in the cost structure of browser tab usage. In Proceedings of the 2021 CHI Conference on
+    Human Factors in Computing Systems (Article 148). Association for Computing Machinery.
+    https://doi.org/10.1145/3411764.3445585
+ Cyberhaven. (2024, May 21). Cyberhaven report: Surge in "shadow AI" accounts poses fresh risks to corporate data.
+    PR Newswire. https://prnewswire.com/news-releases/cyberhaven-report-surge-in-shadow-ai-accounts-poses-fres
+    h-risks-to-corporate-data-302151221.html
+ Data Privacy Act of 2012, Rep. Act No. 10173 (2012) (Phil.).
+     https://www.officialgazette.gov.ph/2012/08/15/republic-act-no-10173/
+ Devpost. (2026). #BuildHybridAI 2026: Build AI apps that run on-device and in the cloud with Firebase AI Logic.
+    https://firebasehybridaihackathon.devpost.com/
+ GitGuardian. (2026, March 17). The state of secrets sprawl 2026.
+     https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                                    Page 15
+ Google. (n.d.-a). chrome.storage. Chrome for Developers.
+    https://developer.chrome.com/docs/extensions/reference/api/storage
+ Google. (n.d.-b). Configuration options for hybrid experiences in web apps. Firebase.
+    https://firebase.google.com/docs/ai-logic/hybrid/web/configuration-options
+ Google. (n.d.-c). Get started with hybrid inference for web apps. Firebase.
+    https://firebase.google.com/docs/ai-logic/hybrid/web/get-started
+ Google. (n.d.-d). Manifest: externally_connectable. Chrome for Developers.
+    https://developer.chrome.com/docs/extensions/reference/manifest/externally-connectable
+ Google. (2026, August 26). The Prompt API. Chrome for Developers.
+    https://developer.chrome.com/docs/ai/prompt-api
+ Help Net Security. (2025, January 20). One in ten GenAI prompts puts sensitive data at risk.
+     https://www.helpnetsecurity.com/2025/01/20/genai-prompts-risk/
+ Klepper, A. (2025, May 20). Get started with built-in AI. Chrome for Developers.
+     https://developer.chrome.com/docs/ai/get-started
+ LayerX Security. (2025). The LayerX enterprise AI and SaaS data security report 2025.
+     https://go.layerxsecurity.com/the-layerx-enterprise-ai-saas-data-security-report-2025
+ moruku36. (2026). buildhybridai-2026 [Unofficial overview of the hackathon rules]. GitHub.
+    https://github.com/moruku36/buildhybridai-2026
+ Sam. (2026a, November 16). Hybrid AI Second Brain: Architecture specification v2 [Unpublished manuscript].
+    https://claude.ai/artifact/19QWASh95j8NBMK1ineLX7
+ Sam. (2026b, November 16). Chrome built-in AI spike: On-device sensitive-data detection [Unpublished manuscript].
+    https://claude.ai/artifact/TtFXN734QaRMMgEeToWhpk
+ Sam. (2026c, November 17). Hybrid AI Second Brain: Scope and workflow v3 (companion extension) [Unpublished
+    manuscript].
+ SC Media. (2026, March 17). AI coding assistants twice as likely to leak secrets as overall leaks rise 34%.
+    https://www.scworld.com/news/ai-coding-assistants-twice-as-likely-to-leak-secrets-as-overall-leaks-rise-34
+ Steiner, T. (2025, October 21). Understand built-in model management in Chrome. Chrome for Developers.
+     https://developer.chrome.com/docs/ai/understand-built-in-model-management
+
+
+
+
+Hybrid AI Second Brain: Project Specification v3.2 (Initial Source of Truth)                                     Page 16
+
