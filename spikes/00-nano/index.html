@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spike 0: Gemini Nano via firebase/ai</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; max-width: 920px; margin: 1rem auto; padding: 0 1rem; }
+    section { border: 1px solid #ccc; border-radius: 6px; padding: .6rem .9rem; margin: .8rem 0; }
+    h2 { font-size: 1rem; margin: 0 0 .4rem; }
+    button { margin: 0 .4rem .4rem 0; padding: .3rem .7rem; }
+    pre { background: #f4f4f4; padding: .5rem; overflow: auto; max-height: 14rem; white-space: pre-wrap; }
+    #net { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Spike 0: Gemini Nano via firebase/ai</h1>
+  <p>Run the tests top to bottom. Results below are measured on this machine only. Nothing is stored.</p>
+  <p>Network requests seen by <code>PerformanceObserver</code> during the last call: <span id="net">0</span>
+     (<span id="online"></span>). Confirm in DevTools > Network.</p>
+
+  <section><h2>1. Init (needs a click)</h2>
+    <button id="t1">Enable on-device AI</button><progress id="prog" max="100" value="0"></progress>
+    <span id="progtxt"></span><pre id="o1"></pre></section>
+  <section><h2>2. ONLY_ON_DEVICE generation</h2>
+    <button id="t2">Generate</button><pre id="o2"></pre></section>
+  <section><h2>3. Offline zero-network</h2>
+    <p>Turn DevTools > Network > "Offline" on, then press the button. Also keep the Network tab open and filter out this page's own assets.</p>
+    <button id="t3">Generate and count requests</button><pre id="o3"></pre></section>
+  <section><h2>4. On-device JSON schema (20 prompts)</h2>
+    <button id="t4">Run 20</button><pre id="o4"></pre></section>
+  <section><h2>5. Input quota and largest prompt</h2>
+    <label>Max prompt chars to try <input id="maxchars" type="number" value="65536" /></label>
+    <button id="t5">Measure</button><pre id="o5"></pre></section>
+  <section><h2>6. Latency (20 runs, ~200-token chunk, entity-detection schema)</h2>
+    <button id="t6">Run 20</button><pre id="o6"></pre></section>
+  <section><h2>7. Model version and environment</h2>
+    <button id="t7">Read</button><pre id="o7"></pre></section>
+
+  <button id="export">Export results JSON</button>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
