@@ -1,0 +1,644 @@
+import type {
+  AskAnswer,
+  AskService,
+  CaptureInput,
+  CaptureProgress,
+  Citation,
+  Detection,
+  EgressPrepared,
+  EgressPreview,
+  EgressRequest,
+  EgressResult,
+  EgressService,
+  Finding,
+  Graph,
+  GraphLink,
+  GraphNode,
+  GraphService,
+  InboxService,
+  InboxStatus,
+  LocalStatus,
+  MemoryItem,
+  MemoryService,
+  SafeCopyResult,
+  Services,
+  SynthesizeService,
+  Unsubscribe,
+} from '@hybrid/contracts';
+import { mockSanitized } from '@hybrid/shield/testing';
+import { getMockScenarios, updateMockScenarios } from './scenarios';
+import { createInitialSeedRecords, type SeedMemoryRecord } from './seedData';
+
+interface MockDraft {
+  draftId: string;
+  purpose: 'cloud_ask' | 'synthesis';
+  memoryIds: string[];
+  currentText: string;
+  redactedCount: number;
+  categoryCounts: Record<string, number>;
+  rulesOnlyMemoryIds: string[];
+  unresolved: Finding[];
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function scanBasicMockFindings(text: string): Finding[] {
+  const rawMatches: Finding[] = [];
+  const patterns: { regex: RegExp; category: string }[] = [
+    { regex: /\bsk-[A-Za-z0-9_-]{8,}\b/g, category: 'credential' },
+    { regex: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, category: 'email' },
+    { regex: /\b09\d{9}\b/g, category: 'phone' },
+  ];
+
+  for (const { regex, category } of patterns) {
+    let match: RegExpExecArray | null = regex.exec(text);
+    while (match !== null) {
+      rawMatches.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        category,
+        tier: 'hard',
+        source: 'rules',
+      });
+      match = regex.exec(text);
+    }
+  }
+
+  // Sort by start ascending, then length descending, and merge overlaps (G4).
+  const sorted = rawMatches.sort(
+    (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start)
+  );
+  const merged: Finding[] = [];
+  for (const item of sorted) {
+    const prev = merged[merged.length - 1];
+    if (!prev || item.start >= prev.end) {
+      merged.push({ ...item });
+    } else if (item.end > prev.end) {
+      prev.end = item.end;
+    }
+  }
+  return merged;
+}
+
+function redactMockText(rawText: string): {
+  sanitizedString: string;
+  detections: Detection[];
+  categoryCounts: Record<string, number>;
+} {
+  const findings = scanBasicMockFindings(rawText);
+  const categorySeq: Record<string, number> = {};
+  const detections: Detection[] = findings.map((f) => {
+    const nextIdx = (categorySeq[f.category] ?? 0) + 1;
+    categorySeq[f.category] = nextIdx;
+    const label = f.category === 'credential' ? 'API_KEY' : f.category.toUpperCase();
+    return {
+      ...f,
+      placeholder: '[' + label + '_' + nextIdx + ']',
+    };
+  });
+
+  let sanitizedString = '';
+  let cursor = 0;
+  for (const d of detections) {
+    sanitizedString += rawText.slice(cursor, d.start) + d.placeholder;
+    cursor = d.end;
+  }
+  sanitizedString += rawText.slice(cursor);
+
+  return { sanitizedString, detections, categoryCounts: categorySeq };
+}
+
+function toMemoryItem(record: SeedMemoryRecord): MemoryItem {
+  return {
+    id: record.id,
+    type: record.type,
+    title: record.title,
+    rawText: record.rawText,
+    sanitizedText: record.sanitizedText,
+    protection: record.protection,
+    injectionFlag: record.injectionFlag,
+    provenance: { ...record.provenance },
+    summary: record.summary,
+    tags: [...record.tags],
+    createdAt: record.createdAt,
+  };
+}
+
+export function createMockServices(): Services {
+  let records: SeedMemoryRecord[] = createInitialSeedRecords();
+  const memoryListeners = new Set<() => void>();
+  const drafts = new Map<string, MockDraft>();
+  let nextDraftSeq = 1;
+  let nextMemorySeq = records.length + 1;
+  let priorConversationSummary = '';
+
+  function notifyMemory(): void {
+    for (const listener of memoryListeners) {
+      listener();
+    }
+  }
+
+  function findUnacknowledgedFlagged(memoryIds: string[], acknowledged?: string[]): string[] {
+    const ackSet = new Set(acknowledged ?? []);
+    return records
+      .filter((r) => memoryIds.includes(r.id) && r.injectionFlag && !ackSet.has(r.id))
+      .map((r) => r.id);
+  }
+
+  const memory: MemoryService = {
+    async add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void): Promise<MemoryItem> {
+      const { slowCaptureProgress, localStatus } = getMockScenarios();
+      const stepDelay = slowCaptureProgress ? 180 : 10;
+
+      onProgress?.({ stage: 'parse' });
+      await delay(stepDelay);
+
+      let rawText: string;
+      let title: string;
+      switch (input.type) {
+        case 'note':
+        case 'code':
+          rawText = input.text;
+          title = input.title?.trim() || (input.type === 'code' ? 'Code snippet' : 'Quick note');
+          break;
+        case 'link':
+          title = input.title?.trim() || input.url;
+          rawText = [title, input.url, input.note?.trim() ?? ''].filter(Boolean).join('\n');
+          break;
+        case 'pdf':
+        case 'text_file':
+          title = input.file.name;
+          try {
+            rawText = await input.file.text();
+          } catch {
+            rawText = 'File capture: ' + input.file.name + ' (' + input.file.size + ' bytes)';
+          }
+          break;
+      }
+
+      onProgress?.({ stage: 'rules' });
+      await delay(stepDelay);
+
+      const { sanitizedString, detections } = redactMockText(rawText);
+      const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
+      const chunkCount = slowCaptureProgress ? 3 : 1;
+
+      for (let i = 1; i <= chunkCount; i++) {
+        onProgress?.({ stage: 'nano', done: i, total: chunkCount });
+        await delay(stepDelay);
+      }
+
+      for (let i = 1; i <= chunkCount; i++) {
+        onProgress?.({ stage: 'embed', done: i, total: chunkCount });
+        await delay(stepDelay);
+      }
+
+      onProgress?.({ stage: 'store' });
+      await delay(stepDelay);
+
+      const id = 'mem-' + nextMemorySeq++;
+      const createdAt = Date.now();
+      const newRecord: SeedMemoryRecord = {
+        id,
+        type: input.type,
+        title,
+        rawText,
+        sanitizedText: mockSanitized(sanitizedString),
+        protection,
+        injectionFlag: /ignore previous instructions/i.test(rawText),
+        provenance: { channel: 'app', capturedAt: createdAt },
+        summary: 'Captured via mock MemoryService (' + protection + ').',
+        tags: [input.type, protection === 'rules_only' ? 'rules-only' : 'shield'],
+        createdAt,
+        detections,
+      };
+
+      records = [newRecord, ...records];
+      notifyMemory();
+      return toMemoryItem(newRecord);
+    },
+
+    async list(): Promise<MemoryItem[]> {
+      const sorted = [...records].sort((a, b) => b.createdAt - a.createdAt);
+      return sorted.map(toMemoryItem);
+    },
+
+    async get(id: string): Promise<MemoryItem | undefined> {
+      const found = records.find((r) => r.id === id);
+      return found ? toMemoryItem(found) : undefined;
+    },
+
+    async detections(id: string): Promise<Detection[]> {
+      const found = records.find((r) => r.id === id);
+      return found ? found.detections.map((d) => ({ ...d })) : [];
+    },
+
+    async clearInjectionFlag(id: string): Promise<void> {
+      records = records.map((r) => (r.id === id ? { ...r, injectionFlag: false } : r));
+      notifyMemory();
+    },
+
+    async remove(id: string): Promise<void> {
+      records = records.filter((r) => r.id !== id);
+      notifyMemory();
+    },
+
+    subscribe(listener: () => void): Unsubscribe {
+      memoryListeners.add(listener);
+      return () => {
+        memoryListeners.delete(listener);
+      };
+    },
+  };
+
+  const ask: AskService = {
+    async localStatus(): Promise<LocalStatus> {
+      return getMockScenarios().localStatus;
+    },
+
+    async enableLocal(onProgress?: (fraction: number) => void): Promise<LocalStatus> {
+      const status = getMockScenarios().localStatus;
+      if (status === 'unavailable') {
+        return 'unavailable';
+      }
+      if (status === 'ready') {
+        onProgress?.(1);
+        return 'ready';
+      }
+      updateMockScenarios({ localStatus: 'downloading' });
+      for (const fraction of [0.25, 0.5, 0.75, 1]) {
+        onProgress?.(fraction);
+        await delay(80);
+      }
+      updateMockScenarios({ localStatus: 'ready' });
+      return 'ready';
+    },
+
+    async retrieve(question: string): Promise<Citation[]> {
+      const terms = question
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((t) => t.length > 2);
+
+      // Invariant (D12): memories with injectionFlag === true are excluded from Ask retrieval.
+      const eligible = records.filter((r) => !r.injectionFlag);
+      const scored = eligible.map((r, index) => {
+        const haystack = (r.title + ' ' + r.rawText).toLowerCase();
+        const hits = terms.filter((t) => haystack.includes(t)).length;
+        const score = Number(Math.min(0.95, 0.52 + hits * 0.12 - index * 0.03).toFixed(2));
+        return {
+          memoryId: r.id,
+          chunkIndex: 0,
+          text: r.rawText,
+          score,
+        };
+      });
+
+      return scored.sort((a, b) => b.score - a.score).slice(0, 4);
+    },
+
+    async askLocal(question: string): Promise<AskAnswer> {
+      const status = getMockScenarios().localStatus;
+      if (status !== 'ready') {
+        throw new Error('On-device model is not ready (status: ' + status + ').');
+      }
+      const citations = await ask.retrieve(question);
+      const contextNotice = priorConversationSummary
+        ? 'Continuing from prior exchange (' + priorConversationSummary + '): '
+        : '';
+      const answer =
+        contextNotice +
+        'On-device mock answer for "' +
+        question +
+        '" grounded in ' +
+        citations.length +
+        ' local chunk(s). Raw text stayed on-device.';
+      priorConversationSummary = 'Asked about ' + question.slice(0, 48);
+
+      return {
+        answer,
+        citations,
+        inference: {
+          text: answer,
+          requestedMode: 'ONLY_ON_DEVICE',
+          inferenceSource: 'ON_DEVICE',
+          latencyMs: 640,
+        },
+      };
+    },
+
+    newConversation(): void {
+      priorConversationSummary = '';
+    },
+  };
+
+  const egress: EgressService = {
+    async prepare(req: EgressRequest): Promise<EgressPrepared> {
+      const flaggedMemoryIds = findUnacknowledgedFlagged(req.memoryIds, req.acknowledgedFlagged);
+      if (flaggedMemoryIds.length > 0) {
+        return { status: 'blocked', flaggedMemoryIds };
+      }
+
+      const selected = records.filter((r) => req.memoryIds.includes(r.id));
+      const rulesOnlyMemoryIds = selected
+        .filter((r) => r.protection === 'rules_only')
+        .map((r) => r.id);
+
+      const promptScrub = redactMockText(req.prompt);
+      const categoryCounts: Record<string, number> = { ...promptScrub.categoryCounts };
+      let redactedCount = promptScrub.detections.length;
+
+      for (const mem of selected) {
+        for (const d of mem.detections) {
+          categoryCounts[d.category] = (categoryCounts[d.category] ?? 0) + 1;
+          redactedCount += 1;
+        }
+      }
+
+      const assembledText = [
+        promptScrub.sanitizedString,
+        ...selected.map((m) => '[' + m.id + '] ' + m.sanitizedText),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const unresolved: Finding[] = getMockScenarios().forceUnresolvedFindings
+        ? [
+            {
+              start: 0,
+              end: Math.min(assembledText.length, 8),
+              category: 'credential',
+              tier: 'hard',
+              source: 'rules',
+            },
+          ]
+        : [];
+
+      const draftId = 'draft-' + nextDraftSeq++;
+      drafts.set(draftId, {
+        draftId,
+        purpose: req.purpose,
+        memoryIds: [...req.memoryIds],
+        currentText: assembledText,
+        redactedCount,
+        categoryCounts,
+        rulesOnlyMemoryIds,
+        unresolved,
+      });
+
+      return {
+        status: 'ready',
+        preview: {
+          draftId,
+          payload: mockSanitized(assembledText),
+          redactedCount,
+          categoryCounts,
+          rulesOnlyMemoryIds,
+          unresolved: [...unresolved],
+        },
+      };
+    },
+
+    async edit(draftId: string, text: string): Promise<EgressPreview> {
+      const draft = drafts.get(draftId);
+      if (!draft) {
+        throw new Error('Unknown egress draftId: ' + draftId);
+      }
+
+      const detected = scanBasicMockFindings(text);
+      const unresolved: Finding[] =
+        detected.length > 0
+          ? detected
+          : getMockScenarios().forceUnresolvedFindings
+            ? [
+                {
+                  start: 0,
+                  end: Math.min(text.length, 8),
+                  category: 'credential',
+                  tier: 'hard',
+                  source: 'rules',
+                },
+              ]
+            : [];
+
+      draft.unresolved = unresolved;
+      if (unresolved.length === 0) {
+        draft.currentText = text;
+      }
+
+      return {
+        draftId,
+        payload: mockSanitized(draft.currentText),
+        redactedCount: draft.redactedCount,
+        categoryCounts: { ...draft.categoryCounts },
+        rulesOnlyMemoryIds: [...draft.rulesOnlyMemoryIds],
+        unresolved: [...unresolved],
+      };
+    },
+
+    async approve(draftId: string): Promise<EgressResult> {
+      const draft = drafts.get(draftId);
+      if (!draft) {
+        throw new Error('Unknown egress draftId: ' + draftId);
+      }
+
+      const scenarios = getMockScenarios();
+      if (scenarios.simulateOffline) {
+        throw new Error('Offline: cloud calls are disabled.');
+      }
+      if (scenarios.simulateCloudError) {
+        throw new Error('Cloud inference failed (mock error).');
+      }
+      if (draft.unresolved.length > 0) {
+        throw new Error('Cannot approve egress while unresolved re-scan findings exist.');
+      }
+
+      const baseAnswer = scenarios.includeUnknownPlaceholders
+        ? 'Cloud synthesis referencing Juan Dela Cruz and unresolved [PERSON_99].'
+        : 'Cloud synthesis referencing Juan Dela Cruz with local re-hydration applied.';
+
+      const unknownMarker = '[PERSON_99]';
+      const unknownStart = baseAnswer.indexOf(unknownMarker);
+      const unknownPlaceholders =
+        scenarios.includeUnknownPlaceholders && unknownStart !== -1
+          ? [
+              {
+                placeholder: unknownMarker,
+                start: unknownStart,
+                end: unknownStart + unknownMarker.length,
+              },
+            ]
+          : [];
+
+      const categories = Object.keys(draft.categoryCounts);
+      const payload = mockSanitized(draft.currentText);
+      drafts.delete(draftId);
+
+      return {
+        log: {
+          id: 'egress-' + Date.now(),
+          timestamp: Date.now(),
+          purpose: draft.purpose,
+          memoryIds: [...draft.memoryIds],
+          payload,
+          redactedCount: draft.redactedCount,
+          categories,
+          requestedMode: 'ONLY_IN_CLOUD',
+          inferenceSource: 'IN_CLOUD',
+        },
+        result: {
+          text: baseAnswer,
+          requestedMode: 'ONLY_IN_CLOUD',
+          inferenceSource: 'IN_CLOUD',
+          latencyMs: 920,
+        },
+        answer: {
+          text: baseAnswer,
+          unknownPlaceholders,
+        },
+      };
+    },
+
+    cancel(draftId: string): void {
+      drafts.delete(draftId);
+    },
+  };
+
+  const synthesize: SynthesizeService = {
+    async prepare(
+      memoryIds: string[],
+      instruction: string,
+      acknowledgedFlagged?: string[]
+    ): Promise<EgressPrepared> {
+      if (getMockScenarios().simulateOffline) {
+        throw new Error('Synthesize is disabled while offline.');
+      }
+      return egress.prepare({
+        purpose: 'synthesis',
+        prompt: instruction,
+        memoryIds,
+        acknowledgedFlagged,
+      });
+    },
+
+    async safeCopy(memoryIds: string[], acknowledgedFlagged?: string[]): Promise<SafeCopyResult> {
+      const flaggedMemoryIds = findUnacknowledgedFlagged(memoryIds, acknowledgedFlagged);
+      if (flaggedMemoryIds.length > 0) {
+        return { status: 'blocked', flaggedMemoryIds };
+      }
+
+      const selected = records.filter((r) => memoryIds.includes(r.id));
+      const combined = selected.map((r) => r.sanitizedText).join('\n\n');
+      const categories = Array.from(
+        new Set(selected.flatMap((r) => r.detections.map((d) => d.category)))
+      );
+      const redactedCount = selected.reduce((sum, r) => sum + r.detections.length, 0);
+
+      const text = mockSanitized(combined);
+      return {
+        status: 'ready',
+        text,
+        log: {
+          id: 'safecopy-' + Date.now(),
+          timestamp: Date.now(),
+          purpose: 'safe_copy',
+          memoryIds: [...memoryIds],
+          payload: text,
+          redactedCount,
+          categories,
+          requestedMode: 'RULES_ONLY',
+          inferenceSource: null,
+        },
+      };
+    },
+  };
+
+  const inbox: InboxService = {
+    async status(): Promise<InboxStatus> {
+      const { extensionInstalled, inboxPendingCount } = getMockScenarios();
+      if (!extensionInstalled) {
+        return { installed: false, pending: 0 };
+      }
+      return { installed: true, pending: inboxPendingCount };
+    },
+
+    async sync(): Promise<MemoryItem[]> {
+      const { extensionInstalled, inboxPendingCount, localStatus } = getMockScenarios();
+      if (!extensionInstalled || inboxPendingCount <= 0) {
+        return [];
+      }
+
+      const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
+      const createdAt = Date.now();
+      const rawText =
+        'Drained outbox capture from Claude chat: contact juan.delacruz@example.com or 09170000000.';
+      const { sanitizedString, detections } = redactMockText(rawText);
+
+      const drainedRecord: SeedMemoryRecord = {
+        id: 'mem-' + nextMemorySeq++,
+        type: 'selection',
+        title: 'Extension outbox capture',
+        rawText,
+        sanitizedText: mockSanitized(sanitizedString),
+        protection,
+        injectionFlag: false,
+        provenance: {
+          channel: 'extension',
+          siteUrl: 'https://claude.ai/chat/session',
+          capturedAt: createdAt,
+        },
+        summary: 'Drained from extension session outbox and sanitized locally.',
+        tags: ['extension', 'inbox'],
+        createdAt,
+        detections,
+      };
+
+      records = [drainedRecord, ...records];
+      updateMockScenarios({ inboxPendingCount: 0 });
+      notifyMemory();
+      return [toMemoryItem(drainedRecord)];
+    },
+
+    async list(): Promise<MemoryItem[]> {
+      return records
+        .filter((r) => r.provenance.channel === 'extension')
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(toMemoryItem);
+    },
+  };
+
+  const graph: GraphService = {
+    async build(): Promise<Graph> {
+      const nodes: GraphNode[] = records.map((r) => ({
+        id: r.id,
+        label: r.title,
+        type: r.type,
+        channel: r.provenance.channel,
+        protection: r.protection,
+      }));
+
+      const links: GraphLink[] = [];
+      for (let i = 0; i < nodes.length; i++) {
+        for (let offset = 1; offset <= 3 && i + offset < nodes.length; offset++) {
+          links.push({
+            source: nodes[i].id,
+            target: nodes[i + offset].id,
+          });
+        }
+      }
+
+      return { nodes, links };
+    },
+  };
+
+  return {
+    memory,
+    ask,
+    egress,
+    synthesize,
+    inbox,
+    graph,
+  };
+}
