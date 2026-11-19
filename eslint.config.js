@@ -17,5 +17,11 @@ export default tseslint.config(
   tseslint.configs.recommended,
   { rules: { 'no-restricted-syntax': noSanitizedCast, '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] } },
   { files: ['packages/shield/**'], rules: { 'no-restricted-syntax': 'off' } },
+  // mockSanitized skips all scanning: only mocks and tests may import it.
+  {
+    files: ['**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['@hybrid/shield/testing'], message: 'mockSanitized is for mocks and tests only. Production code gets SanitizedText from mintSanitized().' }] }] },
+  },
+  { files: ['packages/shield/**', '**/mocks/**', '**/*.test.{ts,tsx}'], rules: { 'no-restricted-imports': 'off' } },
   { files: ['**/*.mjs', 'tools/**', 'eslint.config.js', 'vitest.config.ts'], rules: { 'no-undef': 'off' } }, // Node scripts, no browser or node globals declared
 );

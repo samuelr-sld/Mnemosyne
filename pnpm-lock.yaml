@@ -193,6 +193,12 @@ importers:
 
   packages/contracts: {}
 
+  packages/shield:
+    dependencies:
+      '@hybrid/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
 packages:
 
   '@cacheable/memory@2.2.0':
