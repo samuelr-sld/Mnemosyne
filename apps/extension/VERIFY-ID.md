@@ -4,6 +4,9 @@ Expected ID: `hobeaekohanfaoelehgjplnkglpodlbm` (print it with `node apps/extens
 
 Acceptance: the same ID on two unpacked installs.
 
+0. Build the service worker first (card P0-BE-02 added it to the manifest): `cd apps/extension`, `npm install --no-package-lock`,
+   `npm run build`. Without `dist/serviceWorker.js` Chrome reports an error on load. Keep `key.pem` outside the repo folder;
+   inside it Chrome shows a "Warnings" button.
 1. Chrome profile A: open `chrome://extensions`, turn on Developer mode, click "Load unpacked", pick `apps/extension/`.
 2. Read the ID shown on the extension card. Compare it with the expected ID above.
 3. Make profile B (Chrome menu > Add profile, or use a second Chrome profile you already have). Repeat steps 1 and 2.

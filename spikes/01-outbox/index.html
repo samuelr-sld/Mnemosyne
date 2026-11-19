@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spike 1: outbox relay</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; max-width: 820px; margin: 1rem auto; padding: 0 1rem; }
+    input { width: 22rem; font-family: monospace; }
+    button { margin: 0 .4rem .4rem 0; padding: .3rem .7rem; }
+    pre { background: #f4f4f4; padding: .5rem; overflow: auto; max-height: 24rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Spike 1: outbox relay</h1>
+  <p>Page origin: <b id="origin"></b></p>
+  <p><label>Extension ID <input id="extid" /></label> (from <code>VITE_EXTENSION_ID</code>)</p>
+  <button id="drain">1. drain</button>
+  <button id="ack">2. ack drained ids</button>
+  <button id="drain2">3. drain again</button>
+  <pre id="log"></pre>
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    $('origin').textContent = location.origin;
+    $('extid').value = import.meta.env.VITE_EXTENSION_ID ?? '';
+    const log = (label, v) => { $('log').textContent += `${new Date().toISOString()}  ${label}\n${JSON.stringify(v, null, 2)}\n\n`; };
+
+    const call = (msg) => new Promise((resolve) => {
+      if (!globalThis.chrome?.runtime?.sendMessage) {
+        return resolve({ blocked: 'chrome.runtime.sendMessage is not available on this origin (Chrome rejected it before the extension)' });
+      }
+      chrome.runtime.sendMessage($('extid').value.trim(), msg, (resp) => {
+        const err = chrome.runtime.lastError;
+        resolve(err ? { lastError: err.message } : resp);
+      });
+    });
+
+    let drained = [];
+    const drain = async (label) => { const r = await call({ type: 'drain' }); drained = r?.items ?? []; log(label, r); };
+    $('drain').onclick = () => drain('drain');
+    $('drain2').onclick = () => drain('drain (again)');
+    $('ack').onclick = async () => log('ack', await call({ type: 'ack', ids: drained.map((i) => i.id) }));
+  </script>
+</body>
+</html>
