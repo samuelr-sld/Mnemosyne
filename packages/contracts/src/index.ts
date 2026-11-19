@@ -1,0 +1,278 @@
+// Shared contracts, frozen at tag v1 (guardrail G8). Changes need a note in docs/contract-changes/ approved by Sam.
+// Spec Section 8 (data schema), Section 5.1 Table 6 (extension messages), roadmap Section 4 rule 1.
+
+// String-literal brand, never a unique symbol (roadmap G1). Minted only by mintSanitized() in packages/shield.
+export type SanitizedText = string & { readonly __brand: 'sanitized' };
+
+export type MemoryType = 'note' | 'code' | 'pdf' | 'text_file' | 'link' | 'web_page' | 'selection';
+
+export interface Provenance {
+  channel: 'app' | 'extension';
+  siteUrl?: string; // page the capture came from
+  capturedAt: number;
+}
+
+export interface MemoryItem {
+  id: string; // UUIDv4
+  type: MemoryType;
+  title: string;
+  rawText: string; // never leaves the device
+  sanitizedText: SanitizedText; // the only form eligible for cloud
+  protection: 'full' | 'rules_only';
+  injectionFlag: boolean; // excluded from Ask until cleared
+  provenance: Provenance;
+  summary: string;
+  tags: string[];
+  createdAt: number;
+}
+
+export interface Chunk {
+  id?: number;
+  memoryId: string;
+  index: number;
+  text: string; // ~200-token window, raw
+  embedding: Float32Array; // 384-dim, L2-normalized
+}
+
+export interface Entity {
+  placeholder: string;
+  value: string;
+  category: string;
+}
+
+// The SDK returns lowercase 'on_device' / 'in_cloud' at runtime (Spike 0); hybridRouter.ts normalizes to these.
+export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD';
+
+export interface EgressLog {
+  id: string;
+  timestamp: number;
+  purpose: 'synthesis' | 'tagging' | 'cloud_ask' | 'safe_copy';
+  memoryIds: string[];
+  payload: SanitizedText; // exact text sent
+  redactedCount: number;
+  categories: string[];
+  requestedMode: string;
+  inferenceSource: InferenceSource | null;
+}
+
+// Extension only, held in chrome.storage.session.
+export interface OutboxItem {
+  id: string;
+  kind: 'selection' | 'web_page';
+  text: string;
+  siteUrl: string;
+  title: string;
+  capturedAt: number;
+}
+
+// Invariant 8: every model call returns this.
+export interface InferenceResult {
+  text: string;
+  requestedMode: string;
+  inferenceSource: InferenceSource | null;
+  latencyMs: number;
+}
+
+// Extension message protocol (spec Table 6). There is deliberately no message that reads memories.
+export type CaptureMessage = Pick<OutboxItem, 'kind' | 'text' | 'siteUrl' | 'title'> & { type: 'capture' }; // internal to the extension
+export interface DrainMessage { type: 'drain' } // web app to extension
+export interface AckMessage { type: 'ack'; ids: string[] } // web app to extension
+export type ExternalMessage = DrainMessage | AckMessage;
+
+export type ExtensionError = { ok: false; error: string };
+export type DrainResponse = { ok: true; items: OutboxItem[] } | ExtensionError;
+export type AckResponse = { ok: true; removed: number } | ExtensionError;
+
+// ===== Approved in docs/contract-changes/001-shield-result-and-services.md =====
+
+
+// ---- Shield ----------------------------------------------------------------------------------
+
+export type DetectionTier = 'hard' | 'soft'; // G4: hard beats soft when spans overlap
+export type DetectionSource = 'rules' | 'nano';
+
+// A match in some text. Offsets are UTF-16 code units, start inclusive, end exclusive (String.prototype.slice).
+export interface Finding {
+  start: number;
+  end: number;
+  category: string;
+  tier: DetectionTier;
+  source: DetectionSource;
+}
+
+// A finding that was replaced by a registry placeholder. Offsets index into the raw input text.
+export interface Detection extends Finding {
+  placeholder: string;
+}
+
+export interface ShieldResult {
+  sanitizedText: SanitizedText;
+  protection: 'full' | 'rules_only';
+  injectionFlag: boolean;
+  detections: Detection[]; // sorted by start, then length descending, after union-span merge (G4)
+}
+
+// scanForGuard() in packages/shield returns these; aliasForClipboard(text) returns a plain string.
+export interface GuardFinding extends Finding {
+  suggestion: string; // e.g. 'Person A' or '[API_KEY_1]'
+}
+
+// ---- Shared by the services --------------------------------------------------------------------
+
+export type Unsubscribe = () => void;
+
+// Returned instead of a payload when a request includes memories with injectionFlag === true that the
+// caller has not acknowledged (invariant 5). Call again with acknowledgedFlagged to proceed.
+export interface FlaggedBlock {
+  status: 'blocked';
+  flaggedMemoryIds: string[];
+}
+
+// Placeholders in a cloud reply, resolved locally from the registry (G5).
+export interface RehydratedText {
+  text: string;
+  unknownPlaceholders: { placeholder: string; start: number; end: number }[]; // offsets into text
+}
+
+// ---- MemoryService (Capture, Vault) -----------------------------------------------------------
+
+export type CaptureInput =
+  | { type: 'note' | 'code'; title?: string; text: string }
+  | { type: 'pdf' | 'text_file'; file: File }
+  | { type: 'link'; url: string; title?: string; note?: string }; // saved as given, never fetched
+
+// done/total count chunks during 'nano' and 'embed'; the Nano pass can take minutes on a long document.
+export type CaptureStage = 'parse' | 'rules' | 'nano' | 'embed' | 'store';
+export interface CaptureProgress {
+  stage: CaptureStage;
+  done?: number;
+  total?: number;
+}
+
+export interface MemoryService {
+  // Resolves once the memory is stored. Title, tags and summary may fill in later (background job, P1-BE-06).
+  add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void): Promise<MemoryItem>;
+  list(): Promise<MemoryItem[]>; // newest first
+  get(id: string): Promise<MemoryItem | undefined>;
+  detections(id: string): Promise<Detection[]>; // offsets into rawText, for the Vault diff
+  clearInjectionFlag(id: string): Promise<void>;
+  remove(id: string): Promise<void>; // deletes the memory and its chunks; registry entries stay so placeholders remain stable
+  subscribe(listener: () => void): Unsubscribe; // fires after any change, including background jobs
+}
+
+// ---- AskService --------------------------------------------------------------------------------
+
+// 'unavailable': this device cannot run Nano. 'needs_download': enableLocal() must be called from a user gesture.
+export type LocalStatus = 'unavailable' | 'needs_download' | 'downloading' | 'ready';
+
+export interface Citation {
+  memoryId: string;
+  chunkIndex: number;
+  text: string; // raw chunk, shown locally only
+  score: number;
+}
+
+export interface AskAnswer {
+  answer: string;
+  citations: Citation[];
+  inference: InferenceResult; // the Trace panel reads this
+}
+
+export interface AskService {
+  localStatus(): Promise<LocalStatus>; // also drives the persistent "Rules only" badge
+  enableLocal(onProgress?: (fraction: number) => void): Promise<LocalStatus>; // fraction 0 to 1; user gesture only
+  retrieve(question: string): Promise<Citation[]>; // flagged memories excluded
+  askLocal(question: string): Promise<AskAnswer>; // ONLY_ON_DEVICE; rejects unless localStatus() is 'ready'
+  newConversation(): void; // clears the carried two-line summary of the prior exchange ("New chat")
+  // The cloud answer goes through EgressService, never from here (D17).
+}
+
+// ---- EgressService (the gate) ------------------------------------------------------------------
+
+export interface EgressRequest {
+  purpose: 'cloud_ask' | 'synthesis';
+  prompt: string; // raw question or instruction; the service sanitizes it
+  memoryIds: string[]; // their sanitized copies are added; empty for a question-only cloud ask
+  acknowledgedFlagged?: string[];
+}
+
+export interface EgressPreview {
+  draftId: string;
+  payload: SanitizedText; // exact outbound text, from the last clean mint
+  redactedCount: number;
+  categoryCounts: Record<string, number>;
+  rulesOnlyMemoryIds: string[]; // shown as warnings in the drawer
+  unresolved: Finding[]; // re-scan hits in the last edited text; approve is refused while non-empty
+}
+
+export type EgressPrepared = { status: 'ready'; preview: EgressPreview } | FlaggedBlock;
+
+export interface EgressResult {
+  log: EgressLog; // written before the call is made
+  result: InferenceResult;
+  answer: RehydratedText;
+}
+
+export interface EgressService {
+  prepare(req: EgressRequest): Promise<EgressPrepared>; // sanitize, combine, final rules pass; warms App Check (G2)
+  // Re-scans the edited text. Clean: payload is re-minted from it. Findings: payload stays, unresolved is set.
+  edit(draftId: string, text: string): Promise<EgressPreview>;
+  approve(draftId: string): Promise<EgressResult>; // rejects while unresolved is non-empty, offline, or on cloud error
+  cancel(draftId: string): void;
+}
+
+// ---- SynthesizeService (and Safe Copy) ---------------------------------------------------------
+
+export type SafeCopyResult = { status: 'ready'; text: SanitizedText; log: EgressLog } | FlaggedBlock;
+
+export interface SynthesizeService {
+  // Same as EgressService.prepare with purpose 'synthesis' and the synthesis system instruction applied.
+  prepare(memoryIds: string[], instruction: string, acknowledgedFlagged?: string[]): Promise<EgressPrepared>;
+  safeCopy(memoryIds: string[], acknowledgedFlagged?: string[]): Promise<SafeCopyResult>; // logs purpose 'safe_copy'
+}
+
+// ---- InboxService ------------------------------------------------------------------------------
+
+export interface InboxStatus {
+  installed: boolean; // false hides the inbox
+  pending: number;
+}
+
+export interface InboxService {
+  status(): Promise<InboxStatus>;
+  sync(): Promise<MemoryItem[]>; // drain, ingest through the Shield, ack after commit; returns the new memories
+  list(): Promise<MemoryItem[]>; // memories whose provenance.channel is 'extension'
+}
+
+// ---- GraphService (Constellation) --------------------------------------------------------------
+
+export interface GraphNode {
+  id: string;
+  label: string; // sanitized title
+  type: MemoryType;
+  channel: Provenance['channel'];
+  protection: MemoryItem['protection'];
+}
+export interface GraphLink {
+  source: string;
+  target: string;
+}
+export interface Graph {
+  nodes: GraphNode[];
+  links: GraphLink[]; // each node linked to its 3 nearest neighbours by mean chunk vector
+}
+
+export interface GraphService {
+  build(): Promise<Graph>;
+}
+
+// ---- What services/index.ts switches between mock and real ------------------------------------
+
+export interface Services {
+  memory: MemoryService;
+  ask: AskService;
+  egress: EgressService;
+  synthesize: SynthesizeService;
+  inbox: InboxService;
+  graph: GraphService;
+}
