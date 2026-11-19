@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "hybrid-second-brain",
+  "version": "0.0.1",
+  "description": "Write-only outbox: sends selected text to your local second brain. It can never read it.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx6LMwnoZHJXT7EaH03DQN5zmddS6+v8TeVlooY5jdru2/81QmNhSUXegqht4Cy/BGQ2g9tvsKNsqJy25j4QDuG//fj3OYvENqAdI+n84ozgMRt6xsPEhn1STYJ3ZSbLci7TK2EULTHPGS783VIQ9kihovdLecNjEq6DBz66Kd5TX2rfsDUsxnVvvKdLZspTo0FFN7XpRzlqlBahNim6EUBRdPvltfTnPgBrbGiify4zbirMDMeUz8fkZmZOPz5A6wJ33r7zuZ8ijO+7xNwPxQ/KM8/nkr7BEBbMQeEyUpDbK+DelAu0dUdq/Z4ZirMMV4933hqMRoUUHHAe/Q9IEZwIDAQAB",
+  "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
+  "host_permissions": ["https://chat.example.invalid/*"],
+  "externally_connectable": {
+    "matches": ["http://localhost:5173/*"]
+  }
+}
