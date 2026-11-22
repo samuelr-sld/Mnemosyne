@@ -1,0 +1,37 @@
+import type { Finding } from '@hybrid/contracts';
+
+const LABEL: Record<string, string> = {
+  email: 'EMAIL', phone: 'PHONE', credential: 'CREDENTIAL', api_key: 'API_KEY', token: 'TOKEN',
+  private_key: 'PRIVATE_KEY', env_secret: 'ENV_SECRET', connection_string: 'DB_URL', id_number: 'ID_NUMBER',
+  tin: 'TIN', philsys: 'PHILSYS', payment_card: 'CARD', private_ip: 'PRIVATE_IP', address: 'ADDRESS',
+  name_with_affiliation: 'PERSON',
+};
+
+// A soft-tier match is "Maria Santos from Accenture"; the same person should keep one alias across phrasings.
+const personName = (v: string) => /^[A-Z][a-z]+(?:\s+[A-Z]\.)?\s+[A-Z][a-z]+/.exec(v)?.[0] ?? v;
+const letters = (n: number) => {
+  let s = '';
+  for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+
+// Deterministic placeholders: the same (category, value) always gets the same name within one namer, numbered per
+// category in order of first use. Values compare ignoring case and whitespace. This in-memory form is for the guard,
+// Safe Copy and tests; the persistent registry (Dexie, P1-BE-06) must keep the same [LABEL_N] shape.
+// personLetters: "Person A" instead of [PERSON_1] (spec 4.1 guard suggestions).
+export function createNamer(opts: { personLetters?: boolean } = {}) {
+  const seen = new Map<string, string>();
+  const counts = new Map<string, number>();
+  return (f: Pick<Finding, 'category'>, value: string): string => {
+    const v = f.category === 'name_with_affiliation' ? personName(value) : value;
+    const key = f.category + '\u0000' + v.toLowerCase().replace(/\s+/g, ' ').trim();
+    const known = seen.get(key);
+    if (known) return known;
+    const label = LABEL[f.category] ?? f.category.toUpperCase();
+    const n = (counts.get(label) ?? 0) + 1;
+    counts.set(label, n);
+    const name = f.category === 'name_with_affiliation' && opts.personLetters ? `Person ${letters(n - 1)}` : `[${label}_${n}]`;
+    seen.set(key, name);
+    return name;
+  };
+}

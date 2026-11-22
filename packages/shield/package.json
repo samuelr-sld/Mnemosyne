@@ -1,0 +1,13 @@
+{
+  "name": "@hybrid/shield",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@hybrid/contracts": "workspace:*"
+  }
+}

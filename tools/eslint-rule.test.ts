@@ -29,4 +29,18 @@ describe('no cast to SanitizedText', () => {
     const messages = await lint('apps/web/src/ai/x.ts', header + 'export const f = (t: SanitizedText) => t as string;');
     expect(messages).toEqual([]);
   });
+
+  describe('mockSanitized import', () => {
+    const imp = ["import { mockSanitized } from '@hybrid/shield/testing';", "export const a = mockSanitized('x');"].join('\n');
+    it('is rejected in production code', async () => {
+      for (const path of ['apps/web/src/features/x.ts', 'apps/web/src/ai/hybridRouter.ts', 'packages/contracts/src/x.ts']) {
+        expect((await lint(path, imp)).map((m) => m.ruleId)).toContain('no-restricted-imports');
+      }
+    });
+    it('is allowed in mocks, test files and packages/shield', async () => {
+      for (const path of ['apps/web/src/mocks/egress.ts', 'apps/web/src/features/x.test.tsx', 'packages/shield/src/x.ts']) {
+        expect(await lint(path, imp)).toEqual([]);
+      }
+    });
+  });
 });
