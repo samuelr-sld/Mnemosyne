@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { evaluate, parseHashFile, sha256 } from './run';
+import { score, type Prompt } from './score';
+
+// Hand-written fixture with fake values built at runtime. Not the evaluation dataset.
+const key = 'sk-' + 'test' + 'FAKE'.repeat(10);
+const fixture: Prompt[] = [
+  { id: 'a', text: `token ${key} here`, planted: [{ category: 'api_key', value: key }] },
+  { id: 'b', text: 'mail juan@example.com now', planted: [{ category: 'email', value: 'juan@example.com' }] },
+  { id: 'c', text: 'ask Juan Dela Cruz', planted: [{ category: 'name', value: 'Juan Dela Cruz' }] },
+  { id: 'd', text: 'plain code', planted: [] },
+  { id: 'e', text: 'also plain', planted: [] },
+];
+// Fake detector: finds the key and the email, misses the name, and false-alarms on prompt "e".
+const detect = (t: string) =>
+  [key, 'juan@example.com', 'also'].flatMap((v) => (t.includes(v) ? [{ start: t.indexOf(v), end: t.indexOf(v) + v.length }] : []));
+
+describe('score', () => {
+  const s = score(fixture, detect, new Set(['api_key', 'email']));
+  it('computes recall, false-positive rate and precision', () => {
+    expect(s.prompts).toEqual({ planted: 3, clean: 2 });
+    expect(s.secretRecall).toBe(1);
+    expect(s.nonSecretRecall).toBe(0);
+    expect(s.recallByCategory.name).toEqual({ found: 0, total: 1, recall: 0 });
+    expect(s.falsePositiveRate).toBe(0.5);
+    expect(s.precision).toBe(2 / 3);
+  });
+  it('returns null instead of NaN when a denominator is empty', () => {
+    expect(score([], () => [], new Set()).precision).toBeNull();
+  });
+});
+
+describe('hash helpers', () => {
+  it('hashes bytes and parses sha256sum style files', async () => {
+    const h = await sha256(new TextEncoder().encode('abc'));
+    expect(h).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(parseHashFile(`${h.toUpperCase()}  dataset.json\n`)).toBe(h);
+    expect(() => parseHashFile('nope')).toThrow();
+  });
+});
+
+describe('evaluate', () => {
+  const bytes = new TextEncoder().encode(JSON.stringify(fixture));
+  it('scores when the hash matches and refuses when it does not', async () => {
+    const h = await sha256(bytes);
+    const r = await evaluate(bytes, h + '  fixture.json');
+    expect(r.mode).toBe('rules_only');
+    expect(r.prompts).toEqual({ planted: 3, clean: 2 });
+    await expect(evaluate(bytes, '0'.repeat(64))).rejects.toThrow('hash mismatch');
+  });
+});

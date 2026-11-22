@@ -12,7 +12,7 @@ export const noSanitizedCast = [
 ];
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'eval/**', 'pii/**', 'spikes/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', 'eval/dataset.json', 'eval/source/**', 'pii/**', 'spikes/**'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   { rules: { 'no-restricted-syntax': noSanitizedCast, '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] } },
