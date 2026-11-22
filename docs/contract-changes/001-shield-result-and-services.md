@@ -1,9 +1,9 @@
 # Contract change 001: ShieldResult and the six service interfaces (APPROVED by Sam)
 
-Status: approved by Sam and applied to `packages/contracts/src/index.ts`. Not yet committed or tagged (`contracts-v1`).
+Status: approved by Sam, applied to `packages/contracts/src/index.ts`, committed in P0-BE-04 (`16402f7`) and tagged `contracts-v1`. Both lanes are on `main` with it.
 
 Sources: spec Sections 4.4, 7.1, 7.2, 8.2, Table 8; roadmap Section 4 rule 1 and cards P1-FE-01 to 05, P2-FE-01 to 05,
-P1-BE-06/08, P2-BE-01/02/04/06, P3-BE-02; Spike 0 note (`docs/spikes/00-nano.md` on branch `p0-be-01`).
+P1-BE-06/08, P2-BE-01/02/04/06, P3-BE-02; Spike 0 note (`docs/spikes/00-nano.md`).
 The spec defines no method signatures, so every signature is derived from what a card says the UI or service does.
 
 ## What is in the draft
@@ -40,4 +40,4 @@ Rules the draft encodes:
 
 ## Next
 
-Commit, tag `contracts-v1` (Sam's go-ahead), then tell the FE agent to rebase (G8).
+Done: committed, tagged `contracts-v1`, FE rebased on it (G8). Any further change needs a new note in this folder.
