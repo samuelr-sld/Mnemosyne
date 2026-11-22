@@ -1,7 +1,7 @@
 # Spike 0: Gemini Nano through firebase/ai (card P0-BE-01)
 
 Status: harness built and run by Sam on their laptop (2 runs). Figures below are copied from the exported JSON; the agent
-measured nothing. Open: Network tab proof for test 3, model version and CPU/GPU path, and the go/no-go decision.
+measured nothing. Closed: Network tab check for test 3 (empty list in run 3), model version and backend (rows 7 and 60), and the go/no-go decision (GO, below).
 
 ## Verified against the Firebase docs (Nov 19)
 
@@ -9,7 +9,7 @@ measured nothing. Open: Network tab proof for test 3, model version and CPU/GPU 
 | --- | --- | --- |
 | `initializeDeviceModel()` | `model.initializeDeviceModel(callback)`: a method on the model instance returned by `getGenerativeModel`, awaited, with a progress callback receiving a fraction 0 to 1 | Name is right; signature differs. Correct spec Section 6 text: the call needs the model instance and takes a progress callback |
 | Input quota readable from the API | Docs state a 9216-token cap for on-device inference; they expose no quota or version API | Measured: Chrome 157's `LanguageModel` session reports `contextWindow` = 9216 (the old `inputQuota` name is gone). The spike reads it as a spike-only diagnostic (CLAUDE.md invariant 4 forbids that in app code). Needs your OK; see the note below. Spec wording "input quota" should become "context window" |
-| Model version string | Not exposed by `firebase/ai` | Read it at `chrome://on-device-internals` (TODO(Sam)) |
+| Model version string | Not exposed by `firebase/ai` | Read at `chrome://on-device-internals`: `nano_v3_gpu_low_tier_model` (`nano_v3_gpu_component` 2025.8.8.1141) and `gemma4_gpu_low_tier_model` (`gemma4_component` 2026.8.7.929), both installed, backend GPU. See Results row 7 |
 
 Other facts from the docs: minimum SDK 12.5.0 for on-device inference and `inferenceSource` (values `ON_DEVICE`,
 `IN_CLOUD`); 13.0.0 or later for the `gemini-3.5-flash-lite` default. On-device is single-turn text only, no tools.
@@ -24,7 +24,7 @@ Token counting is unreliable in hybrid mode.
 4. Run tests 1 to 7 in order. Test 3 needs DevTools > Network > Offline. Click "Export results JSON" at the end.
 5. Paste the figures into the table below. Attach the exported JSON next to this file as `00-nano-results.json` if you want it kept.
 
-## Results (TODO(Sam))
+## Results
 
 | # | Check | Result |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Two runs, exported 2026-11-19 03:57 UTC and 04:09 UTC (`spike-00-nano-1795060626
 | --- | --- | --- |
 | 1 | Init API call works from a button; download progress shown | Call succeeded in 1 ms. Progress never rose above 0, so the model was already downloaded and the progress display is untested. Re-test on a fresh profile if you want it shown |
 | 2 | ONLY_ON_DEVICE returns text; `inferenceSource` | Works. `inferenceSource` = `on_device` (lowercase; the SDK constant is `InferenceSource.ON_DEVICE = 'on_device'`). One short sentence: 615 ms in run 1 (model already loaded) and **12,789 ms in run 2, the first call after a page reload (cold start)**; later calls were fast again |
-| 3 | Offline generation works; requests counted by PerformanceObserver; confirmed in Network tab | `navigator.onLine = false`, generation worked (681 ms and 703 ms in the two runs), PerformanceObserver count 0 both times. Network tab: the screenshot supplied shows only page-load requests to localhost (no throttling selected, timeline 0 to 100 ms), so it does not cover the generation call. Run 3 (Sam, Offline on, log cleared): generation worked (10,190 ms, a slow first call), `navigatorOnLine` false, counter 0, and Sam reports the Network tab list was empty. Offline generation made no network requests |
+| 3 | Offline generation works; requests counted by PerformanceObserver; confirmed in Network tab | `navigator.onLine = false`, generation worked (681 ms and 703 ms in the two runs), PerformanceObserver count 0 both times. Network tab: the screenshot supplied shows only page-load requests to localhost (no throttling selected, timeline 0 to 100 ms), so it does not cover the generation call. Run 3 (Sam, Offline on, log cleared): generation worked (10,190 ms, a slow first call), `navigatorOnLine` false, counter 0, and Sam reports the Network tab list was empty. Run 4 (Nov 22, screenshot reviewed by the agent): DevTools Network throttling set to Offline, log empty ("Currently recording network activity"), generation worked (1,735 ms, `inferenceSource` `on_device`), `navigatorOnLine` false, `networkRequestCount` 0, `networkRequests` `[]`. Offline generation made no network requests |
 | 4 | Structured output: parsed / valid / verified in source, of 20; planted entities found | 20/20 parsed, 20/20 valid against the schema, 20/20 entity strings found in the source. Planted entities matched exactly: 62/80. Latency about 1.9 to 2.7 s per short sentence. Synthetic 20-prompt check, not the 200-prompt evaluation, and the 62/80 uses exact-match scoring, so partial spans count as misses |
 | 5 | `inputQuota` from the API; largest prompt that succeeded (chars, approx tokens); first failure | Run 2 (the API read worked after the harness fix): the session property is now `contextWindow` = **9216** (`inputQuota` is absent in Chrome 157; the session also exposes `contextUsage`, `measureContextUsage`, `oncontextoverflow`). This matches the 9,216-token figure in the Firebase docs. Search for the largest prompt (repeated English filler), identical in both runs: largest OK 40,960 chars, first failure 41,472 chars (`QuotaExceededError: The input is too large.`). That is about 4.4 chars/token for this filler; ordinary text and code will usually pack fewer chars per token, so budget at or below 4 chars/token. Latency at 16k chars was 14.2 s in run 1 and 3.6 s in run 2, so large-prompt latency is noisy |
 | 6 | Latency per ~200-token chunk over 20 runs: median, p95 | Run 1 was invalid (12 of 20 succeeded, 8 `AbortError: The request was cancelled`; cause not established). Run 2 with the button guard: **20 of 20 succeeded**, median **11.2 s**, p95 **18.9 s** (nearest rank, the 19th of 20), range 9.1 to 19.6 s. The first two runs were the slowest (17.5 s, 18.9 s), the maximum was 19.6 s |
