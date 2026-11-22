@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  --surface-bg: #020617;
+  --surface-card: #0f172a;
+  --surface-elevated: #1e293b;
+  --border-subtle: #1e293b;
+  --border-strong: #334155;
+  --accent-primary: #38bdf8;
+  --badge-full: #10b981;
+  --badge-rules-only: #f59e0b;
+  --tier-hard: #f43f5e;
+  --tier-soft: #a855f7;
+  --source-device: #22c55e;
+  --source-cloud: #38bdf8;
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: #f8fafc;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}

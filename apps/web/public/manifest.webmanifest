@@ -1,0 +1,40 @@
+{
+  "id": "/",
+  "name": "hybrid-second-brain",
+  "short_name": "SecondBrain",
+  "description": "Local-first privacy firewall between developers and cloud AI.",
+  "start_url": "/capture",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/capture-wide.png",
+      "sizes": "1390x911",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Capture a memory locally"
+    },
+    {
+      "src": "/screenshots/capture-narrow.png",
+      "sizes": "800x1480",
+      "type": "image/png",
+      "label": "Capture on a narrow screen"
+    }
+  ]
+}
