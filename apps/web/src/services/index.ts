@@ -1,6 +1,7 @@
 import type { Services } from '@hybrid/contracts';
 import { runLocalOnly } from '../ai/hybridRouter';
 import { db } from '../memory/db';
+import { createEmbedder } from '../memory/embedClient';
 import { createMemoryService } from '../memory/memoryService';
 import { mockServices } from '../mocks';
 
@@ -10,4 +11,4 @@ const useMocks = import.meta.env.VITE_USE_MOCKS === 'true';
 
 export const services: Services = useMocks
   ? mockServices
-  : { ...mockServices, memory: createMemoryService({ db, nano: async (p, schema) => (await runLocalOnly(p, schema)).text }) };
+  : { ...mockServices, memory: createMemoryService({ db, nano: async (p, schema) => (await runLocalOnly(p, schema)).text, embed: createEmbedder() }) };

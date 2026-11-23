@@ -1,11 +1,13 @@
 import type { CaptureProgress, Finding, MemoryType, Provenance } from '@hybrid/contracts';
 import { findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb, StoredMemory } from './db';
+import type { Embed } from './embedClient';
 import { collapse, nanoPass, type NanoRun, type NanoStats } from './nanoPass';
+import { embedChunks } from './retrieval';
 
 // Shield ingestion (spec 7.1, roadmap R10, G3, G4). Order matters:
-// rules pass, Nano pass and verification all finish BEFORE the Dexie transaction opens (G3); the transaction then
-// resolves placeholders against the global registry and inserts the memory, awaiting only Dexie calls.
+// rules pass, Nano pass, verification and embedding all finish BEFORE the Dexie transaction opens (G3); the transaction then
+// resolves placeholders against the global registry and inserts the memory and its chunks, awaiting only Dexie calls.
 
 export interface IngestInput {
   type: MemoryType;
@@ -17,6 +19,7 @@ export interface IngestInput {
 export interface IngestDeps {
   db: HybridDb;
   nano: NanoRun; // inject runLocalOnly(...).text; a throw means the model is unavailable
+  embed?: Embed; // the embedWorker client; without it a memory is stored with no chunks (not searchable)
 }
 
 export interface IngestResult {
@@ -28,7 +31,7 @@ const firstLine = (s: string) => collapse(s.split('\n').find((l) => l.trim()) ??
 const isConstraint = (e: unknown) => (e as { name?: string } | null)?.name === 'ConstraintError';
 
 export async function ingest(
-  { db, nano }: IngestDeps,
+  { db, nano, embed }: IngestDeps,
   input: IngestInput,
   onProgress?: (p: CaptureProgress) => void,
 ): Promise<IngestResult> {
@@ -41,11 +44,13 @@ export async function ingest(
   const findings: Finding[] = mergeFindings([...rules.findings, ...pass.findings]);
   const valueOf = (f: Finding) => pass.canonical.get(`${f.start}:${f.end}`) ?? collapse(text.slice(f.start, f.end));
 
+  const chunks = embed ? await embedChunks(embed, text, (done, total) => onProgress?.({ stage: 'embed', done, total })) : [];
+
   onProgress?.({ stage: 'store' });
   // A ConstraintError means another tab registered the same value first: re-run so the lookup sees it.
   for (let attempt = 0; ; attempt++) {
     try {
-      const memory = await db.transaction('rw', db.memories, db.entities, async () => {
+      const memory = await db.transaction('rw', db.memories, db.entities, db.chunks, async () => {
         const next = new Map<string, number>(); // label -> highest N in use, read once per label
         const placeholders = new Map<number, string>(); // finding.start -> placeholder (spans never overlap after the merge)
         for (const f of findings) {
@@ -88,6 +93,7 @@ export async function ingest(
           detections: red.detections,
         };
         await db.memories.add(row);
+        await db.chunks.bulkAdd(chunks.map((c) => ({ ...c, memoryId: row.id })));
         return row;
       });
       return { memory, nano: { available: pass.available, stats: pass.stats } };

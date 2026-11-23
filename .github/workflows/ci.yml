@@ -16,4 +16,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # The MiniLM weights and ORT runtime are gitignored (invariant 7: served from this origin). Cache the weights so a
+      # Hugging Face outage cannot fail CI once they have been fetched; the key changes when the fetch script does.
+      - uses: actions/cache@v4
+        with:
+          path: apps/web/public/models
+          key: models-${{ hashFiles('tools/fetch-model.mjs') }}
+      - run: pnpm fetch:model
       - run: pnpm test:browser
