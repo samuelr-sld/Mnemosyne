@@ -51,3 +51,18 @@ export function score(dataset: Prompt[], detect: (text: string) => Span[], secre
     precision: ratio(correct, detections),
   };
 }
+
+export interface Detected extends Span { category: string }
+// Per-prompt diagnostics for tuning: planted labels no detection overlaps, and detections inside clean prompts.
+export function details(dataset: Prompt[], detect: (text: string) => Detected[]) {
+  const misses: { id: string; category: string; tier: string; value: string; start: number; end: number }[] = [];
+  const falsePositives: { id: string; rule: string; start: number; end: number; text: string }[] = [];
+  for (const p of dataset) {
+    const found = detect(p.text);
+    for (const l of p.labels) {
+      if (!found.some((d) => overlaps(d, l))) misses.push({ id: p.id, category: l.category, tier: l.tier, value: l.value, start: l.start, end: l.end });
+    }
+    if (p.labels.length === 0) for (const d of found) falsePositives.push({ id: p.id, rule: d.category, start: d.start, end: d.end, text: p.text.slice(d.start, d.end) });
+  }
+  return { misses, falsePositives };
+}

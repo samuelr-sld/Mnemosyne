@@ -1,5 +1,5 @@
 import { findRules } from '../../packages/shield/src/index';
-import { score, type Prompt } from './score';
+import { details, score, type Prompt } from './score';
 
 // Categories treated as "secrets" for the 95% recall target: the dataset's credential labels (spec Section 7.1 lists
 // credentials apart from contact details, IDs, addresses and cards). Every other category is reported as measured.
@@ -18,7 +18,7 @@ export function parseHashFile(content: string): string {
 }
 
 // File I/O lives in cli.mjs. Refuses to score when the dataset bytes do not match the committed hash.
-export async function evaluate(datasetBytes: Uint8Array, hashFile: string, secretCategories: string[] = DEFAULT_SECRETS) {
+export async function evaluate(datasetBytes: Uint8Array, hashFile: string, secretCategories: string[] = DEFAULT_SECRETS, withDetails = false) {
   const actual = await sha256(datasetBytes);
   const expected = parseHashFile(hashFile);
   if (actual !== expected) throw new Error(`dataset hash mismatch: expected ${expected}, got ${actual}. Refusing to score.`);
@@ -28,5 +28,6 @@ export async function evaluate(datasetBytes: Uint8Array, hashFile: string, secre
     datasetSha256: actual,
     ranAt: new Date().toISOString(),
     ...score(items, (t) => findRules(t).findings, new Set(secretCategories)),
+    ...(withDetails ? { details: details(items, (t) => findRules(t).findings) } : {}),
   };
 }
