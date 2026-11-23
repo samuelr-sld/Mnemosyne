@@ -10,7 +10,7 @@ const TITLE_SCHEMA = {
 };
 const TITLE_BUDGET_CHARS = 3000; // ~750 tokens at 4 chars/token, far below the 9216-token window
 
-export function createMemoryService({ db, nano }: IngestDeps): MemoryService {
+export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryService {
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
 
@@ -53,7 +53,7 @@ export function createMemoryService({ db, nano }: IngestDeps): MemoryService {
         throw new Error('PDF parsing is not available yet (P1-BE-03).');
       }
       const type = input.type;
-      const { memory, nano: n } = await ingest({ db, nano }, { type, title, text, provenance }, onProgress);
+      const { memory, nano: n } = await ingest({ db, nano, embed }, { type, title, text, provenance }, onProgress);
       notify();
       if (n.available) void titleJob(memory.id, memory.sanitizedText);
       return memory;
