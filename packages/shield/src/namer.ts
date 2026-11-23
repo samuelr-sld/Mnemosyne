@@ -4,8 +4,11 @@ const LABEL: Record<string, string> = {
   email: 'EMAIL', phone: 'PHONE', credential: 'CREDENTIAL', api_key: 'API_KEY', token: 'TOKEN',
   private_key: 'PRIVATE_KEY', env_secret: 'ENV_SECRET', connection_string: 'DB_URL', id_number: 'ID_NUMBER',
   tin: 'TIN', philsys: 'PHILSYS', payment_card: 'CARD', private_ip: 'PRIVATE_IP', address: 'ADDRESS',
-  name_with_affiliation: 'PERSON',
+  name_with_affiliation: 'PERSON', person_name: 'PERSON', account_id: 'ACCOUNT', project_codename: 'PROJECT',
 };
+
+// Shared with the persistent registry (apps/web ingestion) so placeholders keep one [LABEL_N] shape.
+export const labelFor = (category: string): string => LABEL[category] ?? category.toUpperCase();
 
 // A soft-tier match is "Maria Santos from Accenture"; the same person should keep one alias across phrasings.
 const personName = (v: string) => /^[A-Z][a-z]+(?:\s+[A-Z]\.)?\s+[A-Z][a-z]+/.exec(v)?.[0] ?? v;
@@ -27,7 +30,7 @@ export function createNamer(opts: { personLetters?: boolean } = {}) {
     const key = f.category + '\u0000' + v.toLowerCase().replace(/\s+/g, ' ').trim();
     const known = seen.get(key);
     if (known) return known;
-    const label = LABEL[f.category] ?? f.category.toUpperCase();
+    const label = labelFor(f.category);
     const n = (counts.get(label) ?? 0) + 1;
     counts.set(label, n);
     const name = f.category === 'name_with_affiliation' && opts.personLetters ? `Person ${letters(n - 1)}` : `[${label}_${n}]`;

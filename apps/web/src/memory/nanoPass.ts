@@ -1,0 +1,133 @@
+import type { Finding } from '@hybrid/contracts';
+
+// Spec 7.1 step 3 and 4, roadmap R10. Pure functions: the model call is injected, so the prompt, the schema, the
+// parsing and the verification can all be measured offline against recorded model output.
+
+export const NANO_CATEGORIES = ['person_name', 'address', 'account_id', 'project_codename'] as const;
+export type NanoCategory = (typeof NANO_CATEGORIES)[number];
+export interface NanoEntity { text: string; category: NanoCategory }
+
+// Add-only: the model can only list extra entities, there is no field to remove or edit a rules detection.
+export const ENTITY_SCHEMA = {
+  type: 'object',
+  properties: {
+    entities: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { text: { type: 'string' }, category: { type: 'string', enum: [...NANO_CATEGORIES] } },
+        required: ['text', 'category'],
+      },
+    },
+  },
+  required: ['entities'],
+};
+
+export const buildPrompt = (chunk: string): string =>
+  'You find private details in text. List every one of these, each as an exact string copied from the text:\n' +
+  '- person_name: full names of people, including a first name that appears alone.\n' +
+  '- address: street addresses and places where a person lives or works.\n' +
+  '- account_id: account, customer, employee or student identifiers.\n' +
+  '- project_codename: internal project or product codenames.\n' +
+  'Do not invent anything. Do not list emails, phone numbers, API keys or passwords. If there is nothing, return an empty list.\n' +
+  'Example: "Juan Dela Cruz of Project Bluebird lives at 12 Mabini St, Quezon City." ->\n' +
+  '{"entities":[{"text":"Juan Dela Cruz","category":"person_name"},{"text":"Project Bluebird","category":"project_codename"},' +
+  '{"text":"12 Mabini St, Quezon City","category":"address"}]}\n\n' +
+  `Text:\n${chunk}`;
+
+// ~800 chars is ~200 tokens, the unit Spike 0 timed. The window overlaps by 100 so a name on a boundary is seen whole.
+// shortcut: character windows, not sentence aware; P1-BE-04's chunker can replace this if it should be shared.
+export function splitForNano(text: string, size = 800, overlap = 100): string[] {
+  if (text.length <= size) return [text];
+  const out: string[] = [];
+  for (let at = 0; ; at += size - overlap) {
+    out.push(text.slice(at, at + size));
+    if (at + size >= text.length) return out;
+  }
+}
+
+// Defensive: Nano output may be invalid JSON, the wrong shape or hold unknown categories. Returns null when unusable.
+export function parseEntities(raw: string): NanoEntity[] | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const list = (data as { entities?: unknown } | null)?.entities;
+  if (!Array.isArray(list)) return null;
+  const out: NanoEntity[] = [];
+  for (const e of list as { text?: unknown; category?: unknown }[]) {
+    if (typeof e?.text === 'string' && NANO_CATEGORIES.includes(e.category as NanoCategory)) {
+      out.push({ text: e.text, category: e.category as NanoCategory });
+    }
+  }
+  return out;
+}
+
+export const collapse = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+// R10: an entity is accepted only if its string occurs in the source ignoring case and whitespace differences, and
+// then every such occurrence is returned (not just the first). Whole-word only, so "Ana" does not match inside "Banana".
+export function findOccurrences(text: string, entity: string): { start: number; end: number }[] {
+  const words = collapse(entity).split(' ').filter(Boolean);
+  if (words.join('').length < 3) return [];
+  const esc = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'giu');
+  return [...text.matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+}
+
+export interface NanoStats {
+  chunks: number;
+  invalid: number; // chunks whose output was not usable JSON
+  proposed: number; // entities the model listed, deduplicated
+  verified: number; // of those, found in the source
+}
+
+export interface NanoPassResult {
+  findings: Finding[]; // soft tier, source 'nano', offsets into the raw text
+  canonical: Map<string, string>; // "start:end" -> the entity string as the model gave it, for the registry key
+  available: boolean; // false when the model could not be called at all
+  complete: boolean; // every chunk returned usable JSON; only then is protection 'full'
+  stats: NanoStats;
+}
+
+export type NanoRun = (prompt: string, schema: object) => Promise<string>;
+
+export async function nanoPass(
+  text: string,
+  run: NanoRun,
+  onProgress?: (done: number, total: number) => void,
+): Promise<NanoPassResult> {
+  const chunks = splitForNano(text);
+  const stats: NanoStats = { chunks: chunks.length, invalid: 0, proposed: 0, verified: 0 };
+  const proposed = new Map<string, NanoEntity>();
+  let available = true;
+  for (const [i, chunk] of chunks.entries()) {
+    onProgress?.(i, chunks.length);
+    let raw: string;
+    try {
+      raw = await run(buildPrompt(chunk), ENTITY_SCHEMA);
+    } catch {
+      available = false; // unavailable or cancelled: stop, the rules result stands (degraded mode)
+      break;
+    }
+    const entities = parseEntities(raw);
+    if (!entities) stats.invalid++;
+    else for (const e of entities) proposed.set(collapse(e.text).toLowerCase(), proposed.get(collapse(e.text).toLowerCase()) ?? e);
+  }
+  onProgress?.(chunks.length, chunks.length);
+  stats.proposed = proposed.size;
+
+  const findings: Finding[] = [];
+  const canonical = new Map<string, string>();
+  for (const e of proposed.values()) {
+    const hits = findOccurrences(text, e.text);
+    if (hits.length) stats.verified++;
+    for (const h of hits) {
+      findings.push({ ...h, category: e.category, tier: 'soft', source: 'nano' });
+      canonical.set(`${h.start}:${h.end}`, collapse(e.text));
+    }
+  }
+  return { findings, canonical, available, complete: available && stats.invalid === 0, stats };
+}
