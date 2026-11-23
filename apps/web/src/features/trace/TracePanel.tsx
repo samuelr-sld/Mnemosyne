@@ -1,27 +1,53 @@
 import type { InferenceResult } from '@hybrid/contracts';
+import {
+  buildTraceStrip,
+  type TraceLifecycle,
+  type TraceStepStatus,
+} from './traceHelpers';
 
-interface TracePanelProps {
+export interface TracePanelProps {
   inference: InferenceResult | null;
-  redactedCount?: number;
   isOffline: boolean;
+  status?: TraceLifecycle;
+  citationCount?: number;
+  redactedCount?: number;
+  pendingMode?: string;
+  errorMessage?: string | null;
+  title?: string;
 }
 
-export function TracePanel({ inference, redactedCount = 0, isOffline }: TracePanelProps) {
-  const steps = [
-    { name: 'Query', detail: inference ? 'Submitted' : 'Idle' },
-    { name: 'Retrieve', detail: inference ? 'Local chunks' : 'Pending' },
-    { name: 'Shield', detail: redactedCount + ' redacted' },
-    {
-      name: 'Model',
-      detail: inference
-        ? inference.requestedMode + ' -> ' + (inference.inferenceSource ?? 'NONE')
-        : 'Waiting',
-    },
-    {
-      name: 'Answer',
-      detail: inference ? inference.latencyMs + ' ms' : 'Pending',
-    },
-  ];
+const STEP_CARD_CLASSES: Record<TraceStepStatus, string> = {
+  idle: 'border-slate-800 bg-slate-950/70',
+  active: 'border-sky-500/50 bg-sky-950/25',
+  done: 'border-emerald-500/30 bg-slate-950/80',
+  error: 'border-rose-500/50 bg-rose-950/25',
+};
+
+export function TracePanel({
+  inference,
+  isOffline,
+  status,
+  citationCount,
+  redactedCount,
+  pendingMode,
+  errorMessage,
+  title,
+}: TracePanelProps) {
+  const { lifecycle, summary, steps } = buildTraceStrip({
+    inference,
+    status,
+    citationCount,
+    redactedCount,
+    pendingMode,
+    errorMessage,
+  });
+
+  const sourceChipClass =
+    summary.inferenceSource === 'ON_DEVICE'
+      ? 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono font-medium text-emerald-300'
+      : summary.inferenceSource === 'IN_CLOUD'
+        ? 'rounded-full bg-sky-500/20 px-2.5 py-0.5 font-mono font-medium text-sky-300'
+        : 'rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono font-medium text-amber-300';
 
   return (
     <section
@@ -29,7 +55,11 @@ export function TracePanel({ inference, redactedCount = 0, isOffline }: TracePan
       className="rounded-lg border border-slate-800 bg-slate-900/80 p-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-100">Trace Strip</h3>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h3 className="text-sm font-semibold text-slate-100">{title ?? 'Trace Strip'}</h3>
+          <span className="text-[11px] text-slate-400">Real pipeline events only</span>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
             className={
@@ -40,32 +70,67 @@ export function TracePanel({ inference, redactedCount = 0, isOffline }: TracePan
           >
             {isOffline ? 'Offline' : 'Online'}
           </span>
-          {inference && (
-            <span
-              className={
-                inference.inferenceSource === 'ON_DEVICE'
-                  ? 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-medium text-emerald-300'
-                  : 'rounded-full bg-sky-500/20 px-2.5 py-0.5 font-medium text-sky-300'
-              }
-            >
-              {inference.inferenceSource ?? 'NO_SOURCE'}
+
+          {lifecycle === 'running' && (
+            <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 font-medium text-sky-300">
+              Running...
             </span>
+          )}
+
+          {lifecycle === 'error' && (
+            <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 font-medium text-rose-300">
+              Error
+            </span>
+          )}
+
+          {inference !== null && (
+            <>
+              <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+                {summary.requestedMode}
+              </span>
+              <span className={sourceChipClass}>{summary.sourceLabel}</span>
+              <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+                {summary.latencyLabel}
+              </span>
+            </>
           )}
         </div>
       </div>
 
       <ol className="grid gap-2 sm:grid-cols-5">
-        {steps.map((step, index) => (
-          <li
-            key={step.name}
-            className="rounded border border-slate-800 bg-slate-950/70 px-3 py-2"
-          >
-            <div className="text-[11px] uppercase tracking-wide text-slate-400">
-              {index + 1}. {step.name}
-            </div>
-            <div className="mt-0.5 text-xs font-medium text-slate-200">{step.detail}</div>
-          </li>
-        ))}
+        {steps.map((step, index) => {
+          const isModelOrAnswer = step.id === 'model' || step.id === 'answer';
+          return (
+            <li
+              key={step.id}
+              className={'rounded border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
+            >
+              <div className="text-[11px] uppercase tracking-wide text-slate-400">
+                {index + 1}. {step.name}
+              </div>
+              <div
+                className={
+                  isModelOrAnswer
+                    ? 'mt-0.5 font-mono text-xs font-medium text-slate-200'
+                    : 'mt-0.5 text-xs font-medium text-slate-200'
+                }
+              >
+                {step.detail}
+              </div>
+              {step.meta && (
+                <div
+                  className={
+                    step.status === 'error'
+                      ? 'mt-0.5 text-[11px] text-rose-300'
+                      : 'mt-0.5 text-[11px] text-slate-400'
+                  }
+                >
+                  {step.meta}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
