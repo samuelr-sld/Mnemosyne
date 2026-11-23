@@ -4,3 +4,5 @@ key.pem
 .env.local
 eval/dataset.json
 eval/source/
+apps/web/public/models/
+apps/web/public/ort/

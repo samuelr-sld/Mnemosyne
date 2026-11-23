@@ -1,0 +1,106 @@
+import type { Chunk, Citation } from '@hybrid/contracts';
+import MiniSearch from 'minisearch';
+import type { HybridDb } from './db';
+import type { Embed } from './embedClient';
+import { splitForNano } from './nanoPass';
+
+// Retrieval (spec 8.1, card P1-BE-04). Brute-force dot product over raw chunks; vectors are L2-normalized, so it is cosine.
+
+export const TOP_K = 4;
+// Spec 8.1 started at 0.45; the 20-pair calibration (docs/calibration/retrieval-threshold.md) found 0.21 to 0.25 best and this is its middle.
+export const RETRIEVAL_THRESHOLD = 0.23;
+// Set to true if the organizers rule out non-generative local embeddings (spec Section 15): retrieval turns lexical.
+export const USE_BM25_FALLBACK = false;
+
+export interface RetrievalDeps {
+  db: HybridDb;
+  embed: Embed;
+  bm25?: boolean; // defaults to USE_BM25_FALLBACK; a parameter so the lexical path can be tested
+}
+
+const dot = (a: Float32Array, b: Float32Array) => {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+};
+
+const cite = (c: Chunk, score: number): Citation => ({ memoryId: c.memoryId, chunkIndex: c.index, text: c.text, score });
+
+// Pure: the best `k` chunks scoring at least `threshold`, best first.
+export function rank(query: Float32Array, chunks: Chunk[], threshold = RETRIEVAL_THRESHOLD, k = TOP_K): Citation[] {
+  return chunks
+    .map((c) => cite(c, dot(query, c.embedding)))
+    .filter((c) => c.score >= threshold)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, k);
+}
+
+// Chunks of a flagged memory are never candidates (D12). Checked at query time, so clearing a flag takes effect at once
+// without re-embedding.
+async function candidates(db: HybridDb): Promise<Chunk[]> {
+  const flagged = new Set(await db.memories.filter((m) => m.injectionFlag).primaryKeys());
+  return (await db.chunks.toArray()).filter((c) => !flagged.has(c.memoryId));
+}
+
+const BATCH = 8; // texts per worker message, so capture can report progress
+
+// Chunks the raw text into 800/100 windows (the same ~200-token window the Nano pass uses) and embeds them. Runs BEFORE
+// the Dexie transaction (G3); ingest inserts the result with the memory. If the model cannot load (weights missing, worker
+// crash) the chunks are kept with zero vectors: the capture still succeeds and the lexical fallback can still find them.
+export async function embedChunks(
+  embed: Embed,
+  rawText: string,
+  onProgress?: (done: number, total: number) => void,
+  bm25 = USE_BM25_FALLBACK,
+): Promise<Omit<Chunk, 'id' | 'memoryId'>[]> {
+  const texts = splitForNano(rawText);
+  const vectors: Float32Array[] = [];
+  onProgress?.(0, texts.length);
+  try {
+    // Lexical mode needs no vectors, and embeddings may be what was ruled out, so it skips the model.
+    for (let i = 0; !bm25 && i < texts.length; i += BATCH) {
+      vectors.push(...(await embed(texts.slice(i, i + BATCH))));
+      onProgress?.(vectors.length, texts.length);
+    }
+  } catch (e) {
+    console.warn('embedding failed, memory is stored without vectors', e);
+    vectors.length = 0;
+  }
+  return texts.map((text, index) => ({ index, text, embedding: vectors[index] ?? new Float32Array(384) }));
+}
+
+// Chunks stored with zero vectors (the model failed to load at capture, or BM25 mode skipped embedding) are embedded here,
+// on the first vector query that can, so a failed capture heals itself. Runs outside any transaction (G3); a failure
+// leaves them as they were and the query still answers from the rest.
+async function heal(db: HybridDb, embed: Embed, chunks: Chunk[]): Promise<void> {
+  const missing = chunks.filter((c) => c.embedding.every((x) => x === 0));
+  try {
+    for (let i = 0; i < missing.length; i += BATCH) {
+      const part = missing.slice(i, i + BATCH);
+      const vectors = await embed(part.map((c) => c.text));
+      part.forEach((c, j) => (c.embedding = vectors[j]));
+      await db.chunks.bulkPut(part);
+    }
+  } catch (e) {
+    console.warn('re-embedding chunks without vectors failed', e);
+  }
+}
+
+export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string): Promise<Citation[]> {
+  const chunks = await candidates(db);
+  if (!bm25) {
+    const query = (await embed([question]))[0];
+    await heal(db, embed, chunks);
+    return rank(query, chunks);
+  }
+
+  // shortcut: the index is rebuilt on every query and BM25 scores have no floor, so any chunk sharing a term can return;
+  // upgrade (cache the index, calibrate a score floor) if this fallback ever ships as the default.
+  const index = new MiniSearch<Chunk>({ fields: ['text'], idField: 'id' });
+  index.addAll(chunks);
+  const byId = new Map(chunks.map((c) => [c.id, c]));
+  return index
+    .search(question)
+    .slice(0, TOP_K)
+    .map((r) => cite(byId.get(r.id)!, r.score));
+}

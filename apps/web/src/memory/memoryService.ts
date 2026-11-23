@@ -1,7 +1,7 @@
 import type { CaptureInput, CaptureProgress, MemoryItem, MemoryService } from '@hybrid/contracts';
 import { ingest, type IngestDeps } from './ingest';
 
-// Real MemoryService over Dexie (P1-BE-06). Parsers (PDF) arrive with P1-BE-03 and embeddings with P1-BE-04.
+// Real MemoryService over Dexie (P1-BE-06). Parsers (PDF) arrive with P1-BE-03.
 
 const TITLE_SCHEMA = {
   type: 'object',
