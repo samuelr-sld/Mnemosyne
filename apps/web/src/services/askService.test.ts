@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Citation, InferenceResult } from '@hybrid/contracts';
+import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
+import { buildAskPrompt, createAskService, PROMPT_BUDGET_CHARS, type AskDeps } from './askService';
+
+const cite = (n: number, text = `note ${n}`): Citation => ({ memoryId: `m${n}`, chunkIndex: 0, text, score: 0.9 - n / 100 });
+const reply = (text: string): InferenceResult => ({ text, requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE', latencyMs: 5 });
+
+function make(over: Partial<AskDeps> = {}) {
+  const runLocal = vi.fn(async (_prompt: string) => reply(' The adviser wants a risk table. '));
+  const deps: AskDeps = {
+    retrieve: async () => [cite(1), cite(2)],
+    runLocal,
+    initModel: async (onProgress) => onProgress?.(1),
+    supported: () => true,
+    ...over,
+  };
+  return { ask: createAskService(deps), runLocal };
+}
+const enabled = async (over: Partial<AskDeps> = {}) => {
+  const m = make(over);
+  await m.ask.enableLocal();
+  return m;
+};
+
+describe('localStatus and enableLocal', () => {
+  it('walks needs_download, downloading, ready, and reports progress', async () => {
+    let during: string | undefined;
+    const { ask } = make({
+      initModel: async (onProgress) => {
+        during = await ask.localStatus();
+        onProgress?.(0.5);
+      },
+    });
+    const seen: number[] = [];
+    expect(await ask.localStatus()).toBe('needs_download');
+    expect(await ask.enableLocal((f) => seen.push(f))).toBe('ready');
+    expect(during).toBe('downloading');
+    expect(seen).toEqual([0.5]);
+    expect(await ask.localStatus()).toBe('ready');
+  });
+
+  it('is unavailable without the Prompt API, and never calls initModel', async () => {
+    const initModel = vi.fn();
+    const { ask } = make({ supported: () => false, initModel });
+    expect(await ask.localStatus()).toBe('unavailable');
+    expect(await ask.enableLocal()).toBe('unavailable');
+    expect(initModel).not.toHaveBeenCalled();
+  });
+
+  it('does not call initModel from localStatus or askLocal (user gesture only)', async () => {
+    const initModel = vi.fn();
+    const { ask } = make({ initModel });
+    await ask.localStatus();
+    await expect(ask.askLocal('q')).rejects.toThrow('not ready');
+    expect(initModel).not.toHaveBeenCalled();
+  });
+
+  it('a failed enable rejects and leaves the status at needs_download', async () => {
+    const { ask } = make({ initModel: async () => { throw new Error('needs a user gesture'); } });
+    await expect(ask.enableLocal()).rejects.toThrow('needs a user gesture');
+    expect(await ask.localStatus()).toBe('needs_download');
+  });
+});
+
+describe('askLocal', () => {
+  it('returns the trimmed answer, the cited chunks and the real inference result with source ON_DEVICE', async () => {
+    const { ask, runLocal } = await enabled();
+    const res = await ask.askLocal('What does the adviser want?');
+    expect(res.answer).toBe('The adviser wants a risk table.');
+    expect(res.citations.map((c) => c.memoryId)).toEqual(['m1', 'm2']);
+    expect(res.inference).toMatchObject({ requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE', latencyMs: 5 });
+    expect(runLocal).toHaveBeenCalledTimes(1);
+    expect(runLocal.mock.calls[0][0]).toContain('[1] note 1\n[2] note 2');
+  });
+
+  it('carries a two-line summary of the prior exchange until newConversation', async () => {
+    const { ask, runLocal } = await enabled();
+    await ask.askLocal('first question');
+    await ask.askLocal('second question');
+    expect(runLocal.mock.calls[0][0]).not.toContain('Previous exchange');
+    expect(runLocal.mock.calls[1][0]).toContain('Previous exchange:\nQ: first question\nA: The adviser wants a risk table.');
+    ask.newConversation();
+    await ask.askLocal('third question');
+    expect(runLocal.mock.calls[2][0]).not.toContain('Previous exchange');
+  });
+
+  it('still calls the model, with the no-notes prompt, when nothing is retrieved', async () => {
+    const { ask, runLocal } = await enabled({ retrieve: async () => [] });
+    const res = await ask.askLocal('anything');
+    expect(res.citations).toEqual([]);
+    expect(runLocal.mock.calls[0][0]).toContain('found nothing relevant');
+    expect(runLocal.mock.calls[0][0]).not.toContain('Notes:');
+    expect(res.inference.inferenceSource).toBe('ON_DEVICE');
+  });
+
+  it('does not show the model a refusal sentence when notes were found', async () => {
+    const { ask, runLocal } = await enabled();
+    await ask.askLocal('q');
+    expect(runLocal.mock.calls[0][0]).not.toMatch(/could not find anything/);
+  });
+
+  it('retries a topicless follow-up with the previous question prepended, at the stricter floor', async () => {
+    const retrieve = vi.fn(async (q: string) => (q.startsWith('Have we') ? [cite(1)] : q.includes('Have we') ? [cite(1)] : []));
+    const { ask } = await enabled({ retrieve });
+    await ask.askLocal('Have we seen CI/CD?'); // grounded, so it becomes the prior exchange
+    const res = await ask.askLocal('what is inside that note?'); // plain retrieval is empty
+    expect(retrieve.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+      ['Have we seen CI/CD?'],
+      ['what is inside that note?'],
+      ['Have we seen CI/CD? what is inside that note?', FOLLOWUP_THRESHOLD],
+    ]);
+    expect(res.citations.map((c) => c.memoryId)).toEqual(['m1']);
+  });
+
+  it('does not retry when there is no prior grounded exchange, and does not retry when the plain question already matched', async () => {
+    const empty = vi.fn(async (_q: string) => []);
+    const first = await enabled({ retrieve: empty });
+    await first.ask.askLocal('what is inside that note?');
+    expect(empty).toHaveBeenCalledTimes(1);
+
+    const hit = vi.fn(async (_q: string) => [cite(1)]);
+    const second = await enabled({ retrieve: hit });
+    await second.ask.askLocal('one');
+    await second.ask.askLocal('two');
+    expect(hit).toHaveBeenCalledTimes(2); // never a third, retry-shaped call
+  });
+
+  it('does not carry a no-notes exchange, so its refusal cannot prime the next answer', async () => {
+    let notes = false;
+    const refusing = vi.fn(async (_p: string) => reply('I could not find anything about that in your notes.'));
+    const { ask } = await enabled({ retrieve: async () => (notes ? [cite(1)] : []), runLocal: refusing });
+    await ask.askLocal('first, nothing indexed yet');
+    notes = true;
+    await ask.askLocal('second, now there are notes');
+    const second = refusing.mock.calls[1][0];
+    expect(second).toContain('[1] note 1');
+    expect(second).not.toContain('Previous exchange');
+    expect(second).not.toContain('could not find anything');
+  });
+
+  it('propagates a model failure without a fabricated answer', async () => {
+    const { ask } = await enabled({ runLocal: async () => { throw new Error('The request was cancelled'); } });
+    await expect(ask.askLocal('q')).rejects.toThrow('cancelled');
+  });
+});
+
+describe('buildAskPrompt budget', () => {
+  it('never exceeds the character budget, dropping the lowest-ranked notes first', () => {
+    const big = Array.from({ length: 80 }, (_, i) => cite(i, 'x'.repeat(800)));
+    const { prompt, used } = buildAskPrompt('q', big, null);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.length).toBeLessThan(big.length);
+    expect(used).toEqual(big.slice(0, used.length)); // a prefix: best-ranked kept
+  });
+
+  it('caps a very long question and still fits', () => {
+    const { prompt } = buildAskPrompt('q'.repeat(50_000), [cite(1)], { q: 'a'.repeat(120), a: 'b'.repeat(240) });
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+  });
+
+  it('fits the default k = 4 chunks of 800 chars with room to spare, and numbers them in order', () => {
+    const four = [1, 2, 3, 4].map((n) => cite(n, `n${n}`.repeat(400)));
+    const { prompt, used } = buildAskPrompt('q', four, null);
+    expect(used).toHaveLength(4);
+    expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS / 4);
+    expect(prompt.indexOf('[1]')).toBeLessThan(prompt.indexOf('[4]'));
+  });
+});

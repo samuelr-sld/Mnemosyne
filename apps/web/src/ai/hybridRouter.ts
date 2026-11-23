@@ -35,6 +35,12 @@ export function runLocalOnly(prompt: string, schema?: object): Promise<Inference
   return generate(model, prompt, InferenceMode.ONLY_ON_DEVICE);
 }
 
+// Not an inference entry point (it generates nothing): downloads or loads the on-device model. Chrome requires a user gesture
+// when a download is needed, so only the "Enable on-device AI" button may call it. fraction runs 0 to 1.
+export function initializeLocalModel(onProgress?: (fraction: number) => void): Promise<void> {
+  return getGenerativeModel(getAi(), { mode: InferenceMode.ONLY_ON_DEVICE, onDeviceParams: { createOptions } }).initializeDeviceModel(onProgress);
+}
+
 export async function runCloudCapable(prompt: SanitizedText, mode: 'PREFER_ON_DEVICE' | 'ONLY_IN_CLOUD'): Promise<InferenceResult> {
   await ensureAppCheck();
   const model = getGenerativeModel(getAi(), {

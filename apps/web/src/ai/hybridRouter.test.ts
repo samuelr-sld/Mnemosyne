@@ -12,7 +12,7 @@ vi.mock('./firebase', () => ({
   ensureAppCheck: () => (calls.push('appcheck'), Promise.resolve()),
 }));
 
-import { runCloudCapable, runLocalOnly } from './hybridRouter';
+import { initializeLocalModel, runCloudCapable, runLocalOnly } from './hybridRouter';
 
 const fakeModel = (source: string | undefined) => ({
   generateContent: async () => (calls.push('generate'), { response: { text: () => 'hi', inferenceSource: source } }),
@@ -46,6 +46,18 @@ describe('runLocalOnly', () => {
     expect(calls).toEqual(['generate']);
     expect(r).toMatchObject({ text: 'hi', requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE' });
     expect(r.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('initializeLocalModel', () => {
+  it('initializes an ONLY_ON_DEVICE model, forwards download progress, and never generates or touches App Check', async () => {
+    const initializeDeviceModel = vi.fn(async (cb?: (f: number) => void) => cb?.(0.5));
+    getGenerativeModel.mockReturnValue({ initializeDeviceModel });
+    const seen: number[] = [];
+    await initializeLocalModel((f) => seen.push(f));
+    expect(getGenerativeModel.mock.calls[0][1].mode).toBe('only_on_device');
+    expect(seen).toEqual([0.5]);
+    expect(calls).toEqual([]);
   });
 });
 
