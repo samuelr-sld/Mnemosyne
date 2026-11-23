@@ -23,5 +23,11 @@ export default tseslint.config(
     rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['@hybrid/shield/testing'], message: 'mockSanitized is for mocks and tests only. Production code gets SanitizedText from mintSanitized().' }] }] },
   },
   { files: ['packages/shield/**', '**/mocks/**', '**/*.test.{ts,tsx}'], rules: { 'no-restricted-imports': 'off' } },
+  // Invariants 3 and 4: only apps/web/src/ai/ talks to the model. A separate rule so it does not clash with the one above.
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['apps/web/src/ai/**', 'spikes/**'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [{ group: ['firebase/ai', '@firebase/ai'], message: 'Only apps/web/src/ai/ may import firebase/ai. Call runLocalOnly or runCloudCapable from hybridRouter.ts (invariants 3 and 4).' }] }] },
+  },
   { files: ['**/*.mjs', 'tools/**', 'eslint.config.js', 'vitest.config.ts'], rules: { 'no-undef': 'off' } }, // Node scripts, no browser or node globals declared
 );
