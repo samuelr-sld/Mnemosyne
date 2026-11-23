@@ -19,7 +19,14 @@ function outcome(t: number, scores: { memoryId: string; score: number }[], answe
   return answer === null ? got.length === 0 : got.some((s) => s.memoryId === answer);
 }
 
-it('prints the score table and the shipped threshold is a best one', async () => {
+// Files `pnpm fetch:model` puts under apps/web/public (served at the root by vitest.browser.config.ts).
+const NEEDED = ['/models/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx', '/ort/ort-wasm-simd-threaded.asyncify.wasm'];
+
+it('prints the score table and the shipped threshold is a best one', async (ctx) => {
+  // A forgotten fetch should read as an instruction, not as a red suite. CI runs fetch:model first, which exits non-zero if a download fails.
+  const missing = (await Promise.all(NEEDED.map(async (u) => ((await fetch(u, { method: 'HEAD' })).ok ? null : u)))).filter(Boolean);
+  if (missing.length) ctx.skip(`MiniLM files missing (${missing.join(', ')}). Run \`pnpm fetch:model\` first.`);
+
   const ids = new Map<string, string>(); // memory id -> note name
   for (const [name, text] of Object.entries(NOTES)) {
     const { memory } = await ingest({ db, nano, embed }, { type: 'note', text, provenance: { channel: 'app', capturedAt: 0 } });
