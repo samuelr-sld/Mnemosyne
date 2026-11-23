@@ -2,3 +2,5 @@ node_modules
 dist
 key.pem
 .env.local
+eval/dataset.json
+eval/source/

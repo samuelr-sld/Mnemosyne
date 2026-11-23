@@ -20,9 +20,11 @@ Recorded deviations:
 - Sam, not the BE agent, runs the first-contact evaluations (the run steps of cards P1-BE-02 and
   P1-BE-07). The BE agent builds the runner against a hand-written fixture and receives only the
   aggregate results.
-- After the first-contact scores are saved, Sam copies `eval/` into the repo and lifts the deny rules in
-  `.claude/settings.json`. From then on the BE agent may read the dataset to tune, and every tuned score
-  is reported as in-sample (spec Section 7.4). Roadmap Section 4 rule 6 applies until then.
+- The first-contact `rules_only` run was recorded on Nov 23 (`eval/results/first-contact-rules.json`: secret
+  recall 91.0%, false-positive rate 38.75%). That file is the held-out baseline and is never overwritten.
+  Once Sam copies the dataset into `eval/` and lifts the deny rules in `.claude/settings.json`, the BE agent
+  may read it to tune, and every tuned score is reported as in-sample (spec Section 7.4). The full-tier run
+  (P1-BE-07) happens after the dataset is visible, so it is also reported as in-sample.
 
 ## Project
 
@@ -297,13 +299,15 @@ without asking.
   fixtures you write. The frozen dataset is written by a separate session and may contain literal fake
   keys; Sam handles any push-protection prompt.
 - Use obviously fake identities (for example "Juan Dela Cruz", `09170000000`) in fixtures.
-- Evaluation isolation (hard rule): the evaluation dataset file is not in this repo until Sam finishes the
-  first-contact run; only `eval/dataset.sha256` is committed. Never open `eval/dataset.json` or
-  `eval/source/` before then, including through Bash, Grep or Glob. The runner takes a `--dataset <path>`
-  argument and is built against a hand-written fixture, as are the Shield tests. Sam runs the first-contact
-  run. The dataset may be read only after Sam copies `eval/` into the repo and lifts the deny rule
-  (recorded deviations); any tuning is then reported as in-sample. Never change the deny rules in
-  `.claude/settings.json` or the `eval/` entry in `.geminiignore` yourself.
+- Evaluation data: the first-contact `rules_only` run is done (see recorded deviations). Read
+  `eval/dataset.json` or `eval/source/` only after Sam has copied them into the repo and lifted the deny
+  rule; until a deny rule is lifted, never open them, including through Bash, Grep or Glob. Never commit
+  them (they are in `.gitignore` and hold literal fake keys); only `eval/dataset.sha256` and
+  `eval/results/` are committed. Never hard-code dataset values or ids into a rule: a fix must be a general
+  rule. Report every tuned score as in-sample next to the held-out baseline. The runner takes a
+  `--dataset <path>` argument; Shield tests still use hand-written fixtures. Never change the deny rules in
+  `.claude/settings.json` or the `eval/` entry in `.geminiignore` yourself, and the FE agent never reads
+  `eval/`.
 
 ## Evaluation targets (Shield)
 
