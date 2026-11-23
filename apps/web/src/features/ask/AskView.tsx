@@ -1,46 +1,48 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type {
   AskAnswer,
   EgressPreview,
   EgressResult,
   LocalStatus,
 } from '@hybrid/contracts';
+import type { OnDeviceAIState } from '../../app/onDeviceAI';
+import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import { EgressGatePreview, EgressResultView } from '../../components/EgressGatePreview';
 import { TracePanel } from '../trace/TracePanel';
+import { OnDeviceAIPanel } from './OnDeviceAIPanel';
 
 interface AskViewProps {
-  refreshKey: number;
   initialAskQuery: string;
   onConsumeAskFragment: () => void;
   isOffline: boolean;
+  onDeviceAI: OnDeviceAIState;
+  onNavigate: (route: AppRoute) => void;
+}
+
+interface CloudAskStubState {
+  question: string;
+  reason: Exclude<LocalStatus, 'ready'> | 'local_error';
+  offlineAtSubmit: boolean;
 }
 
 export function AskView({
-  refreshKey,
   initialAskQuery,
   onConsumeAskFragment,
   isOffline,
+  onDeviceAI,
+  onNavigate,
 }: AskViewProps) {
   const { ask, egress } = useServices();
-  const [localStatus, setLocalStatus] = useState<LocalStatus>('ready');
-  const [downloadFraction, setDownloadFraction] = useState<number | null>(null);
   const [question, setQuestion] = useState(
     () => initialAskQuery || 'What worker config and retrieval architecture notes do I have?'
   );
   const [answer, setAnswer] = useState<AskAnswer | null>(null);
   const [cloudPreview, setCloudPreview] = useState<EgressPreview | null>(null);
   const [cloudResult, setCloudResult] = useState<EgressResult | null>(null);
+  const [cloudAskStub, setCloudAskStub] = useState<CloudAskStubState | null>(null);
+  const [isAskingLocal, setIsAskingLocal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const loadStatus = useCallback(async () => {
-    const status = await ask.localStatus();
-    setLocalStatus(status);
-  }, [ask]);
-
-  useEffect(() => {
-    void loadStatus();
-  }, [loadStatus, refreshKey]);
 
   useEffect(() => {
     if (initialAskQuery) {
@@ -49,31 +51,80 @@ export function AskView({
     }
   }, [initialAskQuery, onConsumeAskFragment]);
 
-  async function handleEnableLocal() {
+  useEffect(() => {
+    if (onDeviceAI.status === 'ready') {
+      setCloudAskStub((prev) => (prev?.reason === 'local_error' ? prev : null));
+    }
+  }, [onDeviceAI.status]);
+
+  function handleNewChat() {
+    ask.newConversation();
+    setAnswer(null);
+    setCloudPreview(null);
+    setCloudResult(null);
+    setCloudAskStub(null);
     setErrorMsg(null);
-    const next = await ask.enableLocal((fraction) => {
-      setDownloadFraction(fraction);
-    });
-    setDownloadFraction(null);
-    setLocalStatus(next);
   }
 
-  async function handleAskLocal(e: FormEvent) {
-    e.preventDefault();
+  async function runLocalAsk() {
+    const trimmed = question.trim();
+    if (!trimmed) {
+      setErrorMsg('Enter a question before asking.');
+      return;
+    }
     setErrorMsg(null);
     setCloudPreview(null);
     setCloudResult(null);
+    setCloudAskStub(null);
+    setIsAskingLocal(true);
     try {
-      const res = await ask.askLocal(question);
+      const res = await ask.askLocal(trimmed);
       setAnswer(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Local Ask failed.');
+    } finally {
+      setIsAskingLocal(false);
     }
+  }
+
+  function handleCloudAskStub(reason?: CloudAskStubState['reason']) {
+    const trimmed = question.trim();
+    if (!trimmed) {
+      setErrorMsg('Enter a question before asking.');
+      return;
+    }
+    const statusReason =
+      reason ??
+      (onDeviceAI.status === 'ready' || onDeviceAI.status === null
+        ? 'unavailable'
+        : onDeviceAI.status);
+    setErrorMsg(null);
+    setCloudPreview(null);
+    setCloudResult(null);
+    // P1-FE-03: stubbed until P2-FE-02 wires Cloud Ask through EgressService.prepare() and the Egress Gate modal.
+    setCloudAskStub({
+      question: trimmed,
+      reason: statusReason,
+      offlineAtSubmit: isOffline,
+    });
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (onDeviceAI.status === 'ready') {
+      void runLocalAsk();
+      return;
+    }
+    if (onDeviceAI.status === null) {
+      return;
+    }
+    handleCloudAskStub(onDeviceAI.status);
   }
 
   async function handleCloudAsk(memoryIds: string[]) {
     setErrorMsg(null);
     setCloudResult(null);
+    setCloudAskStub(null);
     try {
       const prepared = await egress.prepare({
         purpose: 'cloud_ask',
@@ -92,57 +143,15 @@ export function AskView({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-100">On-Device AI Status</h2>
-            <p className="text-xs text-slate-400">
-              Current LocalStatus: <strong className="text-slate-200">{localStatus}</strong>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {localStatus === 'needs_download' && (
-              <button
-                type="button"
-                onClick={() => void handleEnableLocal()}
-                className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-              >
-                Enable on-device AI
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                ask.newConversation();
-                setAnswer(null);
-                setCloudPreview(null);
-                setCloudResult(null);
-              }}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-            >
-              New chat
-            </button>
-          </div>
-        </div>
-
-        {downloadFraction !== null && (
-          <div className="mt-3 text-xs text-sky-300">
-            Downloading on-device model: {Math.round(downloadFraction * 100)}%
-          </div>
-        )}
-
-        {localStatus === 'unavailable' && (
-          <div className="mt-3 rounded border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
-            Gemini Nano is unavailable on this device. Protection runs in rules_only mode. You can
-            still ask using the gated cloud path (Ask question enters the Egress gate for scrubbing
-            and approval).
-          </div>
-        )}
-      </div>
+      <OnDeviceAIPanel
+        ai={onDeviceAI}
+        isOffline={isOffline}
+        onNewChat={handleNewChat}
+        onNavigate={onNavigate}
+      />
 
       <form
-        onSubmit={handleAskLocal}
+        onSubmit={handleSubmit}
         className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
       >
         <label className="block space-y-1 text-xs">
@@ -156,30 +165,165 @@ export function AskView({
           />
         </label>
 
-        <div className="flex flex-wrap gap-2">
-          {localStatus === 'ready' ? (
-            <button
-              type="submit"
-              className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-            >
-              Ask on-device
-            </button>
-          ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {onDeviceAI.status === null && (
             <button
               type="button"
-              onClick={() => void handleCloudAsk([])}
-              className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              disabled
+              className="rounded-md border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-300 opacity-60"
             >
-              Ask with cloud (Egress gate)
+              Checking on-device AI...
             </button>
+          )}
+
+          {onDeviceAI.status === 'ready' && (
+            <button
+              type="submit"
+              disabled={isAskingLocal}
+              className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {isAskingLocal ? 'Asking on-device...' : 'Ask on-device'}
+            </button>
+          )}
+
+          {onDeviceAI.status === 'unavailable' && (
+            <>
+              <button
+                type="submit"
+                className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Ask with cloud
+              </button>
+              <span className="text-xs text-slate-400">
+                Local Ask is unavailable on this device. Cloud Ask routes through local scrubbing
+                and the Egress gate (stubbed until P2-FE-02).
+              </span>
+            </>
+          )}
+
+          {onDeviceAI.status === 'needs_download' && (
+            <>
+              <button
+                type="submit"
+                className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Ask with cloud
+              </button>
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling}
+                onClick={() => void onDeviceAI.enableLocal()}
+                className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+            </>
+          )}
+
+          {onDeviceAI.status === 'downloading' && (
+            <>
+              <button
+                type="submit"
+                className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Ask with cloud
+              </button>
+              <span className="text-xs text-slate-400">
+                On-device AI is downloading. You can use Ask with cloud in the meantime.
+              </span>
+            </>
           )}
         </div>
       </form>
 
       {errorMsg && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200">
-          {errorMsg}
+          <p>{errorMsg}</p>
+          {onDeviceAI.status === 'ready' && (
+            <button
+              type="button"
+              onClick={() => handleCloudAskStub('local_error')}
+              className="mt-2 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+            >
+              Ask with cloud
+            </button>
+          )}
         </div>
+      )}
+
+      {cloudAskStub && (
+        <section
+          aria-label="Cloud Ask stub notice"
+          className="space-y-3 rounded-lg border border-sky-500/40 bg-slate-900/80 p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-sky-300">
+              Ask with cloud (Egress Gate pending P2-FE-02)
+            </h3>
+            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[11px] text-sky-300">
+              stubbed: {cloudAskStub.reason}
+            </span>
+          </div>
+
+          <div className="rounded border border-slate-800 bg-slate-950 p-3">
+            <div className="text-[11px] uppercase tracking-wide text-slate-400">
+              Queued question
+            </div>
+            <p className="mt-1 text-sm text-slate-100">{cloudAskStub.question}</p>
+          </div>
+
+          <p className="text-slate-300">
+            Nothing has been sent to the cloud. In P2-FE-02, <strong>Ask with cloud</strong> will
+            scrub your question locally, open the Egress gate preview and manual-redaction drawer,
+            and write an <span className="font-mono text-slate-200">egressLogs</span> entry before
+            sending on your approval.
+          </p>
+
+          {isOffline && (
+            <div className="rounded border border-amber-500/40 bg-amber-950/30 p-3 text-amber-200">
+              Browser is offline. Cloud Ask requires an internet connection once wired in P2-FE-02,
+              while Capture, Vault, and Safe Copy still work offline.
+            </div>
+          )}
+
+          <p className="font-medium text-slate-200">
+            Nothing leaves the device without local scrubbing and user approval.
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setCloudAskStub(null)}
+              className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            >
+              Dismiss
+            </button>
+            {onDeviceAI.status === 'needs_download' && (
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling}
+                onClick={() => void onDeviceAI.enableLocal()}
+                className="rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('capture')}
+              className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            >
+              Open Capture
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('vault')}
+              className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            >
+              Open Vault
+            </button>
+          </div>
+        </section>
       )}
 
       {answer && (

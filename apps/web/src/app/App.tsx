@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { InboxStatus, LocalStatus } from '@hybrid/contracts';
+import type { InboxStatus } from '@hybrid/contracts';
 import { MockScenarioControls } from '../mocks';
 import { AskView } from '../features/ask/AskView';
 import { CaptureView } from '../features/capture/CaptureView';
 import { ConstellationView } from '../features/constellation/ConstellationView';
 import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultView } from '../features/vault/VaultView';
+import { formatDownloadPercent, useOnDeviceAI } from './onDeviceAI';
 import { ROUTES, useAppRouter } from './router';
 import { ServicesContext, services } from './services';
 
 export function App() {
   const { route, navigate, initialAskQuery, clearAskFragment } = useAppRouter();
-  const [localStatus, setLocalStatus] = useState<LocalStatus>('ready');
   const [inboxStatus, setInboxStatus] = useState<InboxStatus>({ installed: false, pending: 0 });
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
+  const onDeviceAI = useOnDeviceAI(services.ask, refreshKey);
 
   const handleScenarioChange = useCallback(() => {
     setRefreshKey((prev) => prev + 1);
@@ -33,11 +34,6 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void services.ask.localStatus().then((status) => {
-      if (active) {
-        setLocalStatus(status);
-      }
-    });
     void services.inbox.status().then((status) => {
       if (active) {
         setInboxStatus(status);
@@ -48,7 +44,10 @@ export function App() {
     };
   }, [refreshKey]);
 
-  const isRulesOnly = localStatus !== 'ready';
+  const downloadPercent =
+    onDeviceAI.downloadFraction !== null
+      ? formatDownloadPercent(onDeviceAI.downloadFraction)
+      : null;
 
   return (
     <ServicesContext.Provider value={services}>
@@ -68,15 +67,56 @@ export function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span
-                className={
-                  isRulesOnly
-                    ? 'rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300'
-                    : 'rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300'
-                }
-              >
-                {isRulesOnly ? 'Rules only (' + localStatus + ')' : 'Full protection (Nano ready)'}
-              </span>
+              {onDeviceAI.status === null && (
+                <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-300">
+                  Checking on-device AI...
+                </span>
+              )}
+
+              {onDeviceAI.status === 'ready' && (
+                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300">
+                  Full protection (Nano ready)
+                </span>
+              )}
+
+              {onDeviceAI.status === 'needs_download' && (
+                <>
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300">
+                    Rules only
+                  </span>
+                  <button
+                    type="button"
+                    disabled={onDeviceAI.isEnabling}
+                    onClick={() => void onDeviceAI.enableLocal()}
+                    className="rounded-full bg-sky-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                  >
+                    Enable on-device AI
+                  </button>
+                </>
+              )}
+
+              {onDeviceAI.status === 'downloading' && (
+                <>
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300">
+                    Rules only
+                  </span>
+                  <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-medium text-sky-300">
+                    {downloadPercent !== null
+                      ? 'Downloading Nano: ' + downloadPercent + '%'
+                      : 'Downloading Nano...'}
+                  </span>
+                </>
+              )}
+
+              {onDeviceAI.status === 'unavailable' && (
+                <button
+                  type="button"
+                  onClick={() => navigate('ask')}
+                  className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 hover:bg-amber-500/25"
+                >
+                  Rules only (Nano unavailable)
+                </button>
+              )}
 
               {inboxStatus.installed && (
                 <button
@@ -122,14 +162,47 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+          {onDeviceAI.error && route !== 'ask' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+              <span>On-device AI error: {onDeviceAI.error}</span>
+              <div className="flex flex-wrap gap-2">
+                {onDeviceAI.status === 'needs_download' ? (
+                  <button
+                    type="button"
+                    onClick={() => void onDeviceAI.enableLocal()}
+                    className="rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-800/50"
+                  >
+                    Try again
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void onDeviceAI.refreshStatus()}
+                    className="rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-800/50"
+                  >
+                    Check status
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate('ask')}
+                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+                >
+                  Open Ask
+                </button>
+              </div>
+            </div>
+          )}
+
           {route === 'capture' && <CaptureView />}
           {route === 'vault' && <VaultView refreshKey={refreshKey} />}
           {route === 'ask' && (
             <AskView
-              refreshKey={refreshKey}
               initialAskQuery={initialAskQuery}
               onConsumeAskFragment={clearAskFragment}
               isOffline={isOffline}
+              onDeviceAI={onDeviceAI}
+              onNavigate={navigate}
             />
           )}
           {route === 'synthesize' && (

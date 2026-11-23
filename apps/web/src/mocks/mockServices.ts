@@ -259,7 +259,7 @@ export function createMockServices(): Services {
     },
 
     async enableLocal(onProgress?: (fraction: number) => void): Promise<LocalStatus> {
-      const status = getMockScenarios().localStatus;
+      const { localStatus: status, simulateOffline } = getMockScenarios();
       if (status === 'unavailable') {
         return 'unavailable';
       }
@@ -267,10 +267,13 @@ export function createMockServices(): Services {
         onProgress?.(1);
         return 'ready';
       }
+      if (simulateOffline) {
+        throw new Error('Cannot download on-device model while offline.');
+      }
       updateMockScenarios({ localStatus: 'downloading' });
-      for (const fraction of [0.25, 0.5, 0.75, 1]) {
+      for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
         onProgress?.(fraction);
-        await delay(80);
+        await delay(220);
       }
       updateMockScenarios({ localStatus: 'ready' });
       return 'ready';
