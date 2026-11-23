@@ -1,0 +1,46 @@
+import { getGenerativeModel, InferenceMode, type GenerativeModel } from 'firebase/ai';
+import type { InferenceResult, InferenceSource, SanitizedText } from '@hybrid/contracts';
+import { ensureAppCheck, getAi } from './firebase';
+
+// G1 / invariants 1 to 4: these two functions are the only callers of the model.
+// Raw text may only enter runLocalOnly. Anything that can reach the cloud takes SanitizedText.
+
+const CLOUD_MODEL = 'gemini-3.5-flash-lite';
+const createOptions = {
+  expectedInputs: [{ type: 'text' as const, languages: ['en'] }],
+  expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
+};
+
+// The SDK reports lowercase at runtime (Spike 0); it is absent when the SDK cannot say.
+const normalizeSource = (s: string | undefined): InferenceSource | null =>
+  s === 'on_device' ? 'ON_DEVICE' : s === 'in_cloud' ? 'IN_CLOUD' : null;
+
+async function generate(model: GenerativeModel, prompt: string, requestedMode: string): Promise<InferenceResult> {
+  const t0 = performance.now();
+  const { response } = await model.generateContent(prompt);
+  return {
+    text: response.text(),
+    requestedMode,
+    inferenceSource: normalizeSource(response.inferenceSource),
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
+// schema is a JSON schema object passed as the on-device responseConstraint.
+export function runLocalOnly(prompt: string, schema?: object): Promise<InferenceResult> {
+  const model = getGenerativeModel(getAi(), {
+    mode: InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: { createOptions, ...(schema ? { promptOptions: { responseConstraint: schema } } : {}) },
+  });
+  return generate(model, prompt, InferenceMode.ONLY_ON_DEVICE);
+}
+
+export async function runCloudCapable(prompt: SanitizedText, mode: 'PREFER_ON_DEVICE' | 'ONLY_IN_CLOUD'): Promise<InferenceResult> {
+  await ensureAppCheck();
+  const model = getGenerativeModel(getAi(), {
+    mode: InferenceMode[mode],
+    onDeviceParams: { createOptions },
+    inCloudParams: { model: CLOUD_MODEL },
+  });
+  return generate(model, prompt, InferenceMode[mode]);
+}
