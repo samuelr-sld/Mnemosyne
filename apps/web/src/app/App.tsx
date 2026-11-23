@@ -195,7 +195,7 @@ export function App() {
           )}
 
           {route === 'capture' && <CaptureView onNavigate={navigate} />}
-          {route === 'vault' && <VaultView refreshKey={refreshKey} />}
+          {route === 'vault' && <VaultView refreshKey={refreshKey} onNavigate={navigate} />}
           {route === 'ask' && (
             <AskView
               initialAskQuery={initialAskQuery}
