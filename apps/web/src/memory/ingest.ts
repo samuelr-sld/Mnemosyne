@@ -1,0 +1,92 @@
+import type { CaptureProgress, Finding, MemoryType, Provenance } from '@hybrid/contracts';
+import { findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
+import type { HybridDb, StoredMemory } from './db';
+import { collapse, nanoPass, type NanoRun, type NanoStats } from './nanoPass';
+
+// Shield ingestion (spec 7.1, roadmap R10, G3, G4). Order matters:
+// rules pass, Nano pass and verification all finish BEFORE the Dexie transaction opens (G3); the transaction then
+// resolves placeholders against the global registry and inserts the memory, awaiting only Dexie calls.
+
+export interface IngestInput {
+  type: MemoryType;
+  title?: string;
+  text: string;
+  provenance: Provenance;
+}
+
+export interface IngestDeps {
+  db: HybridDb;
+  nano: NanoRun; // inject runLocalOnly(...).text; a throw means the model is unavailable
+}
+
+export interface IngestResult {
+  memory: StoredMemory;
+  nano: { available: boolean; stats: NanoStats };
+}
+
+const firstLine = (s: string) => collapse(s.split('\n').find((l) => l.trim()) ?? '').slice(0, 60) || 'Untitled';
+const isConstraint = (e: unknown) => (e as { name?: string } | null)?.name === 'ConstraintError';
+
+export async function ingest(
+  { db, nano }: IngestDeps,
+  input: IngestInput,
+  onProgress?: (p: CaptureProgress) => void,
+): Promise<IngestResult> {
+  const { text } = input;
+  onProgress?.({ stage: 'rules' });
+  const rules = findRules(text);
+
+  const pass = await nanoPass(text, nano, (done, total) => onProgress?.({ stage: 'nano', done, total }));
+  // Add-only: Nano findings are merged in, a rules finding is never dropped. G4 handles overlaps (hard beats soft).
+  const findings: Finding[] = mergeFindings([...rules.findings, ...pass.findings]);
+  const valueOf = (f: Finding) => pass.canonical.get(`${f.start}:${f.end}`) ?? collapse(text.slice(f.start, f.end));
+
+  onProgress?.({ stage: 'store' });
+  // A ConstraintError means another tab registered the same value first: re-run so the lookup sees it.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const memory = await db.transaction('rw', db.memories, db.entities, async () => {
+        const next = new Map<string, number>(); // label -> highest N in use, read once per label
+        const placeholders = new Map<number, string>(); // finding.start -> placeholder (spans never overlap after the merge)
+        for (const f of findings) {
+          const value = valueOf(f);
+          let entity = await db.entities.where('value').equals(value).first();
+          if (!entity) {
+            const label = labelFor(f.category);
+            if (!next.has(label)) {
+              const used = await db.entities.where('placeholder').startsWith(`[${label}_`).primaryKeys();
+              next.set(label, Math.max(0, ...used.map((p) => Number(/_(\d+)\]$/.exec(p)?.[1] ?? 0))));
+            }
+            const n = next.get(label)! + 1;
+            next.set(label, n);
+            entity = { placeholder: `[${label}_${n}]`, value, category: f.category };
+            await db.entities.add(entity);
+          }
+          placeholders.set(f.start, entity.placeholder);
+        }
+        const red = redact(text, findings, (f) => placeholders.get(f.start)!);
+        const minted = mintSanitized(red.text);
+        if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
+        const row: StoredMemory = {
+          id: crypto.randomUUID(),
+          type: input.type,
+          title: input.title?.trim() || firstLine(text),
+          rawText: text,
+          sanitizedText: minted.text,
+          protection: pass.complete ? 'full' : 'rules_only',
+          injectionFlag: rules.injection !== null,
+          provenance: input.provenance,
+          summary: '',
+          tags: [],
+          createdAt: Date.now(),
+          detections: red.detections,
+        };
+        await db.memories.add(row);
+        return row;
+      });
+      return { memory, nano: { available: pass.available, stats: pass.stats } };
+    } catch (e) {
+      if (!isConstraint(e) || attempt >= 4) throw e;
+    }
+  }
+}
