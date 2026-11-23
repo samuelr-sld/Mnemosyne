@@ -37,8 +37,7 @@ describe('credentials and keys', () => {
 describe('.env assignments and connection strings', () => {
   it('flags the value of a secret-named key, quoted or not, keeping the key', () => {
     expect(hits('DB_PASSWORD=hunter2')).toEqual([['env_secret', 'hunter2']]);
-    // the keyword rule also fires and its span starts at the opening quote; G4 keeps the union under the earlier label
-    expect(hits('export API_TOKEN="tok-123456"')).toEqual([['credential', '"tok-123456']]);
+    expect(hits('export API_TOKEN="tok-123456"')).toEqual([['env_secret', 'tok-123456']]);
     expect(hits('_SECRET_KEY=abc12345')).toEqual([['env_secret', 'abc12345']]);
   });
 
@@ -244,5 +243,51 @@ describe('injection heuristic', () => {
 
   it('is absent for ordinary text', () => {
     expect(findRules('please review the previous release notes').injection).toBeNull();
+  });
+});
+
+// Tuning pass (P1-BE-02b): each case is a hand-written fake for one class of error, not a dataset value.
+describe('tuning: missed secret shapes', () => {
+  const tail = 'Qm9xLw7zKtNv2yBhJ6cDf';
+  it.each([
+    ['list item', '    - APP_ENCRYPTION_KEY=' + tail],
+    ['yaml colon', '  SIGNING_SALT: ' + tail],
+    ['json pair', '  "AUDIT_HMAC": "' + tail + '"'],
+    ['signer key', 'COOKIE_SIGNER=' + tail],
+  ])('flags the value of a secret-named env key: %s', (_n, t) => {
+    expect(hits(t)).toEqual([['env_secret', tail]]);
+  });
+  it.each([['rk_' + 'live_' + tail], ['lin_' + 'api_' + tail]])('flags vendor key %s', (k) => {
+    expect(hits(`use ${k} now`)).toEqual([['api_key', k]]);
+  });
+});
+
+describe('tuning: placeholders and code are not secrets', () => {
+  it.each([
+    'OPENAI_API_KEY=YOUR_API_KEY', 'DB_PASSWORD=changeme', 'STRIPE_KEY=sk-' + 'xxxx', 'AUTH_TOKEN=<token>',
+    "const sdk = {apiKey: process.env.OPENAI_API_KEY}", "const token = req.headers['x-hook-token'];",
+    'password: ${{ secrets.GHCR_TOKEN }}', 'curl -H "Authorization: Bearer <token>"', '{"password":"changeme","trace":"abc"}',
+  ])('leaves %s alone', (t) => {
+    expect(hits(t)).toEqual([]);
+  });
+  it('still flags a quoted password and keeps the span on the value', () => {
+    expect(hits('{"password":"hunter2x9","a":1}')).toEqual([['credential', 'hunter2x9']]);
+  });
+});
+
+describe('tuning: other false-positive classes', () => {
+  it('does not read an @ at a line start or an IP as an email', () => {
+    expect(hits('dig @8.8.8.8 host\nfoo\n\n@app.get("/x")')).toEqual([]);
+  });
+  it('does not read a prefixed order number as a phone', () => {
+    expect(hits('see ORD-2026-884920 and INV-20261117-0042')).toEqual([]);
+  });
+  it('does not read an order id after the word "order ID" as a personal id', () => {
+    expect(hits('the original order ID is `ORD-2026-771204`')).toEqual([]);
+    expect(hits('student ID 2021-19402')).toEqual([['id_number', '2021-19402']]);
+  });
+  it('does not read an institution as a person with an affiliation', () => {
+    expect(hits('Central Bank of the Philippines and National Museum of Fine Arts')).toEqual([]);
+    expect(cats('Juan Dela Cruz of Acme')).toEqual(['name_with_affiliation']);
   });
 });

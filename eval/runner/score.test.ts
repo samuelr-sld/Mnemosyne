@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate, parseHashFile, sha256 } from './run';
-import { score, type Prompt } from './score';
+import { details, score, type Prompt } from './score';
 
 // Hand-written fixture with fake values built at runtime. Not the evaluation dataset.
 const key = 'sk-' + 'test' + 'FAKE'.repeat(10);
@@ -52,5 +52,13 @@ describe('evaluate', () => {
     expect(r.mode).toBe('rules_only');
     expect(r.prompts).toEqual({ planted: 3, clean: 2 });
     await expect(evaluate(bytes, '0'.repeat(64))).rejects.toThrow('hash mismatch');
+  });
+});
+
+describe('details', () => {
+  it('lists misses and clean-prompt false positives with spans', () => {
+    const d = details(fixture, (t) => detect(t).map((s) => ({ ...s, category: 'x' })));
+    expect(d.misses.map((m) => m.id)).toEqual(['c']);
+    expect(d.falsePositives).toEqual([{ id: 'e', rule: 'x', start: 0, end: 4, text: 'also' }]);
   });
 });

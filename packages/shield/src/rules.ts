@@ -101,9 +101,17 @@ const luhn = (d: string) => {
 // A value that is not a secret: a placeholder this package produced ([API_KEY_1], so re-scanning sanitized text is stable)
 // or a whole-value template reference (${X}, $X, <x>, {{x}}). A password that merely starts with $ is still flagged.
 const isPlaceholder = (v: string) =>
-  /^\[[A-Z][A-Z_]*_\d+\]/.test(v) || /^(?:\$\{[^}\s]*\}|\$[A-Z_][A-Z0-9_]*|<[^>\s]*>|\{\{[^}]*\}\})$/.test(v);
+  /^\[[A-Z][A-Z_]*_\d+\]/.test(v) || /^(?:\$\{[^}\s]*\}|\$[A-Z_][A-Z0-9_]*|<[^>\s]*>|\{\{[^}]*\}\})$/.test(v) ||
+  v.startsWith('${') || // template syntax, even when cut short ("${{ secrets.X }}")
+  /^(?:changeme|change[-_]me|your[-_]\w+|(?:dummy|fake|sample|example|placeholder|redacted)\w*)$/i.test(v) || /x{4,}|\*{3,}/i.test(v) ||
+  /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])+[})\]]*$/.test(v); // code reference: process.env.X, req.headers['x']
 const secretLike = (v: string) => !isPlaceholder(v) && (/\d/.test(v) || /[^A-Za-z0-9]/.test(v) || /[a-z][A-Z]/.test(v));
-const clean = (v: string) => v.replace(/[.,;!?)"']+$/, '');
+// Trailing punctuation and a quote pair around the value are not part of it ("changeme","trace" yields changeme).
+const lead = (v: string) => v.length - v.replace(/^["'`]+/, '').length;
+const clean = (v: string) => {
+  const w = v.slice(lead(v));
+  return (lead(v) ? w.replace(/["'`].*$/s, '') : w).replace(/[.,;!?)"'`]+$/, '');
+};
 const WEAK = new Set(['required', 'incorrect', 'invalid', 'wrong', 'expired', 'strong', 'weak', 'too', 'not', 'set',
   'changed', 'reset', 'stored', 'hashed', 'encrypted', 'missing', 'valid', 'correct', 'case', 'sensitive', 'empty',
   'blank', 'optional', 'mandatory', 'saved', 'shown', 'hidden', 'visible', 'different', 'same', 'ok', 'fine', 'safe',
@@ -118,7 +126,7 @@ const isPrivateIp = (ip: string) => {
 
 // Key formats: [category, pattern]. A private key matches its whole PEM block, or to the end of input when the footer is missing.
 const KEY_FORMATS: [string, RegExp][] = [
-  ['api_key', /\bsk-[\w-]{12,}/g], ['api_key', /\bsk_(?:live|test)_\w{10,}/g], ['api_key', /\bghp_\w{10,}/g],
+  ['api_key', /\bsk-[\w-]{12,}/g], ['api_key', /\b[sr]k_(?:live|test)_\w{10,}/g], ['api_key', /\blin_api_\w{20,}/g], ['api_key', /\bghp_\w{10,}/g],
   ['api_key', /\bgithub_pat_\w{20,}/g], ['api_key', /\bAKIA[0-9A-Z]{12,}/g], ['api_key', /\bxox[abprs]-[\w-]{8,}/g],
   ['api_key', /\bAIza[\w-]{35}\b/g], ['token', /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{4,}/g],
   ['token', /\bBearer\s+[\w.~+/-]{16,}/gi],
@@ -129,14 +137,20 @@ const KEY_FORMATS: [string, RegExp][] = [
 // infrastructure details (Sam's decision). Expect it to flag `postgres://localhost/dev` in ordinary code.
 const DB_URI = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|oracle|jdbc:[a-z0-9]+):\/\/[^\s'"<>`]+/gi;
 
-const ENV_ASSIGN = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#]+))/gmd;
-const ENV_SECRET_KEY = /(?:^|_)(?:API_?KEY|KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIALS?|PRIVATE_?KEY|AUTH)(?:_|$)/i;
+// Also YAML "KEY: v", list items "- KEY=v" and JSON "KEY": "v".
+const ENV_ASSIGN = /^[ \t]*(?:-[ \t]+)?(?:export[ \t]+)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?[ \t]*[=:][ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#]+))/gmd;
+const ENV_SECRET_KEY = /(?:^|_)(?:API_?KEY|KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIALS?|PRIVATE_?KEY|AUTH|HMAC|SALT|SIGNER)(?:_|$)/i;
+
 
 const NAME_STOP = new Set(['The', 'This', 'That', 'These', 'Those', 'Our', 'My', 'Your', 'Their', 'Thanks', 'Thank', 'Hello',
   'Hi', 'Dear', 'Please', 'Contact', 'Call', 'Email', 'Send', 'Ask', 'Meet', 'Meeting', 'Project', 'Team', 'Also', 'Note',
   'Notes', 'Version', 'Chapter', 'Order', 'Ticket', 'Ship', 'Deliver', 'Reach', 'Forward', 'Invoice', 'Card', 'Office',
   'Update', 'Review', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
-const ORG = "[A-Z][\\w&.'’-]*";
+// Institutional words: a "name" containing one is an organization ("National Museum", "Central Bank"), not a person.
+const ORG_WORD = new Set(['National', 'Central', 'Bank', 'Bangko', 'Sentral', 'Museum', 'Library', 'Court', 'Center', 'Centre',
+  'University', 'Institute', 'College', 'Department', 'Council', 'Commission', 'Agency', 'Bureau', 'Republic', 'Development',
+  'Cultural', 'Events', 'Association', 'Foundation', 'Society', 'Ministry', 'Hospital', 'School']);
+const ORG ="[A-Z][\\w&.'’-]*";
 // Two-word names, plus a surname particle ("Juan Dela Cruz", "Ana de la Rosa", "Jose San Pedro"). Plain three-word runs are
 // not allowed: a leading stopword ("Ask Maria Santos") would swallow the name and the stoplist would then discard both.
 const PARTICLE = '(?:[Dd]e\\s+[Ll]a|[Dd]ela|[Dd]el|[Dd]e|[Vv]an|[Vv]on|[Ss]an|[Ss]anta)';
@@ -197,6 +211,7 @@ export function scanRaw(input: string): RawResult {
     return ' ';
   });
   // Year-prefixed numbers such as 2021-00123 count as IDs unless the text just before them marks an order, ticket, or similar reference.
+  const REF_WORD = /(?:order|ticket|invoice|receipt|tracking|booking|confirmation|shipment|case|claim)\W*(?:\w+\W+)?$/i;
   const REF_CONTEXT = /(order|ticket|invoice|ref(?:erence)?|tracking|case|issue|receipt|booking|confirmation|build|release|version)\W*(?:no\.?|number|id)?\W*$/i;
   work = sub(work, /(?<![\w-])(?:19|20)\d{2}-\d{4,6}(?![\w-])/g, (m) => {
     if (REF_CONTEXT.test(m.input.slice(Math.max(0, m.index - 25), m.index))) return ' '; // reference number: mask it, do not label it
@@ -205,6 +220,7 @@ export function scanRaw(input: string): RawResult {
   });
   // The whole match is masked, but only the value (group 2) is the span, so "passport no. [ID_NUMBER_1]" keeps its label.
   work = sub(work, /\b(passport|student|employee|staff|license|licence|TIN|SSS|UMID|SSN|ID|MRN|PhilHealth|PhilSys|PSN|PCN|Pag-IBIG|GSIS|PRC|NBI|(?:record|policy|account|member(?:ship)?)\s+(?:number|no\.?))\b[^\n]{0,25}?\b(?!\d{4}-\d{2}-\d{2}\b)(?=[A-Z0-9-]*\d)([A-Z0-9-]{5,})\b/gid, (m) => {
+    if (REF_WORD.test(m.input.slice(Math.max(0, m.index - 20), m.index))) return ' '; // "order ID ORD-2026-1": a reference, not a personal id
     const kw = m[1].toLowerCase();
     add('hard', kw === 'tin' ? 'tin' : kw === 'philsys' || kw === 'psn' || kw === 'pcn' ? 'philsys' : 'id_number', work, at(m, 2));
     return ' ';
@@ -226,7 +242,7 @@ export function scanRaw(input: string): RawResult {
   }
   // Keyword forms: the span is the secret value (last group, trailing punctuation trimmed), so "password is [CREDENTIAL_1]" keeps its context.
   const val = (m: RegExpExecArray, g: number): Range => {
-    const a = at(m, g)[0];
+    const a = at(m, g)[0] + lead(m[g]);
     return [a, a + clean(m[g]).length];
   };
   // Keyword boundaries treat "_" as a separator so env keys such as DB_PASSWORD and API_TOKEN match.
@@ -260,7 +276,7 @@ export function scanRaw(input: string): RawResult {
     return ' ';
   });
   //    Phones (including PH mobile: 09XX XXX XXXX, +63 9XX XXX XXXX).
-  for (const m of work.s.matchAll(/(?<![A-Za-z0-9_])\+?\d[\d\s().-]{8,}\d/g)) {
+  for (const m of work.s.matchAll(/(?<![A-Za-z0-9_-])\+?\d[\d\s().-]{8,}\d/g)) {
     if (isDate(m[0])) continue;
     if (/^1\d{9}(?:\d{3})?$/.test(m[0].trim())) continue; // bare Unix timestamp (seconds or milliseconds)
     const n = m[0].replace(/\D/g, '').length;
@@ -278,7 +294,11 @@ export function scanRaw(input: string): RawResult {
   mail = sub(mail, /\s{0,8}[[(]\s{0,8}dot\s{0,8}[\])]\s{0,8}/gi, () => '.');
   mail = sub(mail, /\b([\w.+-]{1,64}(?:\s{1,4}dot\s{1,4}[\w.+-]{1,64}){0,6})\s{1,4}at\s{1,4}([\w-]{1,63}(?:\s{1,4}dot\s{1,4}[\w-]{1,63}){1,6})\b/gi,
     (m) => m[1].replace(/\s+dot\s+/gi, '.') + '@' + m[2].replace(/\s+dot\s+/gi, '.'));
-  for (const m of mail.s.matchAll(/(?<![\w.+-])[\w.+-]{1,254}\s{0,4}@\s{0,4}[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g)) add('hard', 'email', mail, whole(m));
+  for (const m of mail.s.matchAll(/(?<![\w.+-])[\w.+-]{1,254}[ \t]{0,4}@[ \t]{0,4}[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g)) {
+    // A real address ends in a letters-only TLD (not "dig @8.8.8.8").
+    if (!/\.[A-Za-z]{2,}$/.test(m[0])) continue;
+    add('hard', 'email', mail, whole(m));
+  }
 
   // 6. Addresses.
   for (const re of [STREET, /\b(?:Brgy\.?|Barangay)\s+[A-Z]\w+/g, /\b(?:Blk|Block)\.?\s*\d+[,\s]+Lot\s*\d+/gi]) {
@@ -288,7 +308,7 @@ export function scanRaw(input: string): RawResult {
   // 7. Soft tier: person plus employer, school, or organization.
   for (const re of [AFF1, AFF2]) {
     for (const m of text.matchAll(re)) {
-      if (!NAME_STOP.has(m[1].split(/\s+/)[0])) add('soft', 'name_with_affiliation', t0, whole(m));
+      if (!NAME_STOP.has(m[1].split(/\s+/)[0]) && !m[1].split(/\s+/).some((w) => ORG_WORD.has(w))) add('soft', 'name_with_affiliation', t0, whole(m));
     }
   }
 
