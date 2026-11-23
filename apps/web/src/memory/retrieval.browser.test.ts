@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CaptureProgress } from '@hybrid/contracts';
 import { HybridDb } from './db';
 import { ingest, type IngestInput } from './ingest';
+import { createMemoryService } from './memoryService';
 import { retrieve } from './retrieval';
 
 // Real Chrome IndexedDB (pnpm test:browser) with a fake embedder: "cats" texts point one way, everything else another.
@@ -66,6 +67,17 @@ describe('ingest with an embedder', () => {
     const db = fresh();
     await ingest({ db, nano }, input('cats sleep'));
     expect(await db.chunks.count()).toBe(0);
+  });
+});
+
+describe('createMemoryService', () => {
+  // Regression: embed was accepted but never passed on to ingest, so real captures stored no chunks and Ask found nothing.
+  it('passes the embedder through, so a captured note is retrievable', async () => {
+    const db = fresh();
+    const memory = createMemoryService({ db, nano, embed });
+    const m = await memory.add({ type: 'note', title: 'cats', text: 'my cats like fish' });
+    expect(await db.chunks.where('memoryId').equals(m.id).count()).toBe(1);
+    expect((await retrieve({ db, embed, bm25: false }, 'cats')).map((c) => c.memoryId)).toEqual([m.id]);
   });
 });
 
