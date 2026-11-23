@@ -194,7 +194,7 @@ export function App() {
             </div>
           )}
 
-          {route === 'capture' && <CaptureView />}
+          {route === 'capture' && <CaptureView onNavigate={navigate} />}
           {route === 'vault' && <VaultView refreshKey={refreshKey} />}
           {route === 'ask' && (
             <AskView

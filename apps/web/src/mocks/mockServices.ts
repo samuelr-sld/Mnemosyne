@@ -171,7 +171,17 @@ export function createMockServices(): Services {
         case 'text_file':
           title = input.file.name;
           try {
-            rawText = await input.file.text();
+            const textContent = await input.file.text();
+            if (input.type === 'pdf' && textContent.startsWith('%PDF-')) {
+              rawText =
+                'Mock parsed PDF: ' +
+                input.file.name +
+                ' (' +
+                input.file.size +
+                ' bytes). Real PDF parsing runs via pdf.js once BE MemoryService is wired.';
+            } else {
+              rawText = textContent;
+            }
           } catch {
             rawText = 'File capture: ' + input.file.name + ' (' + input.file.size + ' bytes)';
           }
@@ -185,9 +195,11 @@ export function createMockServices(): Services {
       const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
       const chunkCount = slowCaptureProgress ? 3 : 1;
 
-      for (let i = 1; i <= chunkCount; i++) {
-        onProgress?.({ stage: 'nano', done: i, total: chunkCount });
-        await delay(stepDelay);
+      if (localStatus === 'ready') {
+        for (let i = 1; i <= chunkCount; i++) {
+          onProgress?.({ stage: 'nano', done: i, total: chunkCount });
+          await delay(stepDelay);
+        }
       }
 
       for (let i = 1; i <= chunkCount; i++) {
