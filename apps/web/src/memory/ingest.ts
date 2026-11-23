@@ -50,7 +50,13 @@ export async function ingest(
         const placeholders = new Map<number, string>(); // finding.start -> placeholder (spans never overlap after the merge)
         for (const f of findings) {
           const value = valueOf(f);
-          let entity = await db.entities.where('value').equals(value).first();
+          // Identities (soft tier: names, addresses, codenames; and emails) match ignoring case, so "Juan Dela Cruz" and
+          // "juan dela cruz" share one placeholder; the first-seen casing is stored and used on re-hydration. Secrets
+          // (hard tier) stay exact, because a key that differs only in case is a different key.
+          // Limits: "Maria Santos from Accenture" and "Maria Santos" stay separate entities (the contract stores one
+          // value string), and two tabs racing on case variants can both insert, as the unique index is case-sensitive.
+          const where = db.entities.where('value');
+          let entity = await (f.tier === 'soft' || f.category === 'email' ? where.equalsIgnoreCase(value) : where.equals(value)).first();
           if (!entity) {
             const label = labelFor(f.category);
             if (!next.has(label)) {

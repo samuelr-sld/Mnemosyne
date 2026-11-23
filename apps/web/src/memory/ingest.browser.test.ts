@@ -41,6 +41,19 @@ describe('ingest (G3, R10)', () => {
     expect(b.memory.sanitizedText).toBe('again [EMAIL_1] and [EMAIL_2]');
   });
 
+  it('case variants of one identity share a placeholder across memories; case-different secrets stay separate', async () => {
+    const a = await ingest({ db, nano: async () => nanoReply('Juan Dela Cruz') }, input('Juan Dela Cruz joined.'));
+    const b = await ingest({ db, nano: async () => nanoReply('JUAN DELA CRUZ') }, input('Then JUAN DELA CRUZ left. mail Juan.Delacruz@Example.com or juan.delacruz@example.com'));
+    expect(a.memory.sanitizedText).toBe('[PERSON_1] joined.');
+    expect(b.memory.sanitizedText).toBe('Then [PERSON_1] left. mail [EMAIL_1] or [EMAIL_1]');
+    expect(await db.entities.count()).toBe(2);
+    expect((await db.entities.get('[PERSON_1]'))?.value).toBe('Juan Dela Cruz'); // first-seen casing kept
+
+    const key = (s: string) => `api_key=${'sk-' + 'test' + s.repeat(10)}`;
+    const k = await ingest({ db, nano: async () => nanoReply() }, input(`${key('FAKE')} and ${key('fake')}`));
+    expect(k.memory.detections.map((d) => d.placeholder)).toEqual(['[API_KEY_1]', '[API_KEY_2]']);
+  });
+
   it('a Nano failure keeps the rules result as rules_only', async () => {
     const r = await ingest({ db, nano: async () => { throw new Error('unavailable'); } }, input(`mail ${email}`));
     expect(r.memory).toMatchObject({ protection: 'rules_only', sanitizedText: 'mail [EMAIL_1]' });
