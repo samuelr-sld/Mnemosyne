@@ -9,6 +9,9 @@ import { splitForNano } from './nanoPass';
 export const TOP_K = 4;
 // Spec 8.1 started at 0.45; the 20-pair calibration (docs/calibration/retrieval-threshold.md) found 0.21 to 0.25 best and this is its middle.
 export const RETRIEVAL_THRESHOLD = 0.23;
+// A follow-up with no topic of its own ("what does it say?") is retried with the previous question prepended, at this stricter floor.
+// Measured on one note with the real model (docs/calibration/retrieval-threshold.md): follow-ups 0.55 to 0.69, unrelated questions up to 0.40.
+export const FOLLOWUP_THRESHOLD = 0.5;
 // Set to true if the organizers rule out non-generative local embeddings (spec Section 15): retrieval turns lexical.
 export const USE_BM25_FALLBACK = false;
 
@@ -86,12 +89,12 @@ async function heal(db: HybridDb, embed: Embed, chunks: Chunk[]): Promise<void> 
   }
 }
 
-export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string): Promise<Citation[]> {
+export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string, threshold = RETRIEVAL_THRESHOLD): Promise<Citation[]> {
   const chunks = await candidates(db);
   if (!bm25) {
     const query = (await embed([question]))[0];
     await heal(db, embed, chunks);
-    return rank(query, chunks);
+    return rank(query, chunks, threshold);
   }
 
   // shortcut: the index is rebuilt on every query and BM25 scores have no floor, so any chunk sharing a term can return;

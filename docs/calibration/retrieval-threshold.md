@@ -59,3 +59,22 @@ shipped value ever falls outside the best range.
   value if irrelevant chunks start appearing in Ask answers.
 - Each score table is a measurement from this run, not a guarantee. The fixture questions were written by the same
   agent that picked the threshold, so the 20 of 20 is in-sample.
+
+## Follow-up floor (P1-BE-08)
+
+Ask is single-turn, so a follow-up such as "what does it say?" has no topic and scores near zero alone. `askLocal` retries once with the
+previous question prepended, but only after an answer that had notes behind it, and only at `FOLLOWUP_THRESHOLD` = 0.5.
+
+Measured with the real model against one note (a pasted CI/CD explainer), previous question "Have we come across CI/CD before?":
+
+| Question | Alone | With previous question |
+| --- | --- | --- |
+| can you tell me what is inside that note? | 0.096 | 0.553 |
+| What does it say? | 0.002 | 0.634 |
+| Summarize it | -0.009 | 0.683 |
+| Tell me more about that | 0.055 | 0.687 |
+| What is the capital of Australia? (unrelated) | 0.011 | 0.404 |
+| How do I change a flat bicycle tire? (unrelated) | -0.053 | 0.349 |
+
+0.5 sits in the gap between 0.404 and 0.553. One note and six questions is a thin basis: the gap is real here but narrow, and a larger
+vault or a note closer in topic to an unrelated question could close it. Re-check on the real vault before the demo (TODO(Sam)).
