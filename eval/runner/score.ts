@@ -1,16 +1,16 @@
 // Spec Section 7.4 / Table 9. Pure scoring, no I/O, so it can be tested against a hand-written fixture.
-// Assumed dataset shape (Sam to confirm against the frozen file): an array of
-//   { id: string, text: string, planted: { category: string, value: string }[] }
-// A clean prompt has planted: []. Items are matched by value, not offsets.
-export interface Planted { category: string; value: string }
-export interface Prompt { id: string; text: string; planted: Planted[] }
+// Dataset shape, checked against the frozen file's structure: { items: Prompt[] }, each item
+//   { id, split, genre, language, text, labels: { category, tier, value, start, end }[] }
+// A clean prompt has labels: []. Scoring uses the label offsets (UTF-16, start inclusive, end exclusive).
 export interface Span { start: number; end: number }
+export interface Label extends Span { category: string; tier: string; value: string }
+export interface Prompt { id: string; text: string; labels: Label[] }
 
 export interface Score {
   prompts: { planted: number; clean: number };
   recallByCategory: Record<string, { found: number; total: number; recall: number }>;
   secretRecall: number | null; // over secretCategories only
-  nonSecretRecall: number | null; // names and addresses: reported as measured
+  nonSecretRecall: number | null; // every other category (contact, IDs, names, addresses): reported as measured
   falsePositiveRate: number | null; // clean prompts with at least one detection
   precision: number | null; // detections overlapping a planted value / all detections
 }
@@ -18,31 +18,23 @@ export interface Score {
 const overlaps = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
 const ratio = (n: number, d: number) => (d === 0 ? null : n / d);
 
-function occurrences(text: string, value: string): Span[] {
-  const out: Span[] = [];
-  if (!value) return out;
-  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + value.length)) out.push({ start: i, end: i + value.length });
-  return out;
-}
-
 export function score(dataset: Prompt[], detect: (text: string) => Span[], secretCategories: ReadonlySet<string>): Score {
   const byCat: Record<string, { found: number; total: number }> = {};
   let cleanTotal = 0, cleanHit = 0, plantedPrompts = 0, detections = 0, correct = 0;
   for (const p of dataset) {
     const found = detect(p.text);
     detections += found.length;
-    const planted = p.planted.flatMap((x) => occurrences(p.text, x.value));
-    correct += found.filter((d) => planted.some((o) => overlaps(d, o))).length;
-    if (p.planted.length === 0) {
+    correct += found.filter((d) => p.labels.some((l) => overlaps(d, l))).length;
+    if (p.labels.length === 0) {
       cleanTotal++;
       if (found.length) cleanHit++;
       continue;
     }
     plantedPrompts++;
-    for (const x of p.planted) {
-      const c = (byCat[x.category] ??= { found: 0, total: 0 });
+    for (const l of p.labels) {
+      const c = (byCat[l.category] ??= { found: 0, total: 0 });
       c.total++;
-      if (occurrences(p.text, x.value).some((o) => found.some((d) => overlaps(d, o)))) c.found++;
+      if (found.some((d) => overlaps(d, l))) c.found++;
     }
   }
   const sum = (pick: (cat: string) => boolean) => {

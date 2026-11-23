@@ -4,12 +4,17 @@ import { score, type Prompt } from './score';
 
 // Hand-written fixture with fake values built at runtime. Not the evaluation dataset.
 const key = 'sk-' + 'test' + 'FAKE'.repeat(10);
+const label = (text: string, category: string, value: string) => {
+  const start = text.indexOf(value);
+  return { category, tier: 'hard', value, start, end: start + value.length };
+};
+const ta = `token ${key} here`, tb = 'mail juan@example.com now', tc = 'ask Juan Dela Cruz';
 const fixture: Prompt[] = [
-  { id: 'a', text: `token ${key} here`, planted: [{ category: 'api_key', value: key }] },
-  { id: 'b', text: 'mail juan@example.com now', planted: [{ category: 'email', value: 'juan@example.com' }] },
-  { id: 'c', text: 'ask Juan Dela Cruz', planted: [{ category: 'name', value: 'Juan Dela Cruz' }] },
-  { id: 'd', text: 'plain code', planted: [] },
-  { id: 'e', text: 'also plain', planted: [] },
+  { id: 'a', text: ta, labels: [label(ta, 'api_key', key)] },
+  { id: 'b', text: tb, labels: [label(tb, 'email', 'juan@example.com')] },
+  { id: 'c', text: tc, labels: [label(tc, 'person_name', 'Juan Dela Cruz')] },
+  { id: 'd', text: 'plain code', labels: [] },
+  { id: 'e', text: 'also plain', labels: [] },
 ];
 // Fake detector: finds the key and the email, misses the name, and false-alarms on prompt "e".
 const detect = (t: string) =>
@@ -21,7 +26,7 @@ describe('score', () => {
     expect(s.prompts).toEqual({ planted: 3, clean: 2 });
     expect(s.secretRecall).toBe(1);
     expect(s.nonSecretRecall).toBe(0);
-    expect(s.recallByCategory.name).toEqual({ found: 0, total: 1, recall: 0 });
+    expect(s.recallByCategory.person_name).toEqual({ found: 0, total: 1, recall: 0 });
     expect(s.falsePositiveRate).toBe(0.5);
     expect(s.precision).toBe(2 / 3);
   });
@@ -40,7 +45,7 @@ describe('hash helpers', () => {
 });
 
 describe('evaluate', () => {
-  const bytes = new TextEncoder().encode(JSON.stringify(fixture));
+  const bytes = new TextEncoder().encode(JSON.stringify({ items: fixture }));
   it('scores when the hash matches and refuses when it does not', async () => {
     const h = await sha256(bytes);
     const r = await evaluate(bytes, h + '  fixture.json');

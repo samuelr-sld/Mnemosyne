@@ -1,9 +1,10 @@
 import { findRules } from '../../packages/shield/src/index';
 import { score, type Prompt } from './score';
 
-// Categories treated as "secrets" for the 95% recall target; everything else (names, addresses) is reported as measured.
-// shortcut: default is a guess at the dataset's labels, pass --secret-categories once Sam confirms them.
-export const DEFAULT_SECRETS = ['api_key', 'jwt', 'bearer', 'env', 'env_assignment', 'db_url', 'connection_string', 'private_key', 'card', 'tin', 'philsys', 'psn'];
+// Categories treated as "secrets" for the 95% recall target: the dataset's credential labels (spec Section 7.1 lists
+// credentials apart from contact details, IDs, addresses and cards). Every other category is reported as measured.
+// Fixed before the first-contact run; do not change it after seeing a score.
+export const DEFAULT_SECRETS = ['api_key', 'auth_token', 'env_secret', 'connection_string'];
 
 export async function sha256(bytes: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
@@ -21,11 +22,11 @@ export async function evaluate(datasetBytes: Uint8Array, hashFile: string, secre
   const actual = await sha256(datasetBytes);
   const expected = parseHashFile(hashFile);
   if (actual !== expected) throw new Error(`dataset hash mismatch: expected ${expected}, got ${actual}. Refusing to score.`);
-  const dataset = JSON.parse(new TextDecoder().decode(datasetBytes)) as Prompt[];
+  const { items } = JSON.parse(new TextDecoder().decode(datasetBytes)) as { items: Prompt[] };
   return {
     mode: 'rules_only' as const,
     datasetSha256: actual,
     ranAt: new Date().toISOString(),
-    ...score(dataset, (t) => findRules(t).findings, new Set(secretCategories)),
+    ...score(items, (t) => findRules(t).findings, new Set(secretCategories)),
   };
 }
