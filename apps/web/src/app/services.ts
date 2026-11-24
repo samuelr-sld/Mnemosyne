@@ -1,10 +1,10 @@
 import { createContext, useContext } from 'react';
 import type { Services } from '@hybrid/contracts';
-import { mockServices } from '../mocks';
+import { services } from '../services';
 
-// Proposal for FE-owned services access:
-// Re-exports mockServices until BE delivers apps/web/src/services/index.ts (roadmap Section 4 rule 2).
-export const services: Services = mockServices;
+export { services };
+
+export const isMockMode = import.meta.env.VITE_USE_MOCKS === 'true';
 
 export const ServicesContext = createContext<Services>(services);
 

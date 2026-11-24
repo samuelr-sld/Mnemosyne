@@ -71,6 +71,7 @@ export function AskView({
   const { ask, egress, memory } = useServices();
   const [question, setQuestion] = useState(() => initialAskQuery || '');
   const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [hasLoadedMemories, setHasLoadedMemories] = useState(false);
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
   const [cloudAskStub, setCloudAskStub] = useState<CloudAskStubState | null>(null);
@@ -101,6 +102,10 @@ export function AskView({
       setMemories(list);
     } catch {
       // Keep Ask usable even if memory metadata listing fails.
+    } finally {
+      if (mountedRef.current && seq === memorySeqRef.current) {
+        setHasLoadedMemories(true);
+      }
     }
   }, [memory]);
 
@@ -334,7 +339,7 @@ export function AskView({
           />
         </label>
 
-        {turns.length === 0 && !isAskingLocal && (
+        {turns.length === 0 && !isAskingLocal && memorySummary.eligibleCount > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[11px] text-slate-400">Try:</span>
             {STARTER_QUESTIONS.map((starter) => (
@@ -349,6 +354,25 @@ export function AskView({
             ))}
           </div>
         )}
+
+        {hasLoadedMemories &&
+          turns.length === 0 &&
+          !isAskingLocal &&
+          memorySummary.totalCount === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+              <span>
+                Your local Vault is empty. Capture a note, code snippet, text file, or link first so
+                Ask can retrieve and cite your local chunks.
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('capture')}
+                className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-slate-700"
+              >
+                Open Capture
+              </button>
+            </div>
+          )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

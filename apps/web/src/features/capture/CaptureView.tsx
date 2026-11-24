@@ -153,7 +153,9 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
         return;
       }
 
-      setPipeline((prev) => completeCapturePipeline(prev ?? createInitialPipelineState()));
+      setPipeline((prev) =>
+        completeCapturePipeline(prev ?? createInitialPipelineState(), result.protection)
+      );
       setSavedItem(result);
       setSavedDetections([]);
       onSuccess();
