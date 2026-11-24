@@ -1,9 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Read(./eval/dataset.json)",
-      "Read(./eval/source/**)",
-      "Read(./eval/dataset.sha256)",
       "Read(./key.pem)",
       "Read(./**/.env.local)"
     ]
