@@ -84,7 +84,7 @@ describe('sanitizeRules', () => {
   });
 
   it('gives the same value the same placeholder, different values different ones', () => {
-    const r = sanitizeRules('a@example.com, b@example.com, A@Example.com');
+    const r = sanitizeRules('a@acme.io, b@acme.io, A@Acme.io');
     expect(r.sanitizedText).toBe('[EMAIL_1], [EMAIL_2], [EMAIL_1]');
   });
 

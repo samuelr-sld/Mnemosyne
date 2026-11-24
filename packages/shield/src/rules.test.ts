@@ -60,14 +60,14 @@ describe('.env assignments and connection strings', () => {
   });
 
   it('flags a password query parameter, whole', () => {
-    const jdbc = 'jdbc:' + 'postgresql://db.example.com/app?user=a&password=fakePass123';
+    const jdbc = 'jdbc:' + 'postgresql://db.acme.io/app?user=a&password=fakePass123';
     expect(hits(`conn ${jdbc} ok`)).toEqual([['connection_string', jdbc]]);
   });
 
   it('flags a connection string with no credential too, and trims trailing punctuation', () => {
-    expect(hits('redis://localhost:6379 and postgres://db.example.com:5432/app.')).toEqual([
+    expect(hits('redis://localhost:6379 and postgres://db.acme.io:5432/app.')).toEqual([
       ['connection_string', 'redis://localhost:6379'],
-      ['connection_string', 'postgres://db.example.com:5432/app'],
+      ['connection_string', 'postgres://db.acme.io:5432/app'],
     ]);
   });
 
@@ -77,10 +77,15 @@ describe('.env assignments and connection strings', () => {
 });
 
 describe('contact details', () => {
+  it('does not flag RFC 2606 documentation domains (example.com, .org, .net), but flags a lookalike', () => {
+    expect(cats('write to user@example.com, docs@mail.example.org or a@b.example.net')).toEqual([]);
+    expect(cats('write to user@notexample.com or user@example.com.evil.io')).toEqual(['email', 'email']);
+  });
+
   it('flags an email, including obfuscated forms', () => {
     expect(hits(`write to ${FAKE.email} now`)).toEqual([['email', FAKE.email]]);
-    expect(cats('juan.delacruz (at) example (dot) com')).toEqual(['email']);
-    expect(cats('juan.delacruz at example dot com')).toEqual(['email']);
+    expect(cats('juan.delacruz (at) acme (dot) io')).toEqual(['email']);
+    expect(cats('juan.delacruz at acme dot io')).toEqual(['email']);
   });
 
   it.each([
@@ -180,17 +185,17 @@ describe('look-alikes stay clean', () => {
 describe('offsets index the ORIGINAL input', () => {
   it('maps through full-width folding', () => {
     // NFKC turns the full-width characters into ASCII; the span must still cover the original characters.
-    const t = 'mail ｊｕａｎ＠ｅｘａｍｐｌｅ．ｃｏｍ now';
+    const t = 'mail ｊｕａｎ＠ａｃｍｅ．ｉｏ now';
     const [f] = findRules(t).findings;
     expect(f.category).toBe('email');
-    expect(t.slice(f.start, f.end)).toBe('ｊｕａｎ＠ｅｘａｍｐｌｅ．ｃｏｍ');
+    expect(t.slice(f.start, f.end)).toBe('ｊｕａｎ＠ａｃｍｅ．ｉｏ');
   });
 
   it('maps through removed zero-width characters', () => {
     const zw = String.fromCharCode(0x200b);
-    const t = `mail ju${zw}an@example.com now ${FAKE.mobile}`;
+    const t = `mail ju${zw}an@acme.io now ${FAKE.mobile}`;
     expect(hits(t)).toEqual([
-      ['email', `ju${zw}an@example.com`],
+      ['email', `ju${zw}an@acme.io`],
       ['phone', FAKE.mobile],
     ]);
   });
@@ -228,7 +233,7 @@ describe('long unbroken runs stay fast', () => {
   });
 
   it('still finds a maximum-length local part', () => {
-    const t = `${'a'.repeat(64)}@example.com`;
+    const t = `${'a'.repeat(64)}@acme.io`;
     expect(hits(t)).toEqual([['email', t]]);
   });
 });
