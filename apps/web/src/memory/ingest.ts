@@ -82,7 +82,7 @@ export async function ingest(
     try {
       const memory = await db.transaction('rw', db.memories, db.entities, db.chunks, async () => {
         const placeholders = await resolvePlaceholders(db, findings, valueOf);
-        const red = redact(text, findings, (f) => placeholders.get(f.start)!);
+        const red = redact(text, findings, (f) => placeholders.get(f.start)!, true);
         const minted = mintSanitized(red.text);
         if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
         const row: StoredMemory = {

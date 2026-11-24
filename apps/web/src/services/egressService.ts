@@ -45,7 +45,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, warm, isOnl
     for (let attempt = 0; ; attempt++) {
       try {
         const map = await db.transaction('rw', db.entities, () => resolvePlaceholders(db, findings, valueOf));
-        return redact(text, findings, (f) => map.get(f.start)!).text;
+        return redact(text, findings, (f) => map.get(f.start)!, true).text;
       } catch (e) {
         if (!isConstraint(e) || attempt >= 4) throw e;
       }
