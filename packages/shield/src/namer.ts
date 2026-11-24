@@ -10,6 +10,23 @@ const LABEL: Record<string, string> = {
 // Shared with the persistent registry (apps/web ingestion) so placeholders keep one [LABEL_N] shape.
 export const labelFor = (category: string): string => LABEL[category] ?? category.toUpperCase();
 
+// G5: tolerant placeholder syntax. Brackets with any label ("[Api Key 1]", "[api_key_1]", in backticks or not), or a
+// bare known label with underscores ("API_KEY_1"). The label is group 1 or 3, the number group 2 or 4.
+// shortcut: bare forms with spaces ("Api Key 1") are not matched, they collide with prose; upgrade if models do this.
+const KNOWN = [...new Set(Object.values(LABEL))].join('|');
+const placeholderRe = () =>
+  new RegExp(String.raw`\`?(?:\[\s*([A-Za-z][A-Za-z_ ]*?)[_ ]\s*(\d+)\s*\]|\b(${KNOWN})_(\d+)\b)\`?`, 'gi');
+export const placeholderMatches = (text: string) =>
+  [...text.matchAll(placeholderRe())].map((m) => {
+    const label = (m[1] ?? m[3]!).toUpperCase().replace(/ +/g, '_');
+    return { start: m.index!, end: m.index! + m[0].length, placeholder: `[${label}_${m[2] ?? m[4]}]` };
+  });
+
+// Source text that already looks like a placeholder must not be re-hydrated into a registry value: a zero-width space
+// after the first letter breaks the match and survives a round trip (G5, ingestion escaping).
+export const escapePlaceholders = (text: string): string =>
+  text.replace(placeholderRe(), (m) => m.replace(/[A-Za-z]/, (c) => c + '​'));
+
 // A soft-tier match is "Maria Santos from Accenture"; the same person should keep one alias across phrasings.
 const personName = (v: string) => /^[A-Z][a-z]+(?:\s+[A-Z]\.)?\s+[A-Z][a-z]+/.exec(v)?.[0] ?? v;
 const letters = (n: number) => {

@@ -1,4 +1,5 @@
 import type { Detection, Finding } from '@hybrid/contracts';
+import { escapePlaceholders } from './namer';
 import { scanRaw, type RawResult } from './rules';
 
 // G4: sort by start ascending, then length descending. Overlapping matches (including partial overlaps) become one
@@ -44,15 +45,17 @@ export function redact(
   text: string,
   findings: readonly Finding[],
   placeholderFor: (f: Finding, value: string) => string,
+  escapeLiterals = false, // storage and egress: literal placeholder-like source text is escaped (G5)
 ): { text: string; detections: Detection[] } {
   let out = '';
   let at = 0;
   const detections: Detection[] = [];
+  const esc = escapeLiterals ? escapePlaceholders : (t: string) => t;
   for (const f of findings) {
     const placeholder = placeholderFor(f, text.slice(f.start, f.end));
-    out += text.slice(at, f.start) + placeholder;
+    out += esc(text.slice(at, f.start)) + placeholder;
     at = f.end;
     detections.push({ ...f, placeholder });
   }
-  return { text: out + text.slice(at), detections };
+  return { text: out + esc(text.slice(at)), detections };
 }
