@@ -77,17 +77,40 @@ export function findOccurrences(text: string, entity: string): { start: number; 
   return [...text.matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
 }
 
+// Shape checks per category, so technical text the model over-reads (identifiers, library names, file paths) is dropped
+// before it can mask clean prose. General rules, not tuned to any dataset. Mixed-case identifiers and digits are not names.
+const STREET = /\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|lane|ln|drive|dr|barangay|brgy|city|subdivision|village|floor|unit|bldg|building)\b/i;
+const CUE = /(?:project|codename|code name|code-named|codenamed|operation|internal)(?:\s+(?:is|called|named))?\W{0,3}$/i;
+export function plausible(e: NanoEntity, text: string): boolean {
+  const t = collapse(e.text);
+  switch (e.category) {
+    case 'person_name':
+      // Letters only, every word capitalised (particles like "dela" or "van" allowed), no camelCase or code-like tokens.
+      return /^\p{Lu}[\p{L}'.-]*(?: (?:\p{Lu}[\p{L}'.-]*|dela|de|del|van|von|da|bin|ibn|ng))*$/u.test(t) && !/\p{Ll}\p{Lu}/u.test(t);
+    case 'account_id':
+      return /\d/.test(t);
+    case 'address':
+      return /\d/.test(t) || STREET.test(t);
+    case 'project_codename': {
+      if (/^project\s/i.test(t)) return true;
+      return findOccurrences(text, t).some((h) => CUE.test(text.slice(Math.max(0, h.start - 24), h.start)));
+    }
+  }
+}
+
 export interface NanoStats {
   chunks: number;
   invalid: number; // chunks whose output was not usable JSON
   proposed: number; // entities the model listed, deduplicated
   verified: number; // of those, found in the source
+  rejected: number; // proposals dropped by the shape checks (plausible)
 }
 
 export interface NanoPassResult {
   findings: Finding[]; // soft tier, source 'nano', offsets into the raw text
   canonical: Map<string, string>; // "start:end" -> the entity string as the model gave it, for the registry key
   available: boolean; // false when the model could not be called at all
+  error?: string; // message of the call that failed, for diagnosing failed prompts (never shown with user text)
   complete: boolean; // every chunk returned usable JSON; only then is protection 'full'
   stats: NanoStats;
 }
@@ -100,15 +123,17 @@ export async function nanoPass(
   onProgress?: (done: number, total: number) => void,
 ): Promise<NanoPassResult> {
   const chunks = splitForNano(text);
-  const stats: NanoStats = { chunks: chunks.length, invalid: 0, proposed: 0, verified: 0 };
+  const stats: NanoStats = { chunks: chunks.length, invalid: 0, proposed: 0, verified: 0, rejected: 0 };
   const proposed = new Map<string, NanoEntity>();
   let available = true;
+  let error: string | undefined;
   for (const [i, chunk] of chunks.entries()) {
     onProgress?.(i, chunks.length);
     let raw: string;
     try {
       raw = await run(buildPrompt(chunk), ENTITY_SCHEMA);
-    } catch {
+    } catch (e) {
+      error = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : String(e).slice(0, 200);
       available = false; // unavailable or cancelled: stop, the rules result stands (degraded mode)
       break;
     }
@@ -122,6 +147,10 @@ export async function nanoPass(
   const findings: Finding[] = [];
   const canonical = new Map<string, string>();
   for (const e of proposed.values()) {
+    if (!plausible(e, text)) {
+      stats.rejected++;
+      continue;
+    }
     const hits = findOccurrences(text, e.text);
     if (hits.length) stats.verified++;
     for (const h of hits) {
@@ -129,5 +158,5 @@ export async function nanoPass(
       canonical.set(`${h.start}:${h.end}`, collapse(e.text));
     }
   }
-  return { findings, canonical, available, complete: available && stats.invalid === 0, stats };
+  return { findings, canonical, available, error, complete: available && stats.invalid === 0, stats };
 }
