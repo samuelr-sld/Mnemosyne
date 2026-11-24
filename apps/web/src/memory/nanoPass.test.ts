@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENTITY_SCHEMA, findOccurrences, nanoPass, parseEntities, splitForNano } from './nanoPass';
+import { ENTITY_SCHEMA, findOccurrences, nanoPass, parseEntities, plausible, splitForNano } from './nanoPass';
 
 const reply = (...e: [string, string][]) => JSON.stringify({ entities: e.map(([text, category]) => ({ text, category })) });
 
@@ -63,5 +63,36 @@ describe('nanoPass', () => {
     });
     expect(calls).toBe(1);
     expect(r).toMatchObject({ available: false, complete: false });
+  });
+});
+
+describe('plausible (shape checks)', () => {
+  const ok = (text: string, category: string, source: string) => plausible({ text, category } as never, source);
+  it('person_name: capitalised words only, no code-like tokens', () => {
+    expect(ok('Juan Dela Cruz', 'person_name', '')).toBe(true);
+    expect(ok("Maria O'Neil", 'person_name', '')).toBe(true);
+    expect(ok('Ana', 'person_name', '')).toBe(true);
+    for (const bad of ['getUserName', 'user_id', 'config.yaml', 'v2 Server', 'the server']) expect(ok(bad, 'person_name', '')).toBe(false);
+  });
+  it('account_id needs a digit, address a digit or a street word', () => {
+    expect(ok('STU-2024-0042', 'account_id', '')).toBe(true);
+    expect(ok('student number', 'account_id', '')).toBe(false);
+    expect(ok('12 Mabini St, Quezon City', 'address', '')).toBe(true);
+    expect(ok('Barangay San Roque', 'address', '')).toBe(true);
+    expect(ok('the cloud', 'address', '')).toBe(false);
+  });
+  it('project_codename needs "Project ..." or a cue word before it', () => {
+    expect(ok('Project Bluebird', 'project_codename', '')).toBe(true);
+    expect(ok('Bluebird', 'project_codename', 'Our internal codename is Bluebird today')).toBe(true);
+    expect(ok('Postgres', 'project_codename', 'We run Postgres and Redis')).toBe(false);
+  });
+  it('nanoPass counts rejected proposals and keeps the failure message', async () => {
+    const t = 'We call getUserName from Juan Dela Cruz code.';
+    const r = await nanoPass(t, async () => reply(['getUserName', 'person_name'], ['Juan Dela Cruz', 'person_name']));
+    expect(r.stats).toMatchObject({ proposed: 2, rejected: 1, verified: 1 });
+    const f = await nanoPass(t, async () => {
+      throw new Error('quota exceeded');
+    });
+    expect(f.error).toContain('quota exceeded');
   });
 });
