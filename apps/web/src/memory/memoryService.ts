@@ -1,7 +1,8 @@
 import type { CaptureInput, CaptureProgress, MemoryItem, MemoryService } from '@hybrid/contracts';
 import { ingest, type IngestDeps } from './ingest';
+import { parseFile, parseLink } from './parsers';
 
-// Real MemoryService over Dexie (P1-BE-06). Parsers (PDF) arrive with P1-BE-03.
+// Real MemoryService over Dexie (P1-BE-06). Parsers live in parsers.ts (P1-BE-03).
 
 const TITLE_SCHEMA = {
   type: 'object',
@@ -38,20 +39,8 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryServ
     async add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void) {
       onProgress?.({ stage: 'parse' });
       const provenance = { channel: 'app' as const, capturedAt: Date.now() };
-      let text: string;
-      let title: string | undefined;
-      if (input.type === 'note' || input.type === 'code') {
-        ({ text, title } = input);
-      } else if (input.type === 'link') {
-        // Saved as given, never fetched (CORS, spec 4.2).
-        text = [input.url, input.note].filter(Boolean).join('\n');
-        title = input.title ?? input.url;
-      } else if (input.type === 'text_file') {
-        text = await input.file.text();
-        title = input.file.name;
-      } else {
-        throw new Error('PDF parsing is not available yet (P1-BE-03).');
-      }
+      // Notes and code are used as typed; links are saved as given and never fetched (CORS, spec 4.2); files go through parsers.ts.
+      const { text, title } = 'file' in input ? await parseFile(input) : input.type === 'link' ? parseLink(input) : input;
       const type = input.type;
       const { memory, nano: n } = await ingest({ db, nano, embed }, { type, title, text, provenance }, onProgress);
       notify();
