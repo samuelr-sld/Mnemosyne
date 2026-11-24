@@ -96,4 +96,13 @@ describe('MemoryService', () => {
     await svc.remove(first.id);
     expect(await svc.get(first.id)).toBeUndefined();
   });
+
+  it('keeps detection offsets out of add, list and get, and serves them from detections(id)', async () => {
+    const svc = createMemoryService({ db, nano: async () => nanoReply() });
+    const added = await svc.add({ type: 'note', text: `mail ${email} now` });
+    expect(added).not.toHaveProperty('detections');
+    expect((await svc.list())[0]).not.toHaveProperty('detections');
+    expect(await svc.get(added.id)).not.toHaveProperty('detections');
+    expect((await svc.detections(added.id))[0]).toMatchObject({ category: 'email', start: 5, end: 5 + email.length });
+  });
 });

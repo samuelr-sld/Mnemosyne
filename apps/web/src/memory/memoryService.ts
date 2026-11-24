@@ -1,4 +1,5 @@
 import type { CaptureInput, CaptureProgress, MemoryItem, MemoryService } from '@hybrid/contracts';
+import type { StoredMemory } from './db';
 import { ingest, type IngestDeps } from './ingest';
 import { parseFile, parseLink } from './parsers';
 
@@ -14,6 +15,8 @@ const TITLE_BUDGET_CHARS = 3000; // ~750 tokens at 4 chars/token, far below the 
 export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryService {
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
+  // contracts-v1: MemoryItem carries no offsets; they are served only by detections(id).
+  const toItem = ({ detections: _offsets, ...item }: StoredMemory): MemoryItem => item;
 
   // Background job: title, tags and summary from the SANITIZED text, on device only. Routing table 8 allows a cloud
   // fallback here, but invariant 5 says cloud-bound text needs the Egress gate, so this never reaches the cloud.
@@ -45,10 +48,15 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryServ
       const { memory, nano: n } = await ingest({ db, nano, embed }, { type, title, text, provenance }, onProgress);
       notify();
       if (n.available) void titleJob(memory.id, memory.sanitizedText);
-      return memory;
+      return toItem(memory);
     },
-    list: () => db.memories.orderBy('createdAt').reverse().toArray(),
-    get: (id) => db.memories.get(id),
+    async list() {
+      return (await db.memories.orderBy('createdAt').reverse().toArray()).map(toItem);
+    },
+    async get(id) {
+      const row = await db.memories.get(id);
+      return row && toItem(row);
+    },
     async detections(id) {
       return (await db.memories.get(id))?.detections ?? [];
     },
