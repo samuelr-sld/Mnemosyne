@@ -8,7 +8,7 @@ import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultView } from '../features/vault/VaultView';
 import { formatDownloadPercent, useOnDeviceAI } from './onDeviceAI';
 import { ROUTES, useAppRouter } from './router';
-import { ServicesContext, services } from './services';
+import { ServicesContext, isMockMode, services } from './services';
 
 export function App() {
   const { route, navigate, initialAskQuery, clearAskFragment } = useAppRouter();
@@ -211,7 +211,7 @@ export function App() {
           {route === 'constellation' && <ConstellationView refreshKey={refreshKey} />}
         </main>
 
-        <MockScenarioControls onChange={handleScenarioChange} />
+        {isMockMode && <MockScenarioControls onChange={handleScenarioChange} />}
 
         <footer className="border-t border-slate-800 bg-slate-950 px-4 py-3 text-center text-xs text-slate-400">
           Nothing leaves the device without local scrubbing and user approval.

@@ -1,4 +1,4 @@
-import type { CaptureProgress, CaptureStage, Detection } from '@hybrid/contracts';
+import type { CaptureProgress, CaptureStage, Detection, MemoryItem } from '@hybrid/contracts';
 
 export const CAPTURE_STAGES: readonly CaptureStage[] = ['parse', 'rules', 'nano', 'embed', 'store'];
 
@@ -69,7 +69,10 @@ export function applyCaptureProgress(
 }
 
 /** Mark active stages done and any remaining pending stages skipped once add() resolves. */
-export function completeCapturePipeline(state: CapturePipelineState): CapturePipelineState {
+export function completeCapturePipeline(
+  state: CapturePipelineState,
+  protection?: MemoryItem['protection']
+): CapturePipelineState {
   const next: CapturePipelineState = { ...state };
   for (const stage of CAPTURE_STAGES) {
     const current = state[stage];
@@ -78,6 +81,9 @@ export function completeCapturePipeline(state: CapturePipelineState): CapturePip
     } else if (current.status === 'pending') {
       next[stage] = { ...current, status: 'skipped' };
     }
+  }
+  if (protection === 'rules_only' && next.nano.status !== 'error') {
+    next.nano = { stage: 'nano', status: 'skipped' };
   }
   return next;
 }
