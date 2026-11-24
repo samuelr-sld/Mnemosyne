@@ -167,6 +167,40 @@ describe('buildTraceStrip', () => {
     expect(unreported.summary.sourceLabel).toBe('NOT_REPORTED');
     expect(unreported.steps[3].meta).toBe('Source: NOT_REPORTED');
     expect(unreported.steps[4].meta).toBe('Returned');
+    expect(unreported.transition).toBeNull();
+  });
+
+  it('tracks ON_DEVICE to IN_CLOUD transition within one answer cycle when previousInference is provided', () => {
+    const hybridTrace = buildTraceStrip({
+      previousInference: {
+        text: 'Local answer',
+        requestedMode: 'ONLY_ON_DEVICE',
+        inferenceSource: 'ON_DEVICE',
+        latencyMs: 640,
+      },
+      inference: {
+        text: 'Cloud answer',
+        requestedMode: 'ONLY_IN_CLOUD',
+        inferenceSource: 'IN_CLOUD',
+        latencyMs: 1150,
+      },
+      citationCount: 2,
+      redactedCount: 3,
+    });
+
+    expect(hybridTrace.transition).toEqual({
+      fromSource: 'ON_DEVICE',
+      toSource: 'IN_CLOUD',
+      fromMode: 'ONLY_ON_DEVICE',
+      toMode: 'ONLY_IN_CLOUD',
+      fromLatencyLabel: '640 ms',
+      toLatencyLabel: '1.15 s (1150 ms)',
+      label: 'ON_DEVICE -> IN_CLOUD',
+    });
+    expect(hybridTrace.steps[1].detail).toBe('2 local chunks');
+    expect(hybridTrace.steps[2].detail).toBe('3 redacted');
+    expect(hybridTrace.steps[3].detail).toBe('Mode: ONLY_IN_CLOUD');
+    expect(hybridTrace.steps[3].meta).toBe('Transition: ON_DEVICE -> IN_CLOUD');
   });
 });
 
