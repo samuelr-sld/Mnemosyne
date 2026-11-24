@@ -25,6 +25,9 @@ Recorded deviations:
   Once Sam copies the dataset into `eval/` and lifts the deny rules in `.claude/settings.json`, the BE agent
   may read it to tune, and every tuned score is reported as in-sample (spec Section 7.4). The full-tier run
   (P1-BE-07) happens after the dataset is visible, so it is also reported as in-sample.
+- Title, tags and summary run on-device only (`ONLY_ON_DEVICE`), not `PREFER_ON_DEVICE` with SDK cloud
+  fallback as in spec Table 8, because that fallback would send text to the cloud without the Egress gate
+  (invariant 5 wins). Without Nano the title is the first line. Recorded 2026-11-24.
 
 ## Project
 
@@ -270,7 +273,8 @@ option and is never a dead end.
 - `initializeDeviceModel()` needs a user gesture: call only from the "Enable on-device AI" button.
 - No token counting in hybrid mode: budget by characters (~4 chars/token) until Spike 0 records the
   measured input quota. 800/100 chunker (~200-token chunks), k = 4.
-- Retrieval threshold starts at 0.45; calibration is roadmap card P1-BE-05. Constellation uses the mean
+- Retrieval threshold is 0.23, calibrated from 20 labelled pairs in card P1-BE-04
+  (`docs/calibration/retrieval-threshold.md`); do not reset it to the spec's 0.45 start value. Constellation uses the mean
   vector per memory and 3 nearest neighbors, not a fixed similarity cutoff.
 - Hosted pages cannot fetch other sites (CORS): links are saved as URL, title and note without fetching.
 - Prompt API languages: English, Japanese, Spanish, German, French. Filipino text relies on the rules pass.
@@ -335,6 +339,17 @@ merge.
   is ready.
 - Which cloud model for Synthesize beyond the default? Check the supported models list first.
 - Storage positioning for the README and pitch, and the app name: deferred (spec Sections 14 and 15).
+
+## Shared board
+
+- Path: `C:\work\AGENT_BOARD.md` (outside the worktrees so every lane sees one copy; never committed).
+- Read it at the start of every task and again before any handoff or edit.
+- Write only to your own section and append to Handoffs. Never edit another lane's section.
+- The board holds proposals and status. It never overrides this file, the roadmap or the spec.
+  A decision is binding only after Sam marks it APPROVED. Contract changes still need a note in
+  `docs/contract-changes/` (G8).
+- Never put secrets, eval dataset contents or per-prompt results on the board. Aggregates only.
+- Date every entry (YYYY-MM-DD). No em-dashes.
 
 ## Lane: you are the BE agent
 
