@@ -1,10 +1,13 @@
 import { env, pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
+import { dropLegacyModelCache } from './modelCache';
 
 // Web Worker: quantized all-MiniLM-L6-v2 through Transformers.js (spec 8.1, routing table 8). Not generative, so it does
 // not go through Firebase AI Logic. Weights and WASM come from this origin (`pnpm fetch:model`), never a CDN (invariant 7).
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
 env.localModelPath = '/models/';
+env.useBrowserCache = false; // the service worker precache is the only cache (see modelCache.ts)
+void dropLegacyModelCache();
 const wasm = env.backends.onnx.wasm!;
 wasm.wasmPaths = { mjs: '/ort/ort-wasm-simd-threaded.asyncify.mjs', wasm: '/ort/ort-wasm-simd-threaded.asyncify.wasm' };
 wasm.numThreads = 1; // threads need cross-origin isolation headers, which Firebase Hosting does not send by default
