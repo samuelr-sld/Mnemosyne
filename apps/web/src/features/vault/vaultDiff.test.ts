@@ -64,7 +64,7 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
     const raw = [
       'OPENAI_API_KEY=' + fakeKey,
       'DATABASE_URL=' + fakePgUri,
-      'OWNER_EMAIL=juan.delacruz@example.com',
+      'OWNER_EMAIL=juan.delacruz@acmecorp.io',
       'OWNER_PHONE=09170000000',
       'OWNER_TIN=123-456-789',
     ].join('\n');
@@ -90,7 +90,7 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
 
   it('aligns UTF-16 offsets accurately around surrogate-pair emoji', () => {
     const fakeKey = 'sk-' + 'test' + 'FAKE'.repeat(10);
-    const raw = '🔑 Key ' + fakeKey + ' 📱 Contact juan.delacruz@example.com or 09170000000';
+    const raw = '🔑 Key ' + fakeKey + ' 📱 Contact juan.delacruz@acmecorp.io or 09170000000';
     const shield = sanitizeRules(raw);
     const diff = buildVaultDiff(raw, shield.sanitizedText, shield.detections);
 
@@ -101,14 +101,14 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
     const sanHits = diff.sanitizedSegments.filter((s) => s.detection !== null);
     expect(rawHits.map((s) => s.text)).toEqual([
       fakeKey,
-      'juan.delacruz@example.com',
+      'juan.delacruz@acmecorp.io',
       '09170000000',
     ]);
     expect(sanHits.map((s) => s.text)).toEqual(diff.detections.map((d) => d.placeholder));
   });
 
   it('handles touching spans (d1.end === d2.start) and repeated identical entities', () => {
-    const repeatedRaw = 'Primary juan.delacruz@example.com, backup juan.delacruz@example.com.';
+    const repeatedRaw = 'Primary juan.delacruz@acmecorp.io, backup juan.delacruz@acmecorp.io.';
     const shield = sanitizeRules(repeatedRaw);
     const repeatedDiff = buildVaultDiff(repeatedRaw, shield.sanitizedText, shield.detections);
 
@@ -119,18 +119,18 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
     expect(repeatedHits[1].detectionIndex).toBe(1);
     expect(repeatedHits[0].text).toBe(repeatedHits[1].text);
 
-    const touchingRaw = 'juan.delacruz@example.com09170000000';
+    const touchingRaw = 'juan.delacruz@acmecorp.io09170000000';
     const touchingDetections: Detection[] = [
       {
         start: 0,
-        end: 'juan.delacruz@example.com'.length,
+        end: 'juan.delacruz@acmecorp.io'.length,
         category: 'email',
         tier: 'hard',
         source: 'rules',
         placeholder: '[EMAIL_1]',
       },
       {
-        start: 'juan.delacruz@example.com'.length,
+        start: 'juan.delacruz@acmecorp.io'.length,
         end: touchingRaw.length,
         category: 'phone',
         tier: 'hard',
@@ -141,14 +141,14 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
     const touchingDiff = buildVaultDiff(touchingRaw, '[EMAIL_1][PHONE_1]', touchingDetections);
     expect(touchingDiff.exactAlignment).toBe(true);
     expect(touchingDiff.rawSegments.map((s) => s.text)).toEqual([
-      'juan.delacruz@example.com',
+      'juan.delacruz@acmecorp.io',
       '09170000000',
     ]);
     expect(touchingDiff.sanitizedSegments.map((s) => s.text)).toEqual(['[EMAIL_1]', '[PHONE_1]']);
   });
 
   it('highlights only the real redaction when literal placeholder text precedes it', () => {
-    const raw = 'Example [EMAIL_1], real: juan.delacruz@example.com';
+    const raw = 'Example [EMAIL_1], real: juan.delacruz@acmecorp.io';
     const shield = sanitizeRules(raw);
     const diff = buildVaultDiff(raw, shield.sanitizedText, shield.detections);
 
@@ -161,13 +161,13 @@ describe('buildVaultDiff on @hybrid/shield sanitizeRules fixtures', () => {
   });
 
   it('falls back cleanly to unescaped placeholder matching when G5 escaping alters sanitized gaps', () => {
-    const raw = 'Literal [EMAIL_1] then juan.delacruz@example.com';
+    const raw = 'Literal [EMAIL_1] then juan.delacruz@acmecorp.io';
     const escapedSanitized = 'Literal \\[EMAIL_1] then [EMAIL_1]';
-    const emailStart = raw.indexOf('juan.delacruz@example.com');
+    const emailStart = raw.indexOf('juan.delacruz@acmecorp.io');
     const detections: Detection[] = [
       {
         start: emailStart,
-        end: emailStart + 'juan.delacruz@example.com'.length,
+        end: emailStart + 'juan.delacruz@acmecorp.io'.length,
         category: 'email',
         tier: 'hard',
         source: 'rules',

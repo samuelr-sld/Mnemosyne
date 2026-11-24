@@ -22,6 +22,7 @@ describe('port matches the spike detector', () => {
       for (const [text] of rows) {
         const found = findRules(text).findings;
         for (const o of old(text).spans) {
+          if (o.cat === 'email' && /example(\.| \(dot\) )(com|org|net)$/i.test(text.slice(o.start, o.end))) continue; // reserved domains are no longer flagged
           const ok = found.some((n) => n.start <= o.start && n.end >= o.end && (o.tier === 'soft' || n.tier === 'hard'));
           if (!ok) uncovered.push(`${o.tier}/${o.cat} "${text.slice(o.start, o.end)}" in "${text.slice(0, 60)}"`);
         }

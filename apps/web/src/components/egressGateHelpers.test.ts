@@ -124,7 +124,7 @@ describe('payload placeholder and finding segmentation', () => {
   });
 
   it('segments unresolved findings cleanly and extracts bounded snippets', () => {
-    const text = 'Check 09170000000 and\njuan.delacruz@example.com now';
+    const text = 'Check 09170000000 and\njuan.delacruz@acmecorp.io now';
     const findings: Finding[] = [
       { start: 6, end: 17, category: 'phone', tier: 'hard', source: 'rules' },
       { start: 22, end: 47, category: 'email', tier: 'hard', source: 'rules' },
@@ -133,9 +133,9 @@ describe('payload placeholder and finding segmentation', () => {
     expect(segments.map((s) => s.text).join('')).toBe(text);
     expect(segments.filter((s) => s.finding !== null).map((s) => s.text)).toEqual([
       '09170000000',
-      'juan.delacruz@example.com',
+      'juan.delacruz@acmecorp.io',
     ]);
-    expect(extractFindingSnippet(text, findings[1], 18)).toBe('juan.delacruz@e...');
+    expect(extractFindingSnippet(text, findings[1], 18)).toBe('juan.delacruz@a...');
   });
 });
 
@@ -154,7 +154,7 @@ describe('manual redaction helpers', () => {
   });
 
   it('redacts overlapping and disjoint findings cleanly', () => {
-    const text = 'Contact Juan (juan@example.com) at 09170000000';
+    const text = 'Contact Juan (juan@acmecorp.io) at 09170000000';
     const findings: Finding[] = [
       { start: 8, end: 12, category: 'person_name', tier: 'soft', source: 'nano' },
       { start: 8, end: 31, category: 'email', tier: 'hard', source: 'rules' },

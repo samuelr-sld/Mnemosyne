@@ -170,6 +170,8 @@ export interface RawResult {
   injection: { start: number; end: number } | null;
 }
 
+const RESERVED_MAIL_DOMAIN = /@[ \t]*(?:[\w-]+\.)*example\.(?:com|org|net)$/i;
+
 export function scanRaw(input: string): RawResult {
   const findings: Finding[] = [];
   const add = (tier: DetectionTier, category: string, t: Tracked, [a, b]: Range) => {
@@ -297,6 +299,8 @@ export function scanRaw(input: string): RawResult {
   for (const m of mail.s.matchAll(/(?<![\w.+-])[\w.+-]{1,254}[ \t]{0,4}@[ \t]{0,4}[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g)) {
     // A real address ends in a letters-only TLD (not "dig @8.8.8.8").
     if (!/\.[A-Za-z]{2,}$/.test(m[0])) continue;
+    // RFC 2606 reserved documentation domains cannot hold a real mailbox, so they are not private data.
+    if (RESERVED_MAIL_DOMAIN.test(m[0])) continue;
     add('hard', 'email', mail, whole(m));
   }
 

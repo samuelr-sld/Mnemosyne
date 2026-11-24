@@ -1,5 +1,5 @@
 // Hand-written test fixtures. Fake secrets are assembled at runtime so secret scanners and push protection do not flag the repo.
-// Fake identities only: "Juan Dela Cruz", 0917 000 0000, example.com.
+// Fake identities only: "Juan Dela Cruz", 0917 000 0000, acme.io.
 export const FAKE = {
   openaiKey: 'sk-' + 'test' + 'FAKE'.repeat(10),
   githubToken: 'gh' + 'p_' + 'a1B2'.repeat(9),
@@ -9,7 +9,7 @@ export const FAKE = {
   bearer: 'Bearer ' + 'abcdefgh'.repeat(3),
   pem: ['-----BEGIN ' + 'RSA PRIVATE KEY-----', 'FAKEBODYLINEONE', 'FAKEBODYLINETWO', '-----END ' + 'RSA PRIVATE KEY-----'].join('\n'),
   pgUri: 'postgres' + '://app_user:' + 'fakePass123' + '@10.0.0.5:5432/appdb',
-  email: 'juan.delacruz@example.com',
+  email: 'juan.delacruz@acme.io',
   mobile: '09170000000',
   card: '4111 1111 1111 1111', // Luhn-valid test number
   pcn: '1234-5678-9012-3456', // 16 digits, fails Luhn
