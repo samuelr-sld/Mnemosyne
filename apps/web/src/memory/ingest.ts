@@ -28,7 +28,37 @@ export interface IngestResult {
 }
 
 const firstLine = (s: string) => collapse(s.split('\n').find((l) => l.trim()) ?? '').slice(0, 60) || 'Untitled';
-const isConstraint = (e: unknown) => (e as { name?: string } | null)?.name === 'ConstraintError';
+export const isConstraint = (e: unknown) => (e as { name?: string } | null)?.name === 'ConstraintError';
+
+// Looks up or registers the placeholder of every finding in the global registry. Call it inside a rw transaction that
+// includes db.entities, and retry the transaction on a ConstraintError (G3).
+export async function resolvePlaceholders(db: HybridDb, findings: Finding[], valueOf: (f: Finding) => string): Promise<Map<number, string>> {
+  const next = new Map<string, number>(); // label -> highest N in use, read once per label
+  const placeholders = new Map<number, string>(); // finding.start -> placeholder (spans never overlap after the merge)
+  for (const f of findings) {
+    const value = valueOf(f);
+    // Identities (soft tier: names, addresses, codenames; and emails) match ignoring case, so "Juan Dela Cruz" and
+    // "juan dela cruz" share one placeholder; the first-seen casing is stored and used on re-hydration. Secrets
+    // (hard tier) stay exact, because a key that differs only in case is a different key.
+    // Limits: "Maria Santos from Accenture" and "Maria Santos" stay separate entities (the contract stores one
+    // value string), and two tabs racing on case variants can both insert, as the unique index is case-sensitive.
+    const where = db.entities.where('value');
+    let entity = await (f.tier === 'soft' || f.category === 'email' ? where.equalsIgnoreCase(value) : where.equals(value)).first();
+    if (!entity) {
+      const label = labelFor(f.category);
+      if (!next.has(label)) {
+        const used = await db.entities.where('placeholder').startsWith(`[${label}_`).primaryKeys();
+        next.set(label, Math.max(0, ...used.map((p) => Number(/_(\d+)\]$/.exec(p)?.[1] ?? 0))));
+      }
+      const n = next.get(label)! + 1;
+      next.set(label, n);
+      entity = { placeholder: `[${label}_${n}]`, value, category: f.category };
+      await db.entities.add(entity);
+    }
+    placeholders.set(f.start, entity.placeholder);
+  }
+  return placeholders;
+}
 
 export async function ingest(
   { db, nano, embed }: IngestDeps,
@@ -51,30 +81,7 @@ export async function ingest(
   for (let attempt = 0; ; attempt++) {
     try {
       const memory = await db.transaction('rw', db.memories, db.entities, db.chunks, async () => {
-        const next = new Map<string, number>(); // label -> highest N in use, read once per label
-        const placeholders = new Map<number, string>(); // finding.start -> placeholder (spans never overlap after the merge)
-        for (const f of findings) {
-          const value = valueOf(f);
-          // Identities (soft tier: names, addresses, codenames; and emails) match ignoring case, so "Juan Dela Cruz" and
-          // "juan dela cruz" share one placeholder; the first-seen casing is stored and used on re-hydration. Secrets
-          // (hard tier) stay exact, because a key that differs only in case is a different key.
-          // Limits: "Maria Santos from Accenture" and "Maria Santos" stay separate entities (the contract stores one
-          // value string), and two tabs racing on case variants can both insert, as the unique index is case-sensitive.
-          const where = db.entities.where('value');
-          let entity = await (f.tier === 'soft' || f.category === 'email' ? where.equalsIgnoreCase(value) : where.equals(value)).first();
-          if (!entity) {
-            const label = labelFor(f.category);
-            if (!next.has(label)) {
-              const used = await db.entities.where('placeholder').startsWith(`[${label}_`).primaryKeys();
-              next.set(label, Math.max(0, ...used.map((p) => Number(/_(\d+)\]$/.exec(p)?.[1] ?? 0))));
-            }
-            const n = next.get(label)! + 1;
-            next.set(label, n);
-            entity = { placeholder: `[${label}_${n}]`, value, category: f.category };
-            await db.entities.add(entity);
-          }
-          placeholders.set(f.start, entity.placeholder);
-        }
+        const placeholders = await resolvePlaceholders(db, findings, valueOf);
         const red = redact(text, findings, (f) => placeholders.get(f.start)!);
         const minted = mintSanitized(red.text);
         if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
