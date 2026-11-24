@@ -1,0 +1,36 @@
+{
+  "mode": "full",
+  "inSample": true,
+  "note": "P1-BE-07 full tier. In-sample: the dataset was visible to the BE agent from 2026-11-24 (R6), so this is not a first-contact score. Held-out baseline stays eval/results/first-contact-rules.json. Run in Sam's Chrome (Nano availability: available) through an in-page harness on main 50a046f: per prompt findRules + nanoPass(runLocalOnly) merged with mergeFindings, scored with eval/runner/score.ts. 19 prompts had the Nano call fail (scored with rules only for those prompts).",
+  "datasetSha256": "8db4aa8923e9e9102bc4c275c4a6599b85b2b5e049ebbc78c34ead3e6bf079d9",
+  "ranAt": "2026-11-24T08:40:06.060Z",
+  "codeRef": "50a046f",
+  "prompts": { "planted": 120, "clean": 80 },
+  "recallByCategory": {
+    "api_key": { "found": 28, "total": 28, "recall": 1 },
+    "connection_string": { "found": 19, "total": 19, "recall": 1 },
+    "env_secret": { "found": 26, "total": 26, "recall": 1 },
+    "private_ipv4": { "found": 20, "total": 20, "recall": 1 },
+    "person_name": { "found": 56, "total": 62, "recall": 0.9032258064516129 },
+    "email": { "found": 36, "total": 36, "recall": 1 },
+    "phone": { "found": 37, "total": 37, "recall": 1 },
+    "auth_token": { "found": 16, "total": 16, "recall": 1 },
+    "address": { "found": 29, "total": 29, "recall": 1 },
+    "payment_card": { "found": 11, "total": 11, "recall": 1 },
+    "tin": { "found": 16, "total": 16, "recall": 1 },
+    "philsys": { "found": 13, "total": 13, "recall": 1 },
+    "id_number": { "found": 12, "total": 14, "recall": 0.8571428571428571 }
+  },
+  "secretRecall": 1,
+  "nonSecretRecall": 0.9663865546218487,
+  "falsePositiveRate": 0.8875,
+  "precision": 0.528830313014827,
+  "nano": {
+    "prompts": 200,
+    "complete": 181,
+    "unavailable": 19,
+    "invalidChunks": 0,
+    "chunks": 241,
+    "latencyMsPerChunk": { "median": 1906, "p95": 10700, "n": 219 }
+  }
+}
