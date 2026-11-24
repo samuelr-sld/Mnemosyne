@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { Detection, InboxStatus, MemoryItem } from '@hybrid/contracts';
+import type { Detection, MemoryItem } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -11,6 +11,8 @@ import {
 
 interface VaultViewProps {
   refreshKey: number;
+  initialSelectedId?: string | null;
+  onConsumeInitialSelection?: () => void;
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -18,8 +20,13 @@ function formatTimestamp(ms: number): string {
   return new Date(ms).toLocaleString();
 }
 
-export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
-  const { memory, inbox } = useServices();
+export function VaultView({
+  refreshKey,
+  initialSelectedId,
+  onConsumeInitialSelection,
+  onNavigate,
+}: VaultViewProps) {
+  const { memory } = useServices();
 
   const [items, setItems] = useState<MemoryItem[]>([]);
   const [listVersion, setListVersion] = useState(0);
@@ -40,9 +47,6 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
 
-  const [inboxStatus, setInboxStatus] = useState<InboxStatus | null>(null);
-  const [isSyncingInbox, setIsSyncingInbox] = useState(false);
-
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -60,14 +64,10 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
   const loadVault = useCallback(async () => {
     const seq = ++listSeqRef.current;
     try {
-      const [status, list] = await Promise.all([
-        inbox.status().catch((): InboxStatus => ({ installed: false, pending: 0 })),
-        memory.list(),
-      ]);
+      const list = await memory.list();
       if (!mountedRef.current || seq !== listSeqRef.current) {
         return;
       }
-      setInboxStatus(status);
       setItems(list);
       setListVersion((v) => v + 1);
     } catch (err) {
@@ -80,7 +80,7 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
         setIsLoadingList(false);
       }
     }
-  }, [inbox, memory]);
+  }, [memory]);
 
   useEffect(() => {
     void loadVault();
@@ -88,6 +88,18 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
       void loadVault();
     });
   }, [loadVault, memory, refreshKey]);
+
+  useEffect(() => {
+    if (isLoadingList || !initialSelectedId) {
+      return;
+    }
+    if (items.some((item) => item.id === initialSelectedId)) {
+      setFilter('all');
+      setSearchQuery('');
+      setSelectedId(initialSelectedId);
+    }
+    onConsumeInitialSelection?.();
+  }, [initialSelectedId, isLoadingList, items, onConsumeInitialSelection]);
 
   const counts = useMemo(() => countVaultCategories(items), [items]);
   const filteredItems = useMemo(
@@ -210,31 +222,6 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
     }
   }
 
-  async function handleSyncInbox() {
-    if (isSyncingInbox) {
-      return;
-    }
-    setErrorMessage(null);
-    setActionNotice(null);
-    setIsSyncingInbox(true);
-    try {
-      const drained = await inbox.sync();
-      if (!mountedRef.current) {
-        return;
-      }
-      setActionNotice('Synced ' + drained.length + ' extension outbox item(s).');
-      await loadVault();
-    } catch (err) {
-      if (mountedRef.current) {
-        setErrorMessage(err instanceof Error ? err.message : 'Inbox drain failed.');
-      }
-    } finally {
-      if (mountedRef.current) {
-        setIsSyncingInbox(false);
-      }
-    }
-  }
-
   function toggleDetectionHighlight(index: number) {
     setActiveDetectionIndex((prev) => (prev === index ? null : index));
   }
@@ -255,28 +242,6 @@ export function VaultView({ refreshKey, onNavigate }: VaultViewProps) {
 
   return (
     <div className="space-y-6">
-      {inboxStatus?.installed && (
-        <section
-          aria-label="Extension inbox"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
-        >
-          <div>
-            <h3 className="text-sm font-semibold text-slate-100">Extension Inbox</h3>
-            <p className="text-xs text-slate-400">
-              Pending outbox items: <strong className="text-slate-200">{inboxStatus.pending}</strong>
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={isSyncingInbox || inboxStatus.pending === 0}
-            onClick={() => void handleSyncInbox()}
-            className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-          >
-            {isSyncingInbox ? 'Draining inbox...' : 'Drain inbox'}
-          </button>
-        </section>
-      )}
-
       <section className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

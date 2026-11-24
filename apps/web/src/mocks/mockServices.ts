@@ -586,34 +586,62 @@ export function createMockServices(): Services {
       }
 
       const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
-      const createdAt = Date.now();
-      const rawText =
-        'Drained outbox capture from Claude chat: contact juan.delacruz@example.com or 09170000000.';
-      const { sanitizedString, detections } = redactMockText(rawText);
-
-      const drainedRecord: SeedMemoryRecord = {
-        id: 'mem-' + nextMemorySeq++,
-        type: 'selection',
-        title: 'Extension outbox capture',
-        rawText,
-        sanitizedText: mockSanitized(sanitizedString),
-        protection,
-        injectionFlag: false,
-        provenance: {
-          channel: 'extension',
+      const baseTime = Date.now();
+      const sampleCaptures: {
+        kind: 'selection' | 'web_page';
+        title: string;
+        siteUrl: string;
+        rawText: string;
+        tags: string[];
+      }[] = [
+        {
+          kind: 'selection',
+          title: 'Extension selection capture',
           siteUrl: 'https://claude.ai/chat/session',
-          capturedAt: createdAt,
+          rawText:
+            'Drained outbox selection from Claude chat: contact juan.delacruz@acmecorp.io or 09170000000.',
+          tags: ['extension', 'inbox', 'selection'],
         },
-        summary: 'Drained from extension session outbox and sanitized locally.',
-        tags: ['extension', 'inbox'],
-        createdAt,
-        detections,
-      };
+        {
+          kind: 'web_page',
+          title: 'Staging deploy runbook capture',
+          siteUrl: 'https://docs.internal.acmecorp.io/runbooks/deploy',
+          rawText:
+            'Drained full page capture from internal deploy runbook: contact ops.oncall@acmecorp.io for staging rollover.',
+          tags: ['extension', 'inbox', 'web_page'],
+        },
+      ];
 
-      records = [drainedRecord, ...records];
+      const drainedRecords: SeedMemoryRecord[] = [];
+      for (let i = 0; i < inboxPendingCount; i++) {
+        const template = sampleCaptures[i % sampleCaptures.length];
+        const capturedAt = baseTime - i * 1000;
+        const { sanitizedString, detections } = redactMockText(template.rawText);
+
+        drainedRecords.push({
+          id: 'mem-' + nextMemorySeq++,
+          type: template.kind,
+          title: i >= sampleCaptures.length ? template.title + ' #' + (i + 1) : template.title,
+          rawText: template.rawText,
+          sanitizedText: mockSanitized(sanitizedString),
+          protection,
+          injectionFlag: false,
+          provenance: {
+            channel: 'extension',
+            siteUrl: template.siteUrl,
+            capturedAt,
+          },
+          summary: 'Drained from extension session outbox and sanitized locally.',
+          tags: [...template.tags],
+          createdAt: capturedAt,
+          detections,
+        });
+      }
+
+      records = [...drainedRecords, ...records];
       updateMockScenarios({ inboxPendingCount: 0 });
       notifyMemory();
-      return [toMemoryItem(drainedRecord)];
+      return drainedRecords.map(toMemoryItem);
     },
 
     async list(): Promise<MemoryItem[]> {

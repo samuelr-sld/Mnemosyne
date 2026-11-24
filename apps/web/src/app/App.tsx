@@ -4,6 +4,12 @@ import { MockScenarioControls } from '../mocks';
 import { AskView } from '../features/ask/AskView';
 import { CaptureView } from '../features/capture/CaptureView';
 import { ConstellationView } from '../features/constellation/ConstellationView';
+import {
+  SAFE_ABSENT_STATUS,
+  safeReadInboxStatus,
+  shouldShowInbox,
+} from '../features/inbox/inboxHelpers';
+import { InboxView } from '../features/inbox/InboxView';
 import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultView } from '../features/vault/VaultView';
 import { formatDownloadPercent, useOnDeviceAI } from './onDeviceAI';
@@ -11,8 +17,10 @@ import { ROUTES, useAppRouter } from './router';
 import { ServicesContext, isMockMode, services } from './services';
 
 export function App() {
-  const { route, navigate, initialAskQuery, clearAskFragment } = useAppRouter();
-  const [inboxStatus, setInboxStatus] = useState<InboxStatus>({ installed: false, pending: 0 });
+  const { route, navigate, replaceRoute, initialAskQuery, clearAskFragment } = useAppRouter();
+  const [inboxStatus, setInboxStatus] = useState<InboxStatus>(SAFE_ABSENT_STATUS);
+  const [inboxChecked, setInboxChecked] = useState(false);
+  const [vaultSelectedMemoryId, setVaultSelectedMemoryId] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
   const onDeviceAI = useOnDeviceAI(services.ask, refreshKey);
@@ -34,15 +42,31 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void services.inbox.status().then((status) => {
-      if (active) {
-        setInboxStatus(status);
-      }
+    const syncInboxStatus = () => {
+      void safeReadInboxStatus(services.inbox).then((status) => {
+        if (active) {
+          setInboxStatus(status);
+          setInboxChecked(true);
+        }
+      });
+    };
+    syncInboxStatus();
+    window.addEventListener('focus', syncInboxStatus);
+    const unsubscribe = services.memory.subscribe(() => {
+      syncInboxStatus();
     });
     return () => {
       active = false;
+      window.removeEventListener('focus', syncInboxStatus);
+      unsubscribe();
     };
   }, [refreshKey]);
+
+  useEffect(() => {
+    if (inboxChecked && !shouldShowInbox(inboxStatus) && route === 'inbox') {
+      replaceRoute('capture');
+    }
+  }, [inboxChecked, inboxStatus, replaceRoute, route]);
 
   const downloadPercent =
     onDeviceAI.downloadFraction !== null
@@ -118,13 +142,13 @@ export function App() {
                 </button>
               )}
 
-              {inboxStatus.installed && (
+              {shouldShowInbox(inboxStatus) && (
                 <button
                   type="button"
-                  onClick={() => navigate('vault')}
+                  onClick={() => navigate('inbox')}
                   className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-medium text-sky-300 hover:bg-sky-500/25"
                 >
-                  Inbox: {inboxStatus.pending} pending
+                  {inboxStatus.pending > 0 ? 'Inbox: ' + inboxStatus.pending + ' pending' : 'Inbox'}
                 </button>
               )}
 
@@ -141,23 +165,30 @@ export function App() {
           </div>
 
           <nav aria-label="Primary routes" className="mx-auto flex max-w-6xl gap-1 px-4 pb-2">
-            {ROUTES.map((item) => {
-              const active = route === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.id)}
-                  className={
-                    active
-                      ? 'rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold text-sky-300 ring-1 ring-slate-700'
-                      : 'rounded-md px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                  }
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+            {ROUTES.filter((item) => item.id !== 'inbox' || shouldShowInbox(inboxStatus)).map(
+              (item) => {
+                const active = route === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigate(item.id)}
+                    className={
+                      active
+                        ? 'rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold text-sky-300 ring-1 ring-slate-700'
+                        : 'rounded-md px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                    }
+                  >
+                    {item.label}
+                    {item.id === 'inbox' && inboxStatus.pending > 0 && (
+                      <span className="ml-1.5 rounded-full bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        {inboxStatus.pending}
+                      </span>
+                    )}
+                  </button>
+                );
+              }
+            )}
           </nav>
         </header>
 
@@ -195,7 +226,25 @@ export function App() {
           )}
 
           {route === 'capture' && <CaptureView onNavigate={navigate} />}
-          {route === 'vault' && <VaultView refreshKey={refreshKey} onNavigate={navigate} />}
+          {route === 'vault' && (
+            <VaultView
+              refreshKey={refreshKey}
+              initialSelectedId={vaultSelectedMemoryId}
+              onConsumeInitialSelection={() => setVaultSelectedMemoryId(null)}
+              onNavigate={navigate}
+            />
+          )}
+          {route === 'inbox' && shouldShowInbox(inboxStatus) && (
+            <InboxView
+              refreshKey={refreshKey}
+              inboxStatus={inboxStatus}
+              onStatusUpdated={setInboxStatus}
+              onInspectMemory={(memoryId) => {
+                setVaultSelectedMemoryId(memoryId);
+                navigate('vault');
+              }}
+            />
+          )}
           {route === 'ask' && (
             <AskView
               initialAskQuery={initialAskQuery}
