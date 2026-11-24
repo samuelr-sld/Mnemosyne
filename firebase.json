@@ -5,6 +5,7 @@
     "rewrites": [
       { "source": "/capture", "destination": "/index.html" },
       { "source": "/vault", "destination": "/index.html" },
+      { "source": "/inbox", "destination": "/index.html" },
       { "source": "/ask", "destination": "/index.html" },
       { "source": "/synthesize", "destination": "/index.html" },
       { "source": "/constellation", "destination": "/index.html" }

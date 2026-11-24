@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type AppRoute = 'capture' | 'vault' | 'ask' | 'synthesize' | 'constellation';
+export type AppRoute = 'capture' | 'vault' | 'inbox' | 'ask' | 'synthesize' | 'constellation';
 
 export interface RouteMeta {
   id: AppRoute;
@@ -12,6 +12,7 @@ export interface RouteMeta {
 export const ROUTES: RouteMeta[] = [
   { id: 'capture', path: '/capture', label: 'Capture', description: 'Ingest notes, code, files, and links locally' },
   { id: 'vault', path: '/vault', label: 'Vault', description: 'Inspect Shield detections, badges, and flags' },
+  { id: 'inbox', path: '/inbox', label: 'Inbox', description: 'Extension outbox captures with provenance' },
   { id: 'ask', path: '/ask', label: 'Ask', description: 'Nano-first local Q&A and Trace strip' },
   { id: 'synthesize', path: '/synthesize', label: 'Synthesize', description: 'Gated cloud synthesis and Safe Copy' },
   { id: 'constellation', path: '/constellation', label: 'Constellation', description: 'Memory graph and channel links' },
@@ -67,6 +68,14 @@ export function useAppRouter() {
     setRoute(nextRoute);
   }, []);
 
+  const replaceRoute = useCallback((nextRoute: AppRoute) => {
+    const targetPath = routeToPath(nextRoute);
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+    setRoute(nextRoute);
+  }, []);
+
   const clearAskFragment = useCallback(() => {
     setInitialAskQuery('');
     if (window.location.hash) {
@@ -74,5 +83,5 @@ export function useAppRouter() {
     }
   }, []);
 
-  return { route, navigate, initialAskQuery, clearAskFragment };
+  return { route, navigate, replaceRoute, initialAskQuery, clearAskFragment };
 }
