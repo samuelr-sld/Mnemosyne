@@ -18,7 +18,7 @@ const DEFAULT_SCENARIOS: MockScenarioState = {
   simulateOffline: false,
   simulateCloudError: false,
   includeUnknownPlaceholders: false,
-  extensionInstalled: true,
+  extensionInstalled: import.meta.env.VITE_USE_MOCKS === 'true',
   inboxPendingCount: 2,
 };
 

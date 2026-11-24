@@ -74,7 +74,7 @@ export function useOnDeviceAI(ask: AskService, refreshKey: number): OnDeviceAISt
     enablingRef.current = true;
     setIsEnabling(true);
     setError(null);
-    setDownloadFraction(0);
+    setDownloadFraction(null);
     setStatus('downloading');
 
     try {

@@ -34,11 +34,18 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void services.inbox.status().then((status) => {
-      if (active) {
-        setInboxStatus(status);
-      }
-    });
+    void services.inbox
+      .status()
+      .then((status) => {
+        if (active) {
+          setInboxStatus(status);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setInboxStatus({ installed: false, pending: 0 });
+        }
+      });
     return () => {
       active = false;
     };

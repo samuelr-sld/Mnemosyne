@@ -46,6 +46,36 @@ describe('captureHelpers pipeline state', () => {
     expect(failed.embed.status).toBe('error');
     expect(failed.parse.status).toBe('skipped');
   });
+
+  it('marks parse failed and leaves later stages pending when add() rejects at parse', () => {
+    let state = createInitialPipelineState();
+    state = applyCaptureProgress(state, { stage: 'parse' });
+
+    const failed = failCapturePipeline(state);
+    expect(failed.parse.status).toBe('error');
+    expect(failed.rules.status).toBe('pending');
+    expect(failed.nano.status).toBe('pending');
+    expect(failed.embed.status).toBe('pending');
+    expect(failed.store.status).toBe('pending');
+  });
+
+  it('handles real multi-chunk nano unavailable sequence ending in rules_only', () => {
+    let state = createInitialPipelineState();
+    state = applyCaptureProgress(state, { stage: 'parse' });
+    state = applyCaptureProgress(state, { stage: 'rules' });
+    state = applyCaptureProgress(state, { stage: 'nano', done: 0, total: 2 });
+    state = applyCaptureProgress(state, { stage: 'nano', done: 2, total: 2 });
+    state = applyCaptureProgress(state, { stage: 'embed', done: 0, total: 2 });
+    state = applyCaptureProgress(state, { stage: 'embed', done: 2, total: 2 });
+    state = applyCaptureProgress(state, { stage: 'store' });
+
+    const done = completeCapturePipeline(state, 'rules_only');
+    expect(done.parse.status).toBe('done');
+    expect(done.rules.status).toBe('done');
+    expect(done.nano.status).toBe('skipped');
+    expect(done.embed.status).toBe('done');
+    expect(done.store.status).toBe('done');
+  });
 });
 
 describe('classifyCaptureFile and validateCaptureUrl', () => {

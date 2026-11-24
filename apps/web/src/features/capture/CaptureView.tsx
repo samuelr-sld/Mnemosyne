@@ -98,25 +98,34 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     if (!savedId) {
       return undefined;
     }
+    const id = savedId;
     let active = true;
+    let refreshSeq = 0;
+
+    async function refreshSaved() {
+      const seq = ++refreshSeq;
+      try {
+        const [latest, hits] = await Promise.all([memory.get(id), memory.detections(id)]);
+        if (!active || !mountedRef.current || seq !== refreshSeq) {
+          return;
+        }
+        if (!latest) {
+          setSavedItem(null);
+          setSavedDetections([]);
+          return;
+        }
+        setSavedItem(latest);
+        setSavedDetections(hits);
+      } catch {
+        // Keep initial capture result visible if a refresh call rejects.
+      }
+    }
+
     const unsubscribe = memory.subscribe(() => {
-      void Promise.all([memory.get(savedId), memory.detections(savedId)])
-        .then(([latest, hits]) => {
-          if (!active || !mountedRef.current) {
-            return;
-          }
-          if (!latest) {
-            setSavedItem(null);
-            setSavedDetections([]);
-            return;
-          }
-          setSavedItem(latest);
-          setSavedDetections(hits);
-        })
-        .catch(() => {
-          // Keep initial capture result visible if a refresh call rejects.
-        });
+      void refreshSaved();
     });
+    void refreshSaved();
+
     return () => {
       active = false;
       unsubscribe();
@@ -137,6 +146,8 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     setIsSubmitting(true);
     setActiveLabel(label);
     setErrorMessage(null);
+    setSavedItem(null);
+    setSavedDetections([]);
     setPipeline(createInitialPipelineState());
 
     try {
@@ -159,15 +170,6 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
       setSavedItem(result);
       setSavedDetections([]);
       onSuccess();
-
-      try {
-        const hits = await memory.detections(result.id);
-        if (mountedRef.current && seq === captureSeqRef.current) {
-          setSavedDetections(hits);
-        }
-      } catch {
-        // Keep the saved memory visible even if detection lookup fails.
-      }
     } catch (err) {
       if (!mountedRef.current || seq !== captureSeqRef.current) {
         return;

@@ -458,13 +458,27 @@ export function AskView({
         >
           <p>{errorMsg}</p>
           {onDeviceAI.status === 'ready' && lastLocalError && (
-            <button
-              type="button"
-              onClick={() => handleCloudAskStub('local_error', lastLocalError.question)}
-              className="mt-2 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-            >
-              Ask with cloud
-            </button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setLastLocalError(null);
+                  void onDeviceAI.enableLocal();
+                }}
+                className="rounded-md border border-amber-400/50 bg-amber-900/40 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCloudAskStub('local_error', lastLocalError.question)}
+                className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Ask with cloud
+              </button>
+            </div>
           )}
         </div>
       )}
