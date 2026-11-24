@@ -242,6 +242,12 @@ export function createMockServices(): Services {
       return found ? toMemoryItem(found) : undefined;
     },
 
+    // Contract change 002 stubs (BE, to keep typecheck green): FE replaces them with scenario data for the review UI.
+    async suggestions() {
+      return [];
+    },
+    async reviewSuggestion() {},
+
     async detections(id: string): Promise<Detection[]> {
       const found = records.find((r) => r.id === id);
       return found ? found.detections.map((d) => ({ ...d })) : [];

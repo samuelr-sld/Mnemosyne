@@ -1,6 +1,6 @@
-# Contract change 002: soft-tier suggestions (PROPOSED, awaiting Sam)
+# Contract change 002: soft-tier suggestions (APPROVED by Sam, 2026-11-24)
 
-Status: PROPOSED. No code is written. Sam approved the policy on 2026-11-24 ("soft-tier review APPROVED": Nano findings
+Status: APPROVED, implemented in branch `soft-tier-impl`. Sam approved the policy on 2026-11-24 ("soft-tier review APPROVED": Nano findings
 are suggestions the user reviews, not automatic redactions; rules hard tier still redacts automatically). G8 requires this
 note before any change to `packages/contracts` (frozen at `contracts-v1`).
 
@@ -41,13 +41,18 @@ suggestions: Finding[]; // soft-tier Nano findings still unredacted in `payload`
    (string match, R10 rules). The FE shows Accept / Dismiss. Accept redacts that span through the existing `edit()` re-scan path,
    so no new gate method. Approve is NOT blocked by pending suggestions ("ask, never block"), the preview just lists the count.
 
-## Decisions for Sam
+## Decisions (Sam, 2026-11-24: "names or anything soft, suggest; very sensitive like API keys or critical data, pre-redact")
 
-1. Gate default for pending suggestions. A: left in the payload until the user accepts (matches "never auto-redact", but a
-   user who just clicks Approve sends names to the cloud, visible in the preview). B: pre-accepted in the gate, user can Dismiss
-   (safer for the privacy claim, the gate is the last control). Recommendation: B for the gate only, A in the Vault.
-2. Safe Copy and Synthesize use the same `prepare` path, so they inherit the choice in 1.
-3. Existing memories stay as stored (Nano spans already redacted, no suggestions). Only new captures use the new flow.
+- Rules hard tier (keys, tokens, passwords, cards, IDs, emails, phones, IPs): always redacted automatically, everywhere.
+- Nano `person_name`, `address`, `project_codename`: suggestions in the Vault and in the gate; not redacted until the user accepts.
+- Nano `account_id`: a suggestion in the Vault, pre-redacted in the gate (the user may dismiss).
+- The gate suggestion type, as built: `EgressSuggestion extends Finding { redacted: boolean; original: string }`, offsets into
+  `payload`. `EgressPreview.suggestions` is optional so existing mocks keep compiling; the real service always sets it. Accept
+  (for `redacted: false`) is the FE replacing the span through `edit()`; dismiss of a pre-redacted one is `edit()` putting
+  `original` back, after which it is no longer listed. Dismissing an unredacted one is FE-local: it reappears after the next
+  `edit()` unless the FE keeps its own dismissed set.
+- Existing memories stay as stored (no suggestions). Only new captures use the flow.
+- Rules-source soft findings (`name_with_affiliation`) keep redacting automatically; only `source: 'nano'` findings are suggestions.
 
 ## Reporting
 

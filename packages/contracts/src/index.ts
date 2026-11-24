@@ -105,6 +105,12 @@ export interface Detection extends Finding {
   placeholder: string;
 }
 
+// Contract change 002: a Nano proposal the user reviews. Offsets index into rawText; the text is rawText.slice(start, end).
+export type SuggestionStatus = 'pending' | 'accepted' | 'dismissed';
+export interface Suggestion extends Finding {
+  status: SuggestionStatus;
+}
+
 export interface ShieldResult {
   sanitizedText: SanitizedText;
   protection: 'full' | 'rules_only';
@@ -155,6 +161,9 @@ export interface MemoryService {
   list(): Promise<MemoryItem[]>; // newest first
   get(id: string): Promise<MemoryItem | undefined>;
   detections(id: string): Promise<Detection[]>; // offsets into rawText, for the Vault diff
+  suggestions(id: string): Promise<Suggestion[]>; // Nano proposals not yet redacted (contract change 002), offsets into rawText
+  // accept: registers the value, re-redacts and re-mints sanitizedText, adds a detection; dismiss: never offered again.
+  reviewSuggestion(id: string, start: number, action: 'accept' | 'dismiss'): Promise<void>;
   clearInjectionFlag(id: string): Promise<void>;
   remove(id: string): Promise<void>; // deletes the memory and its chunks; registry entries stay so placeholders remain stable
   subscribe(listener: () => void): Unsubscribe; // fires after any change, including background jobs
@@ -196,6 +205,14 @@ export interface EgressRequest {
   acknowledgedFlagged?: string[];
 }
 
+// Contract change 002: a soft-tier Nano finding in the outbound payload. Offsets index into `payload`. redacted=false: the
+// text is still in the payload, the user may redact it. redacted=true: pre-redacted (account ids); the span is the
+// placeholder and `original` is the text to put back if the user dismisses it. Local UI only, never sent.
+export interface EgressSuggestion extends Finding {
+  redacted: boolean;
+  original: string;
+}
+
 export interface EgressPreview {
   draftId: string;
   payload: SanitizedText; // exact outbound text, from the last clean mint
@@ -203,6 +220,7 @@ export interface EgressPreview {
   categoryCounts: Record<string, number>;
   rulesOnlyMemoryIds: string[]; // shown as warnings in the drawer
   unresolved: Finding[]; // re-scan hits in the last edited text; approve is refused while non-empty
+  suggestions?: EgressSuggestion[]; // contract change 002; never blocks approve
 }
 
 export type EgressPrepared = { status: 'ready'; preview: EgressPreview } | FlaggedBlock;

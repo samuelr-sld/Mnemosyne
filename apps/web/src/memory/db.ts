@@ -1,8 +1,11 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { Chunk, Detection, EgressLog, Entity, MemoryItem } from '@hybrid/contracts';
+import type { Chunk, Detection, EgressLog, Entity, MemoryItem, Suggestion } from '@hybrid/contracts';
 
 // MemoryItem plus the Shield detections (offsets into rawText) that MemoryService.detections() returns for the Vault diff.
-export type StoredMemory = MemoryItem & { detections: Detection[] };
+// A Nano proposal keeps the model's own string (`value`) as the registry key, like Detection does through the registry.
+export type StoredSuggestion = Suggestion & { value: string };
+// suggestions is absent on rows stored before contract change 002.
+export type StoredMemory = MemoryItem & { detections: Detection[]; suggestions?: StoredSuggestion[] };
 
 // Spec Section 8: four tables. entities.value is unique (G3): a ConstraintError means another
 // capture registered the value first, so the caller re-reads. Placeholder is the primary key.

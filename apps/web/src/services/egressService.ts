@@ -5,6 +5,7 @@ import type {
   EgressRequest,
   EgressResult,
   EgressService,
+  EgressSuggestion,
   Finding,
   InferenceResult,
   RehydratedText,
@@ -13,7 +14,7 @@ import type {
 import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
-import { collapse, nanoPass, type NanoRun } from '../memory/nanoPass';
+import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
 
 // The Egress gate (invariant 5, G6; spec 4.3). Nothing reaches the cloud except through approve(), which sends the last
 // clean mint and writes the EgressLog row first.
@@ -27,11 +28,22 @@ export interface EgressDeps {
   isOnline?: () => boolean;
 }
 
+// A soft-tier Nano value (contract change 002). Sam's rule: account_id is pre-redacted in the gate (the user may dismiss
+// it); person_name, address and project_codename stay in the payload until the user accepts. `placeholder` is set once a
+// def was pre-redacted, so the preview can tell "still redacted" from "dismissed".
+interface Def {
+  value: string;
+  category: string;
+  placeholder?: string;
+}
+const PRE_REDACT = new Set(['account_id']);
+
 interface Draft {
   req: EgressRequest;
   payload: SanitizedText; // the last clean mint
   rulesOnlyMemoryIds: string[];
   unresolved: Finding[];
+  defs: Def[];
 }
 
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
@@ -52,11 +64,33 @@ export function createEgressService({ db, nano, runCloud, rehydrate, warm, isOnl
     }
   }
 
-  async function sanitize(text: string): Promise<string> {
-    const rules = findRules(text);
+  // The question: rules redact it (hard tier); Nano findings come back as defs, not redactions.
+  async function sanitize(text: string): Promise<{ text: string; defs: Def[] }> {
+    const findings = mergeFindings(findRules(text).findings);
     const pass = await nanoPass(text, nano); // never throws; available is false when the model could not be called
-    const findings = mergeFindings([...rules.findings, ...pass.findings]);
-    return scrub(text, findings, (f) => pass.canonical.get(`${f.start}:${f.end}`) ?? valueIn(text)(f));
+    const defs = pass.findings
+      .filter((n) => !findings.some((r) => n.start < r.end && r.start < n.end))
+      .map((n) => ({ value: pass.canonical.get(`${n.start}:${n.end}`) ?? valueIn(text)(n), category: n.category }));
+    return { text: await scrub(text, findings, valueIn(text)), defs };
+  }
+
+  // Offsets of the defs in the current payload, recomputed after every edit.
+  async function suggestionsOf(d: Draft): Promise<EgressSuggestion[]> {
+    const out: EgressSuggestion[] = [];
+    const base = { tier: 'soft', source: 'nano' } as const;
+    for (const def of d.defs) {
+      if (def.placeholder) {
+        // Pre-redacted: listed while the placeholder is still there; once the user put the text back it counts as dismissed.
+        for (let at = d.payload.indexOf(def.placeholder); at >= 0; at = d.payload.indexOf(def.placeholder, at + def.placeholder.length)) {
+          out.push({ ...base, start: at, end: at + def.placeholder.length, category: def.category, redacted: true, original: def.value });
+        }
+      } else {
+        for (const h of findOccurrences(d.payload, def.value)) {
+          out.push({ ...base, start: h.start, end: h.end, category: def.category, redacted: false, original: d.payload.slice(h.start, h.end) });
+        }
+      }
+    }
+    return out.sort((x, y) => x.start - y.start);
   }
 
   async function preview(draftId: string, d: Draft): Promise<EgressPreview> {
@@ -68,7 +102,15 @@ export function createEgressService({ db, nano, runCloud, rehydrate, warm, isOnl
       const c = category.get(p) ?? 'unknown';
       categoryCounts[c] = (categoryCounts[c] ?? 0) + 1;
     }
-    return { draftId, payload: d.payload, redactedCount: found.length, categoryCounts, rulesOnlyMemoryIds: d.rulesOnlyMemoryIds, unresolved: d.unresolved };
+    return {
+      draftId,
+      payload: d.payload,
+      redactedCount: found.length,
+      categoryCounts,
+      rulesOnlyMemoryIds: d.rulesOnlyMemoryIds,
+      unresolved: d.unresolved,
+      suggestions: await suggestionsOf(d),
+    };
   }
 
   const draftOf = (id: string) => {
@@ -88,10 +130,23 @@ export function createEgressService({ db, nano, runCloud, rehydrate, warm, isOnl
       const flaggedMemoryIds = memories.filter((m) => m.injectionFlag && !acknowledged.has(m.id)).map((m) => m.id);
       if (flaggedMemoryIds.length) return { status: 'blocked', flaggedMemoryIds };
 
-      const assembled = [await sanitize(req.prompt), ...memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`)].join('\n\n');
+      const question = await sanitize(req.prompt);
+      const assembled = [question.text, ...memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`)].join('\n\n');
+      // Soft-tier values to review: Nano findings on the question plus each memory's pending suggestions (deduplicated).
+      const defs: Def[] = [];
+      for (const d of [...question.defs, ...memories.flatMap((m) => (m.suggestions ?? []).filter((s) => s.status === 'pending').map((s) => ({ value: s.value, category: s.category })))]) {
+        if (!defs.some((x) => x.category === d.category && x.value.toLowerCase() === d.value.toLowerCase())) defs.push(d);
+      }
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
-      const left = findRules(assembled).findings;
+      // Pre-redacted soft values (account ids) are replaced in the same pass.
+      const preSpans: Finding[] = defs
+        .filter((d) => PRE_REDACT.has(d.category))
+        .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })));
+      const left = mergeFindings([...findRules(assembled).findings, ...preSpans]);
       const final = left.length ? await scrub(assembled, left, valueIn(assembled)) : assembled;
+      for (const d of defs.filter((x) => PRE_REDACT.has(x.category))) {
+        d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
+      }
       const minted = mintSanitized(final);
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
 
@@ -101,6 +156,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, warm, isOnl
         payload: minted.text,
         rulesOnlyMemoryIds: memories.filter((m) => m.protection === 'rules_only').map((m) => m.id),
         unresolved: [],
+        defs: defs.filter((d) => !PRE_REDACT.has(d.category) || d.placeholder),
       };
       drafts.set(draftId, draft);
       return { status: 'ready', preview: await preview(draftId, draft) };

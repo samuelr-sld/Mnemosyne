@@ -1,6 +1,6 @@
 import type { CaptureProgress, Finding, MemoryType, Provenance } from '@hybrid/contracts';
 import { findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
-import type { HybridDb, StoredMemory } from './db';
+import type { HybridDb, StoredMemory, StoredSuggestion } from './db';
 import type { Embed } from './embedClient';
 import { collapse, nanoPass, type NanoRun, type NanoStats } from './nanoPass';
 import { embedChunks } from './retrieval';
@@ -70,9 +70,14 @@ export async function ingest(
   const rules = findRules(text);
 
   const pass = await nanoPass(text, nano, (done, total) => onProgress?.({ stage: 'nano', done, total }));
-  // Add-only: Nano findings are merged in, a rules finding is never dropped. G4 handles overlaps (hard beats soft).
-  const findings: Finding[] = mergeFindings([...rules.findings, ...pass.findings]);
-  const valueOf = (f: Finding) => pass.canonical.get(`${f.start}:${f.end}`) ?? collapse(text.slice(f.start, f.end));
+  // Add-only for the hard tier: the rules result is redacted whatever Nano says. Nano findings are soft tier (contract change
+  // 002): they are stored as suggestions the user reviews, never redacted here. A Nano span that touches a rules span is
+  // dropped (hard beats soft, G4).
+  const findings: Finding[] = mergeFindings(rules.findings);
+  const valueOf = (f: Finding) => collapse(text.slice(f.start, f.end));
+  const suggestions: StoredSuggestion[] = mergeFindings(pass.findings)
+    .filter((n) => !findings.some((r) => n.start < r.end && r.start < n.end))
+    .map((n) => ({ ...n, status: 'pending' as const, value: pass.canonical.get(`${n.start}:${n.end}`) ?? collapse(text.slice(n.start, n.end)) }));
 
   const chunks = embed ? await embedChunks(embed, text, (done, total) => onProgress?.({ stage: 'embed', done, total })) : [];
 
@@ -98,6 +103,7 @@ export async function ingest(
           tags: [],
           createdAt: Date.now(),
           detections: red.detections,
+          suggestions,
         };
         await db.memories.add(row);
         await db.chunks.bulkAdd(chunks.map((c) => ({ ...c, memoryId: row.id })));

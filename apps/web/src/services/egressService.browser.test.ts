@@ -68,6 +68,40 @@ describe('EgressService.prepare', () => {
   });
 });
 
+describe('EgressService soft tier (contract change 002)', () => {
+  const reply = (...e: [string, string][]) => async () => JSON.stringify({ entities: e.map(([text, category]) => ({ text, category })) });
+
+  it('lists a pending name suggestion without redacting it, and never blocks approve', async () => {
+    const m = await add('Ana Reyes owns the plan', reply(['Ana Reyes', 'person_name']));
+    const p = await ready(service(), { purpose: 'cloud_ask', prompt: 'who owns it', memoryIds: [m.id] });
+    expect(p.payload).toContain('Ana Reyes');
+    expect(p.suggestions).toMatchObject([{ category: 'person_name', redacted: false, original: 'Ana Reyes', tier: 'soft', source: 'nano' }]);
+    expect(p.payload.slice(p.suggestions![0].start, p.suggestions![0].end)).toBe('Ana Reyes');
+    expect(p.unresolved).toEqual([]);
+  });
+
+  it('pre-redacts an account id in the gate and lists it with its original; dismissing is putting the text back', async () => {
+    const m = await add('Customer CUST-5521-ZK enrolled', reply(['CUST-5521-ZK', 'account_id']));
+    expect(m.sanitizedText).toContain('CUST-5521-ZK'); // Vault: a suggestion, not redacted
+    const svc = service();
+    const p = await ready(svc, { purpose: 'cloud_ask', prompt: 'q', memoryIds: [m.id] });
+    expect(p.payload).not.toContain('CUST-5521-ZK');
+    expect(p.suggestions).toMatchObject([{ category: 'account_id', redacted: true, original: 'CUST-5521-ZK' }]);
+    const s = p.suggestions![0];
+    expect(p.payload.slice(s.start, s.end)).toMatch(/^\[ACCOUNT_\d+\]$/);
+    const back = await svc.edit(p.draftId, p.payload.slice(0, s.start) + s.original + p.payload.slice(s.end));
+    expect(back.payload).toContain('CUST-5521-ZK');
+    expect(back.suggestions).toEqual([]); // dismissed, not offered again
+  });
+
+  it('a name in the question is a suggestion too, and a dismissed or accepted memory suggestion is not offered', async () => {
+    const m = await add('Ana Reyes owns the plan', reply(['Ana Reyes', 'person_name']));
+    await db.memories.update(m.id, { suggestions: [{ ...(await db.memories.get(m.id))!.suggestions![0], status: 'dismissed' }] });
+    const p = await ready(service({ nano: reply(['Ben Cruz', 'person_name']) }), { purpose: 'cloud_ask', prompt: 'Does Ben Cruz agree?', memoryIds: [m.id] });
+    expect(p.suggestions?.map((x) => x.original)).toEqual(['Ben Cruz']);
+  });
+});
+
 describe('EgressService.edit and approve', () => {
   it('re-flags an edit containing a key, keeps the last clean payload and refuses approval until it is clean', async () => {
     const runCloud = vi.fn(async () => cloudReply);
