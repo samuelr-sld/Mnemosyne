@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 const provenance = { channel: 'app' as const, capturedAt: 0 };
-const email = 'juan.delacruz@example.com';
+const email = 'juan.delacruz@acme.io';
 const key = 'sk-' + 'test' + 'FAKE'.repeat(10);
 const noEntities = async () => JSON.stringify({ entities: [] });
 const nanoDown = async (): Promise<string> => {

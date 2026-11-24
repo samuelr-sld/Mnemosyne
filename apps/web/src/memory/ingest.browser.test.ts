@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 const provenance = { channel: 'app' as const, capturedAt: 0 };
-const email = 'juan.delacruz@example.com';
+const email = 'juan.delacruz@acme.io';
 const input = (text: string): IngestInput => ({ type: 'note', text, provenance });
 const nanoReply = (...e: string[]) => JSON.stringify({ entities: e.map((text) => ({ text, category: 'person_name' })) });
 
@@ -36,14 +36,14 @@ describe('ingest (G3, R10)', () => {
   it('shares placeholders across memories and numbers new values per label', async () => {
     const nano = async () => nanoReply();
     const a = await ingest({ db, nano }, input(`mail ${email}`));
-    const b = await ingest({ db, nano }, input(`again ${email} and other.person@example.com`));
+    const b = await ingest({ db, nano }, input(`again ${email} and other.person@acme.io`));
     expect(a.memory.sanitizedText).toBe('mail [EMAIL_1]');
     expect(b.memory.sanitizedText).toBe('again [EMAIL_1] and [EMAIL_2]');
   });
 
   it('case variants of one identity share a placeholder across memories; case-different secrets stay separate', async () => {
     const a = await ingest({ db, nano: async () => nanoReply('Juan Dela Cruz') }, input('Juan Dela Cruz joined.'));
-    const b = await ingest({ db, nano: async () => nanoReply('JUAN DELA CRUZ') }, input('Then JUAN DELA CRUZ left. mail Juan.Delacruz@Example.com or juan.delacruz@example.com'));
+    const b = await ingest({ db, nano: async () => nanoReply('JUAN DELA CRUZ') }, input('Then JUAN DELA CRUZ left. mail Juan.Delacruz@Acme.io or juan.delacruz@acme.io'));
     expect(a.memory.sanitizedText).toBe('[PERSON_1] joined.');
     expect(b.memory.sanitizedText).toBe('Then [PERSON_1] left. mail [EMAIL_1] or [EMAIL_1]');
     expect(await db.entities.count()).toBe(2);
@@ -88,7 +88,7 @@ describe('MemoryService', () => {
     svc.subscribe(() => notified++);
     const first = await svc.add({ type: 'note', text: 'first note' });
     await new Promise((r) => setTimeout(r, 5));
-    await svc.add({ type: 'link', url: 'https://example.org/x', note: 'read later' });
+    await svc.add({ type: 'link', url: 'https://acme.io/x', note: 'read later' });
     expect((await svc.list()).map((m) => m.type)).toEqual(['link', 'note']);
     await new Promise((r) => setTimeout(r, 100));
     expect((await svc.get(first.id))?.title).toBe('Bluebird note');
