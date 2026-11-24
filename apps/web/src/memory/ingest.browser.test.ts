@@ -25,12 +25,12 @@ describe('ingest (G3, R10)', () => {
     const results = await Promise.all([1, 2, 3, 4, 5].map(() => ingest({ db, nano }, input(text))));
     const sanitized = new Set(results.map((r) => r.memory.sanitizedText));
     expect(sanitized.size).toBe(1);
-    expect(await db.entities.count()).toBe(3);
+    expect(await db.entities.count()).toBe(2); // email and phone; the name is a suggestion, not registered until accepted
     expect(await db.memories.count()).toBe(5);
     const s = [...sanitized][0];
-    expect(s).not.toContain('Juan');
     expect(s).not.toContain(email);
-    expect(s.match(/\[PERSON_1\]/g)).toHaveLength(2); // both occurrences, any casing
+    expect(s).toContain('Juan Dela Cruz'); // soft tier: left in place until the user accepts
+    expect(results[0].memory.suggestions).toMatchObject([{ status: 'pending', category: 'person_name' }, { status: 'pending' }]); // both occurrences, any casing
   });
 
   it('shares placeholders across memories and numbers new values per label', async () => {
@@ -41,17 +41,37 @@ describe('ingest (G3, R10)', () => {
     expect(b.memory.sanitizedText).toBe('again [EMAIL_1] and [EMAIL_2]');
   });
 
-  it('case variants of one identity share a placeholder across memories; case-different secrets stay separate', async () => {
+  it('accepted suggestions share a placeholder across memories in any casing; case-different secrets stay separate', async () => {
+    const svc = createMemoryService({ db, nano: async () => nanoReply() });
     const a = await ingest({ db, nano: async () => nanoReply('Juan Dela Cruz') }, input('Juan Dela Cruz joined.'));
     const b = await ingest({ db, nano: async () => nanoReply('JUAN DELA CRUZ') }, input('Then JUAN DELA CRUZ left. mail Juan.Delacruz@Acme.io or juan.delacruz@acme.io'));
-    expect(a.memory.sanitizedText).toBe('[PERSON_1] joined.');
-    expect(b.memory.sanitizedText).toBe('Then [PERSON_1] left. mail [EMAIL_1] or [EMAIL_1]');
+    expect(a.memory.sanitizedText).toBe('Juan Dela Cruz joined.');
+    expect(b.memory.sanitizedText).toBe('Then JUAN DELA CRUZ left. mail [EMAIL_1] or [EMAIL_1]');
+    await svc.reviewSuggestion(a.memory.id, 0, 'accept');
+    await svc.reviewSuggestion(b.memory.id, 5, 'accept');
+    expect((await svc.get(a.memory.id))?.sanitizedText).toBe('[PERSON_1] joined.');
+    expect((await svc.get(b.memory.id))?.sanitizedText).toBe('Then [PERSON_1] left. mail [EMAIL_1] or [EMAIL_1]');
     expect(await db.entities.count()).toBe(2);
     expect((await db.entities.get('[PERSON_1]'))?.value).toBe('Juan Dela Cruz'); // first-seen casing kept
 
     const key = (s: string) => `api_key=${'sk-' + 'test' + s.repeat(10)}`;
     const k = await ingest({ db, nano: async () => nanoReply() }, input(`${key('FAKE')} and ${key('fake')}`));
     expect(k.memory.detections.map((d) => d.placeholder)).toEqual(['[API_KEY_1]', '[API_KEY_2]']);
+  });
+
+  it('review: accept redacts and adds a detection, dismiss keeps the text and is final, a stale start rejects', async () => {
+    const svc = createMemoryService({ db, nano: async () => nanoReply() });
+    const r = await ingest({ db, nano: async () => nanoReply('Ana Reyes', 'Ben Cruz') }, input(`Ana Reyes wrote ${email}. Ben Cruz replied.`));
+    const id = r.memory.id;
+    expect((await svc.suggestions(id)).map((x) => [x.start, x.status])).toEqual([[0, 'pending'], [email.length + 18, 'pending']]);
+    expect(Object.keys((await svc.suggestions(id))[0])).not.toContain('value'); // the registry key stays internal
+    await svc.reviewSuggestion(id, 0, 'accept');
+    await svc.reviewSuggestion(id, email.length + 18, 'dismiss');
+    const m = await svc.get(id);
+    expect(m?.sanitizedText).toBe('[PERSON_1] wrote [EMAIL_1]. Ben Cruz replied.');
+    expect((await svc.detections(id)).map((d) => d.placeholder)).toEqual(['[PERSON_1]', '[EMAIL_1]']);
+    expect((await svc.suggestions(id)).map((x) => x.status)).toEqual(['accepted', 'dismissed']);
+    await expect(svc.reviewSuggestion(id, 3, 'accept')).rejects.toThrow(/No suggestion/);
   });
 
   it('a Nano failure keeps the rules result as rules_only', async () => {
@@ -63,7 +83,7 @@ describe('ingest (G3, R10)', () => {
   it('invalid JSON gives rules_only; a clean run gives full; invented entities are dropped', async () => {
     expect((await ingest({ db, nano: async () => 'nope' }, input('hello'))).memory.protection).toBe('rules_only');
     const ok = await ingest({ db, nano: async () => nanoReply('Maria Santos', 'Ana Reyes') }, input('Ana Reyes says hi'));
-    expect(ok.memory).toMatchObject({ protection: 'full', sanitizedText: '[PERSON_1] says hi' });
+    expect(ok.memory).toMatchObject({ protection: 'full', sanitizedText: 'Ana Reyes says hi', suggestions: [{ status: 'pending', start: 0, end: 9 }] });
     expect(ok.nano.stats).toMatchObject({ proposed: 2, verified: 1 });
   });
 

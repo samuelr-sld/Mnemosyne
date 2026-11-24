@@ -1,6 +1,7 @@
-import type { CaptureInput, CaptureProgress, MemoryItem, MemoryService } from '@hybrid/contracts';
+import type { CaptureInput, CaptureProgress, Detection, MemoryItem, MemoryService } from '@hybrid/contracts';
+import { mintSanitized, redact } from '@hybrid/shield';
 import type { StoredMemory } from './db';
-import { ingest, type IngestDeps } from './ingest';
+import { ingest, isConstraint, resolvePlaceholders, type IngestDeps } from './ingest';
 import { parseFile, parseLink } from './parsers';
 
 // Real MemoryService over Dexie (P1-BE-06). Parsers live in parsers.ts (P1-BE-03).
@@ -16,7 +17,7 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryServ
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
   // contracts-v1: MemoryItem carries no offsets; they are served only by detections(id).
-  const toItem = ({ detections: _offsets, ...item }: StoredMemory): MemoryItem => item;
+  const toItem = ({ detections: _offsets, suggestions: _suggestions, ...item }: StoredMemory): MemoryItem => item;
 
   // Background job: title, tags and summary from the SANITIZED text, on device only. Routing table 8 allows a cloud
   // fallback here, but invariant 5 says cloud-bound text needs the Egress gate, so this never reaches the cloud.
@@ -59,6 +60,35 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): MemoryServ
     },
     async detections(id) {
       return (await db.memories.get(id))?.detections ?? [];
+    },
+    async suggestions(id) {
+      return ((await db.memories.get(id))?.suggestions ?? []).map(({ value: _value, ...s }) => s);
+    },
+    // Contract change 002. Accept registers the value and rebuilds sanitizedText from rawText with the existing detections
+    // plus this span (they never overlap: ingestion drops Nano spans that touch a rules span), all in one rw transaction (G3).
+    async reviewSuggestion(id, start, action) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await db.transaction('rw', db.memories, db.entities, async () => {
+            const row = await db.memories.get(id);
+            const sug = row?.suggestions?.find((s) => s.start === start);
+            if (!row || !sug) throw new Error(`No suggestion at ${start} for memory ${id}`);
+            if (sug.status !== 'pending') return;
+            const suggestions = row.suggestions!.map((s) => (s === sug ? { ...s, status: action === 'accept' ? ('accepted' as const) : ('dismissed' as const) } : s));
+            if (action === 'dismiss') return void (await db.memories.update(id, { suggestions }));
+            const placeholders = await resolvePlaceholders(db, [sug], () => sug.value);
+            const detections: Detection[] = [...row.detections, { ...sug, placeholder: placeholders.get(sug.start)! }].sort((a, b) => a.start - b.start);
+            const red = redact(row.rawText, detections, (f) => detections.find((d) => d.start === f.start)!.placeholder, true);
+            const minted = mintSanitized(red.text);
+            if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
+            await db.memories.update(id, { suggestions, detections, sanitizedText: minted.text });
+          });
+          break;
+        } catch (e) {
+          if (!isConstraint(e) || attempt >= 4) throw e;
+        }
+      }
+      notify();
     },
     async clearInjectionFlag(id) {
       await db.memories.update(id, { injectionFlag: false });
