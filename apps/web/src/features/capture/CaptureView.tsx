@@ -20,11 +20,13 @@ import {
   failCapturePipeline,
   FILE_INPUT_ACCEPT,
   formatFileSize,
+  getCaptureButtonLabels,
   segmentRawTextWithDetections,
   stageProgressPercent,
   validateCaptureUrl,
   type CapturePipelineState,
   type CaptureStageStatus,
+  type CaptureSubmitSource,
 } from './captureHelpers';
 
 interface CaptureViewProps {
@@ -76,7 +78,8 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
   const [linkTitle, setLinkTitle] = useState('');
   const [linkNote, setLinkNote] = useState('');
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingSource, setSubmittingSource] = useState<CaptureSubmitSource | null>(null);
+  const isSubmitting = submittingSource !== null;
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
   const [pipeline, setPipeline] = useState<CapturePipelineState | null>(null);
   const [savedItem, setSavedItem] = useState<MemoryItem | null>(null);
@@ -128,13 +131,18 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     [savedItem, savedDetections]
   );
 
-  async function runCapture(input: CaptureInput, label: string, onSuccess: () => void) {
-    if (isSubmitting) {
+  async function runCapture(
+    source: CaptureSubmitSource,
+    input: CaptureInput,
+    label: string,
+    onSuccess: () => void
+  ) {
+    if (submittingSource !== null) {
       return;
     }
 
     const seq = ++captureSeqRef.current;
-    setIsSubmitting(true);
+    setSubmittingSource(source);
     setActiveLabel(label);
     setErrorMessage(null);
     setPipeline(createInitialPipelineState());
@@ -176,7 +184,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
       setErrorMessage(err instanceof Error ? err.message : 'Capture failed.');
     } finally {
       if (mountedRef.current && seq === captureSeqRef.current) {
-        setIsSubmitting(false);
+        setSubmittingSource(null);
       }
     }
   }
@@ -188,6 +196,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     }
     const label = textKind === 'code' ? 'Code snippet' : 'Note';
     void runCapture(
+      'text',
       {
         type: textKind,
         title: textTitle.trim() || undefined,
@@ -275,7 +284,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
       return;
     }
     const current = stagedFile;
-    void runCapture({ type: current.type, file: current.file }, current.file.name, () => {
+    void runCapture('file', { type: current.type, file: current.file }, current.file.name, () => {
       setStagedFile(null);
       setFileNotice(null);
     });
@@ -291,6 +300,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     const cleanTitle = linkTitle.trim() || undefined;
     const cleanNote = linkNote.trim() || undefined;
     void runCapture(
+      'link',
       {
         type: 'link',
         url: validated.url,
@@ -309,6 +319,11 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
   const pipelineFailed =
     pipeline !== null &&
     CAPTURE_STAGES.some((stage) => pipeline[stage].status === 'error');
+  const buttonLabels = getCaptureButtonLabels(
+    submittingSource,
+    textKind,
+    stagedFile?.type ?? null
+  );
 
   return (
     <div className="space-y-6">
@@ -401,11 +416,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                 disabled={isSubmitting || !textBody.trim()}
                 className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {isSubmitting
-                  ? 'Running Shield...'
-                  : textKind === 'code'
-                    ? 'Capture code'
-                    : 'Capture note'}
+                {buttonLabels.textLabel}
               </button>
             </div>
           </form>
@@ -487,7 +498,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                     onClick={handleFileSubmit}
                     className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
                   >
-                    {stagedFile.type === 'pdf' ? 'Capture PDF' : 'Capture text file'}
+                    {buttonLabels.fileLabel}
                   </button>
                   <button
                     type="button"
@@ -556,7 +567,7 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                 disabled={isSubmitting || !linkUrl.trim()}
                 className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {isSubmitting ? 'Saving link...' : 'Save link'}
+                {buttonLabels.linkLabel}
               </button>
             </form>
           </section>

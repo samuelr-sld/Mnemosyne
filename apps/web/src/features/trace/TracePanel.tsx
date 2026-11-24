@@ -7,6 +7,7 @@ import {
 
 export interface TracePanelProps {
   inference: InferenceResult | null;
+  previousInference?: InferenceResult | null;
   isOffline: boolean;
   status?: TraceLifecycle;
   citationCount?: number;
@@ -25,6 +26,7 @@ const STEP_CARD_CLASSES: Record<TraceStepStatus, string> = {
 
 export function TracePanel({
   inference,
+  previousInference = null,
   isOffline,
   status,
   citationCount,
@@ -33,8 +35,9 @@ export function TracePanel({
   errorMessage,
   title,
 }: TracePanelProps) {
-  const { lifecycle, summary, steps } = buildTraceStrip({
+  const { lifecycle, summary, transition, steps } = buildTraceStrip({
     inference,
+    previousInference,
     status,
     citationCount,
     redactedCount,
@@ -64,11 +67,19 @@ export function TracePanel({
           <span
             className={
               isOffline
-                ? 'rounded-full bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-300'
-                : 'rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300'
+                ? 'inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-300'
+                : 'inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300'
             }
           >
-            {isOffline ? 'Offline' : 'Online'}
+            <span
+              aria-hidden="true"
+              className={
+                isOffline
+                  ? 'h-1.5 w-1.5 rounded-full bg-amber-400'
+                  : 'h-1.5 w-1.5 rounded-full bg-emerald-400'
+              }
+            />
+            {isOffline ? 'Network: Offline' : 'Network: Online'}
           </span>
 
           {lifecycle === 'running' && (
@@ -80,6 +91,18 @@ export function TracePanel({
           {lifecycle === 'error' && (
             <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 font-medium text-rose-300">
               Error
+            </span>
+          )}
+
+          {transition !== null && (
+            <span className="rounded-full border border-sky-500/50 bg-sky-500/20 px-2.5 py-0.5 font-mono font-medium text-sky-200">
+              {transition.label}
+            </span>
+          )}
+
+          {redactedCount !== undefined && (
+            <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+              {redactedCount} redacted
             </span>
           )}
 
@@ -96,6 +119,13 @@ export function TracePanel({
           )}
         </div>
       </div>
+
+      {transition !== null && (
+        <div className="mb-3 rounded border border-sky-500/30 bg-slate-950/80 px-3 py-2 font-mono text-[11px] text-slate-300">
+          Cycle: {transition.fromMode} ({transition.fromSource}, {transition.fromLatencyLabel}) {'->'}{' '}
+          {transition.toMode} ({transition.toSource}, {transition.toLatencyLabel})
+        </div>
+      )}
 
       <ol className="grid gap-2 sm:grid-cols-5">
         {steps.map((step, index) => {

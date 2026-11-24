@@ -12,6 +12,37 @@ export const CAPTURE_STAGE_META: Record<CaptureStage, { label: string; activeTex
 
 export type CaptureStageStatus = 'pending' | 'active' | 'done' | 'skipped' | 'error';
 
+export type CaptureSubmitSource = 'text' | 'file' | 'link';
+
+export interface CaptureButtonLabels {
+  textLabel: string;
+  fileLabel: string;
+  linkLabel: string;
+}
+
+/** Return per-form submit button labels so only the active capture channel shows a busy label. */
+export function getCaptureButtonLabels(
+  submittingSource: CaptureSubmitSource | null,
+  textKind: 'note' | 'code',
+  fileType: 'pdf' | 'text_file' | null
+): CaptureButtonLabels {
+  return {
+    textLabel:
+      submittingSource === 'text'
+        ? 'Running Shield...'
+        : textKind === 'code'
+          ? 'Capture code'
+          : 'Capture note',
+    fileLabel:
+      submittingSource === 'file'
+        ? 'Capturing file...'
+        : fileType === 'pdf'
+          ? 'Capture PDF'
+          : 'Capture text file',
+    linkLabel: submittingSource === 'link' ? 'Saving link...' : 'Save link',
+  };
+}
+
 export interface CaptureStageState {
   stage: CaptureStage;
   status: CaptureStageStatus;

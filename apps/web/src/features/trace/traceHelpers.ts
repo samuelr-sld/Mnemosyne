@@ -22,6 +22,7 @@ export interface TraceSummary {
 
 export interface BuildTraceInput {
   inference: InferenceResult | null;
+  previousInference?: InferenceResult | null;
   status?: TraceLifecycle;
   citationCount?: number;
   redactedCount?: number;
@@ -29,9 +30,20 @@ export interface BuildTraceInput {
   errorMessage?: string | null;
 }
 
+export interface TraceTransition {
+  fromSource: string;
+  toSource: string;
+  fromMode: string;
+  toMode: string;
+  fromLatencyLabel: string;
+  toLatencyLabel: string;
+  label: string;
+}
+
 export interface TraceStripData {
   lifecycle: TraceLifecycle;
   summary: TraceSummary;
+  transition: TraceTransition | null;
   steps: [TraceStep, TraceStep, TraceStep, TraceStep, TraceStep];
 }
 
@@ -80,6 +92,23 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
     input.status ??
     (input.errorMessage ? 'error' : input.inference !== null ? 'done' : 'idle');
 
+  const transition: TraceTransition | null =
+    lifecycle === 'done' && input.previousInference && input.inference
+      ? (() => {
+          const fromSource = formatInferenceSource(input.previousInference.inferenceSource);
+          const toSource = formatInferenceSource(input.inference.inferenceSource);
+          return {
+            fromSource,
+            toSource,
+            fromMode: normalizeRequestedMode(input.previousInference.requestedMode) ?? 'UNKNOWN',
+            toMode: normalizeRequestedMode(input.inference.requestedMode) ?? 'UNKNOWN',
+            fromLatencyLabel: formatLatencyMs(input.previousInference.latencyMs),
+            toLatencyLabel: formatLatencyMs(input.inference.latencyMs),
+            label: fromSource + ' -> ' + toSource,
+          };
+        })()
+      : null;
+
   const summary: TraceSummary =
     input.inference !== null
       ? {
@@ -116,6 +145,7 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
     return {
       lifecycle,
       summary,
+      transition: null,
       steps: [
         { id: 'query', name: 'Query', status: 'done', detail: 'Submitted' },
         { id: 'retrieve', name: 'Retrieve', status: 'active', detail: 'Searching local chunks...' },
@@ -145,6 +175,7 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
     return {
       lifecycle,
       summary,
+      transition: null,
       steps: [
         { id: 'query', name: 'Query', status: 'done', detail: 'Submitted' },
         {
@@ -206,6 +237,7 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
     return {
       lifecycle,
       summary,
+      transition,
       steps: [
         { id: 'query', name: 'Query', status: 'done', detail: 'Submitted' },
         { id: 'retrieve', name: 'Retrieve', status: 'done', detail: retrieveDetail },
@@ -215,7 +247,7 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
           name: 'Model',
           status: 'done',
           detail: 'Mode: ' + (summary.requestedMode ?? 'UNKNOWN'),
-          meta: 'Source: ' + summary.sourceLabel,
+          meta: transition ? 'Transition: ' + transition.label : 'Source: ' + summary.sourceLabel,
         },
         {
           id: 'answer',
@@ -231,6 +263,7 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
   return {
     lifecycle: 'idle',
     summary,
+    transition: null,
     steps: [
       { id: 'query', name: 'Query', status: 'idle', detail: 'Idle' },
       { id: 'retrieve', name: 'Retrieve', status: 'idle', detail: 'Pending' },

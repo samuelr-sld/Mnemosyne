@@ -5,6 +5,7 @@ import {
   completeCapturePipeline,
   createInitialPipelineState,
   failCapturePipeline,
+  getCaptureButtonLabels,
   stageProgressPercent,
   validateCaptureUrl,
 } from './captureHelpers';
@@ -87,5 +88,39 @@ describe('classifyCaptureFile and validateCaptureUrl', () => {
     });
     expect(validateCaptureUrl('javascript:alert(1)').ok).toBe(false);
     expect(validateCaptureUrl('   ').ok).toBe(false);
+  });
+});
+
+describe('getCaptureButtonLabels', () => {
+  it('shows busy copy only on the active capture form so note capture never shows Saving link...', () => {
+    expect(getCaptureButtonLabels(null, 'note', null)).toEqual({
+      textLabel: 'Capture note',
+      fileLabel: 'Capture text file',
+      linkLabel: 'Save link',
+    });
+
+    expect(getCaptureButtonLabels(null, 'code', 'pdf')).toEqual({
+      textLabel: 'Capture code',
+      fileLabel: 'Capture PDF',
+      linkLabel: 'Save link',
+    });
+
+    expect(getCaptureButtonLabels('text', 'note', 'pdf')).toEqual({
+      textLabel: 'Running Shield...',
+      fileLabel: 'Capture PDF',
+      linkLabel: 'Save link',
+    });
+
+    expect(getCaptureButtonLabels('file', 'code', 'pdf')).toEqual({
+      textLabel: 'Capture code',
+      fileLabel: 'Capturing file...',
+      linkLabel: 'Save link',
+    });
+
+    expect(getCaptureButtonLabels('link', 'note', null)).toEqual({
+      textLabel: 'Capture note',
+      fileLabel: 'Capture text file',
+      linkLabel: 'Saving link...',
+    });
   });
 });
