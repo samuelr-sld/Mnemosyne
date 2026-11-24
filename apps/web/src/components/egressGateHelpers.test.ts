@@ -8,6 +8,7 @@ import {
   redactFindingsInText,
   redactTextRange,
   segmentPayloadPlaceholders,
+  segmentRehydratedText,
   segmentTextWithFindings,
 } from './egressGateHelpers';
 
@@ -254,5 +255,35 @@ describe('mock EgressService G6 lifecycle', () => {
         isBusy: false,
       }).canApprove
     ).toBe(false);
+  });
+});
+
+describe('segmentRehydratedText (G5 unknown placeholder markers)', () => {
+  it('returns plain text when there are no unknown placeholders and flags inline markers accurately', () => {
+    expect(
+      segmentRehydratedText({
+        text: 'Cloud synthesis referencing Juan Dela Cruz.',
+        unknownPlaceholders: [],
+      })
+    ).toEqual([
+      { text: 'Cloud synthesis referencing Juan Dela Cruz.', unknownPlaceholder: null },
+    ]);
+
+    const mixedText = 'Contact Juan Dela Cruz or [PERSON_99] and [EMAIL_99].';
+    const firstStart = mixedText.indexOf('[PERSON_99]');
+    const secondStart = mixedText.indexOf('[EMAIL_99]');
+    const segments = segmentRehydratedText({
+      text: mixedText,
+      unknownPlaceholders: [
+        { placeholder: '[EMAIL_99]', start: secondStart, end: secondStart + '[EMAIL_99]'.length },
+        { placeholder: '[PERSON_99]', start: firstStart, end: firstStart + '[PERSON_99]'.length },
+      ],
+    });
+
+    expect(segments.map((s) => s.text).join('')).toBe(mixedText);
+    expect(segments.filter((s) => s.unknownPlaceholder !== null).map((s) => s.text)).toEqual([
+      '[PERSON_99]',
+      '[EMAIL_99]',
+    ]);
   });
 });

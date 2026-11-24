@@ -9,9 +9,9 @@ import {
 } from 'react';
 import type {
   AskAnswer,
+  Citation,
   EgressPreview,
   EgressResult,
-  LocalStatus,
   MemoryItem,
 } from '@hybrid/contracts';
 import type { OnDeviceAIState } from '../../app/onDeviceAI';
@@ -21,9 +21,12 @@ import { EgressGatePreview, EgressResultView } from '../../components/EgressGate
 import { TracePanel } from '../trace/TracePanel';
 import {
   normalizeAskQuestion,
+  readCloudByDefaultPref,
+  resolveAskRoute,
   STARTER_QUESTIONS,
   summarizeAskMemories,
   uniqueCitedMemoryIds,
+  writeCloudByDefaultPref,
 } from './askHelpers';
 import { CitedChunksList } from './CitedChunksList';
 import { OnDeviceAIPanel } from './OnDeviceAIPanel';
@@ -36,24 +39,31 @@ interface AskViewProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-interface CloudAskStubState {
-  question: string;
-  reason: Exclude<LocalStatus, 'ready'> | 'local_error';
-  offlineAtSubmit: boolean;
-}
-
 interface AskTurn {
   id: string;
   turnNumber: number;
   question: string;
   askedAt: number;
-  localAnswer: AskAnswer;
+  localAnswer: AskAnswer | null;
+  cloudCitations: Citation[];
   cloudResult: EgressResult | null;
 }
 
 interface CloudGateState {
-  turnId: string;
+  mode: 'new_turn' | 'improve_turn';
+  turnId: string | null;
+  question: string;
+  citations: Citation[];
   preview: EgressPreview;
+}
+
+interface BlockedCloudAskState {
+  mode: 'new_turn' | 'improve_turn';
+  turnId: string | null;
+  question: string;
+  memoryIds: string[];
+  citations: Citation[];
+  flaggedMemoryIds: string[];
 }
 
 interface LocalAskErrorState {
@@ -73,9 +83,12 @@ export function AskView({
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [hasLoadedMemories, setHasLoadedMemories] = useState(false);
   const [turns, setTurns] = useState<AskTurn[]>([]);
+  const [cloudByDefault, setCloudByDefault] = useState<boolean>(() => readCloudByDefaultPref());
   const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
-  const [cloudAskStub, setCloudAskStub] = useState<CloudAskStubState | null>(null);
+  const [blockedCloudAsk, setBlockedCloudAsk] = useState<BlockedCloudAskState | null>(null);
+  const [cloudFlagAckChecked, setCloudFlagAckChecked] = useState(false);
   const [isAskingLocal, setIsAskingLocal] = useState(false);
+  const [isPreparingCloud, setIsPreparingCloud] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [lastLocalError, setLastLocalError] = useState<LocalAskErrorState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -123,18 +136,25 @@ export function AskView({
     }
   }, [initialAskQuery, onConsumeAskFragment]);
 
-  useEffect(() => {
-    if (onDeviceAI.status === 'ready') {
-      setCloudAskStub((prev) => (prev?.reason === 'local_error' ? prev : null));
-    }
-  }, [onDeviceAI.status]);
-
   const memoryById = useMemo(
     () => new Map(memories.map((item) => [item.id, item])),
     [memories]
   );
 
+  const memoryTitles = useMemo(
+    () => new Map(memories.map((item) => [item.id, item.title])),
+    [memories]
+  );
+
   const memorySummary = useMemo(() => summarizeAskMemories(memories), [memories]);
+
+  const routeTarget = resolveAskRoute({
+    localStatus: onDeviceAI.status,
+    cloudByDefault,
+    isOffline,
+  });
+
+  const isBusy = isAskingLocal || isPreparingCloud;
 
   function closeActiveCloudGate() {
     setCloudGate((prev) => {
@@ -145,20 +165,30 @@ export function AskView({
     });
   }
 
+  function handleToggleCloudDefault(checked: boolean) {
+    setCloudByDefault(checked);
+    writeCloudByDefaultPref(checked);
+  }
+
   function handleNewChat() {
     askSeqRef.current++;
     nextTurnNumberRef.current = 1;
     closeActiveCloudGate();
     ask.newConversation();
     setTurns([]);
-    setCloudAskStub(null);
+    setBlockedCloudAsk(null);
+    setCloudFlagAckChecked(false);
     setIsAskingLocal(false);
+    setIsPreparingCloud(false);
     setPendingQuestion(null);
     setLastLocalError(null);
     setErrorMsg(null);
   }
 
   async function runLocalAsk(questionOverride?: string) {
+    if (isBusy) {
+      return;
+    }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
     if (!trimmed) {
       setErrorMsg('Enter a question before asking.');
@@ -169,7 +199,8 @@ export function AskView({
     closeActiveCloudGate();
     setErrorMsg(null);
     setLastLocalError(null);
-    setCloudAskStub(null);
+    setBlockedCloudAsk(null);
+    setCloudFlagAckChecked(false);
     setPendingQuestion(trimmed);
     setIsAskingLocal(true);
 
@@ -185,6 +216,7 @@ export function AskView({
         question: trimmed,
         askedAt: Date.now(),
         localAnswer: res,
+        cloudCitations: [],
         cloudResult: null,
       };
       setTurns((prev) => [newTurn, ...prev]);
@@ -204,42 +236,155 @@ export function AskView({
     }
   }
 
-  function handleCloudAskStub(
-    reason?: CloudAskStubState['reason'],
-    questionOverride?: string
+  async function prepareCloudAskForNewTurn(
+    questionOverride?: string,
+    acknowledgedFlagged?: string[],
+    memoryIdsOverride?: string[],
+    citationsOverride?: Citation[]
   ) {
+    if (isBusy) {
+      return;
+    }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
     if (!trimmed) {
       setErrorMsg('Enter a question before asking.');
       return;
     }
-    const statusReason =
-      reason ??
-      (onDeviceAI.status === 'ready' || onDeviceAI.status === null
-        ? 'unavailable'
-        : onDeviceAI.status);
-    setErrorMsg(null);
+
+    const seq = ++askSeqRef.current;
     closeActiveCloudGate();
-    // P1-FE-03: stubbed until P2-FE-02 wires Cloud Ask through EgressService.prepare() and the Egress Gate modal.
-    setCloudAskStub({
-      question: trimmed,
-      reason: statusReason,
-      offlineAtSubmit: isOffline,
-    });
+    setErrorMsg(null);
+    setBlockedCloudAsk(null);
+    setCloudFlagAckChecked(false);
+    setPendingQuestion(trimmed);
+    setIsPreparingCloud(true);
+
+    try {
+      let citations = citationsOverride;
+      if (!citations) {
+        try {
+          citations = await ask.retrieve(trimmed);
+        } catch {
+          // Invariant 5 / BE EgressService handoff: if retrieval fails or returns empty, question-only cloud Ask still passes through the gate.
+          citations = [];
+        }
+      }
+      if (!mountedRef.current || seq !== askSeqRef.current) {
+        return;
+      }
+
+      const memoryIds = memoryIdsOverride ?? uniqueCitedMemoryIds(citations);
+      const prepared = await egress.prepare({
+        purpose: 'cloud_ask',
+        prompt: trimmed,
+        memoryIds,
+        acknowledgedFlagged,
+      });
+      if (!mountedRef.current || seq !== askSeqRef.current) {
+        return;
+      }
+
+      if (prepared.status === 'blocked') {
+        setBlockedCloudAsk({
+          mode: 'new_turn',
+          turnId: null,
+          question: trimmed,
+          memoryIds,
+          citations,
+          flaggedMemoryIds: prepared.flaggedMemoryIds,
+        });
+        return;
+      }
+
+      setCloudGate({
+        mode: 'new_turn',
+        turnId: null,
+        question: trimmed,
+        citations,
+        preview: prepared.preview,
+      });
+    } catch (err) {
+      if (!mountedRef.current || seq !== askSeqRef.current) {
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to prepare Cloud Ask gate.');
+    } finally {
+      if (mountedRef.current && seq === askSeqRef.current) {
+        setIsPreparingCloud(false);
+        setPendingQuestion(null);
+      }
+    }
+  }
+
+  async function handleImproveWithCloud(
+    turn: AskTurn,
+    acknowledgedFlagged?: string[],
+    memoryIdsOverride?: string[]
+  ) {
+    if (isBusy) {
+      return;
+    }
+    const seq = ++askSeqRef.current;
+    const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
+    const memoryIds = memoryIdsOverride ?? uniqueCitedMemoryIds(citations);
+
+    closeActiveCloudGate();
+    setErrorMsg(null);
+    setBlockedCloudAsk(null);
+    setCloudFlagAckChecked(false);
+    setIsPreparingCloud(true);
+
+    try {
+      const prepared = await egress.prepare({
+        purpose: 'cloud_ask',
+        prompt: turn.question,
+        memoryIds,
+        acknowledgedFlagged,
+      });
+      if (!mountedRef.current || seq !== askSeqRef.current) {
+        return;
+      }
+
+      if (prepared.status === 'blocked') {
+        setBlockedCloudAsk({
+          mode: 'improve_turn',
+          turnId: turn.id,
+          question: turn.question,
+          memoryIds,
+          citations,
+          flaggedMemoryIds: prepared.flaggedMemoryIds,
+        });
+        return;
+      }
+
+      setCloudGate({
+        mode: 'improve_turn',
+        turnId: turn.id,
+        question: turn.question,
+        citations,
+        preview: prepared.preview,
+      });
+    } catch (err) {
+      if (!mountedRef.current || seq !== askSeqRef.current) {
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Cloud Ask gate failed.');
+    } finally {
+      if (mountedRef.current && seq === askSeqRef.current) {
+        setIsPreparingCloud(false);
+      }
+    }
   }
 
   function submitCurrentQuestion() {
-    if (isAskingLocal) {
+    if (isBusy || routeTarget === 'checking') {
       return;
     }
-    if (onDeviceAI.status === 'ready') {
+    if (routeTarget === 'local' || routeTarget === 'local_fallback') {
       void runLocalAsk();
       return;
     }
-    if (onDeviceAI.status === null) {
-      return;
-    }
-    handleCloudAskStub(onDeviceAI.status);
+    void prepareCloudAskForNewTurn();
   }
 
   function handleSubmit(e: FormEvent) {
@@ -254,28 +399,47 @@ export function AskView({
     }
   }
 
-  async function handleCloudAsk(turnId: string, turnQuestion: string, memoryIds: string[]) {
-    setErrorMsg(null);
-    setCloudAskStub(null);
-    closeActiveCloudGate();
-    try {
-      const prepared = await egress.prepare({
-        purpose: 'cloud_ask',
-        prompt: turnQuestion,
-        memoryIds,
-      });
-      if (!mountedRef.current) {
-        return;
-      }
-      if (prepared.status === 'blocked') {
-        setErrorMsg('Blocked by flagged memories: ' + prepared.flaggedMemoryIds.join(', '));
-        return;
-      }
-      setCloudGate({ turnId, preview: prepared.preview });
-    } catch (err) {
-      if (mountedRef.current) {
-        setErrorMsg(err instanceof Error ? err.message : 'Cloud Ask gate failed.');
-      }
+  function handleAcknowledgeBlockedCloudAsk() {
+    if (!blockedCloudAsk || !cloudFlagAckChecked || isBusy) {
+      return;
+    }
+    const current = blockedCloudAsk;
+    if (current.mode === 'new_turn') {
+      void prepareCloudAskForNewTurn(
+        current.question,
+        current.flaggedMemoryIds,
+        current.memoryIds,
+        current.citations
+      );
+      return;
+    }
+    const targetTurn = turns.find((t) => t.id === current.turnId);
+    if (targetTurn) {
+      void handleImproveWithCloud(targetTurn, current.flaggedMemoryIds, current.memoryIds);
+    }
+  }
+
+  function handleSkipFlaggedInCloudAsk() {
+    if (!blockedCloudAsk || isBusy) {
+      return;
+    }
+    const current = blockedCloudAsk;
+    const flaggedSet = new Set(current.flaggedMemoryIds);
+    const cleanMemoryIds = current.memoryIds.filter((id) => !flaggedSet.has(id));
+    const cleanCitations = current.citations.filter((c) => !flaggedSet.has(c.memoryId));
+
+    if (current.mode === 'new_turn') {
+      void prepareCloudAskForNewTurn(
+        current.question,
+        undefined,
+        cleanMemoryIds,
+        cleanCitations
+      );
+      return;
+    }
+    const targetTurn = turns.find((t) => t.id === current.turnId);
+    if (targetTurn) {
+      void handleImproveWithCloud(targetTurn, undefined, cleanMemoryIds);
     }
   }
 
@@ -330,7 +494,7 @@ export function AskView({
           <span className="sr-only">Question</span>
           <textarea
             rows={2}
-            disabled={isAskingLocal}
+            disabled={isBusy}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={handleQuestionKeyDown}
@@ -339,7 +503,7 @@ export function AskView({
           />
         </label>
 
-        {turns.length === 0 && !isAskingLocal && memorySummary.eligibleCount > 0 && (
+        {turns.length === 0 && !isBusy && memorySummary.eligibleCount > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[11px] text-slate-400">Try:</span>
             {STARTER_QUESTIONS.map((starter) => (
@@ -357,12 +521,13 @@ export function AskView({
 
         {hasLoadedMemories &&
           turns.length === 0 &&
-          !isAskingLocal &&
+          !isBusy &&
           memorySummary.totalCount === 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
               <span>
                 Your local Vault is empty. Capture a note, code snippet, text file, or link first so
-                Ask can retrieve and cite your local chunks.
+                Ask can retrieve and cite your local chunks, or ask a question directly through the
+                Egress Gate.
               </span>
               <button
                 type="button"
@@ -374,9 +539,25 @@ export function AskView({
             </div>
           )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs">
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={cloudByDefault}
+              disabled={isBusy}
+              onChange={(e) => handleToggleCloudDefault(e.target.checked)}
+            />
+            <span>Use cloud answers by default</span>
+          </label>
+          <span className="text-[11px] text-slate-400">
+            Off by default (Nano-first). Cloud answers always scrub locally and open the Egress
+            Gate, falling back to Nano when offline.
+          </span>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {onDeviceAI.status === null && (
+            {routeTarget === 'checking' && (
               <button
                 type="button"
                 disabled
@@ -386,61 +567,61 @@ export function AskView({
               </button>
             )}
 
-            {onDeviceAI.status === 'ready' && (
-              <button
-                type="submit"
-                disabled={isAskingLocal}
-                className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-              >
-                {isAskingLocal ? 'Asking on-device...' : 'Ask on-device'}
-              </button>
-            )}
-
-            {onDeviceAI.status === 'unavailable' && (
+            {(routeTarget === 'local' || routeTarget === 'local_fallback') && (
               <>
                 <button
                   type="submit"
-                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+                  disabled={isBusy}
+                  className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
-                  Ask with cloud
+                  {isAskingLocal
+                    ? 'Asking on-device...'
+                    : routeTarget === 'local_fallback'
+                      ? 'Ask on-device (offline fallback)'
+                      : 'Ask on-device'}
                 </button>
-                <span className="text-xs text-slate-400">
-                  Local Ask is unavailable on this device. Cloud Ask routes through local scrubbing
-                  and the Egress gate (stubbed until P2-FE-02).
-                </span>
+                {routeTarget === 'local_fallback' && (
+                  <span className="text-xs text-amber-300">
+                    Offline: cloud-by-default is falling back to local Gemini Nano.
+                  </span>
+                )}
               </>
             )}
 
-            {onDeviceAI.status === 'needs_download' && (
+            {routeTarget === 'cloud' && (
               <>
                 <button
                   type="submit"
-                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+                  disabled={isBusy}
+                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                 >
-                  Ask with cloud
+                  {isPreparingCloud ? 'Preparing Egress Gate...' : 'Ask with cloud'}
                 </button>
-                <button
-                  type="button"
-                  disabled={onDeviceAI.isEnabling}
-                  onClick={() => void onDeviceAI.enableLocal()}
-                  className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-                >
-                  Enable on-device AI
-                </button>
-              </>
-            )}
 
-            {onDeviceAI.status === 'downloading' && (
-              <>
-                <button
-                  type="submit"
-                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-                >
-                  Ask with cloud
-                </button>
-                <span className="text-xs text-slate-400">
-                  On-device AI is downloading. You can use Ask with cloud in the meantime.
-                </span>
+                {onDeviceAI.status === 'needs_download' && (
+                  <button
+                    type="button"
+                    disabled={onDeviceAI.isEnabling || isBusy}
+                    onClick={() => void onDeviceAI.enableLocal()}
+                    className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Enable on-device AI
+                  </button>
+                )}
+
+                {onDeviceAI.status === 'unavailable' && (
+                  <span className="text-xs text-slate-400">
+                    Local Ask is unavailable on this device. Your question and retrieved chunks are
+                    scrubbed locally and opened in the Egress Gate before anything leaves.
+                  </span>
+                )}
+
+                {onDeviceAI.status === 'downloading' && (
+                  <span className="text-xs text-slate-400">
+                    On-device AI is downloading. You can use Ask with cloud through the Egress Gate
+                    in the meantime.
+                  </span>
+                )}
               </>
             )}
           </div>
@@ -458,18 +639,98 @@ export function AskView({
         >
           <p>{errorMsg}</p>
           {onDeviceAI.status === 'ready' && lastLocalError && (
-            <button
-              type="button"
-              onClick={() => handleCloudAskStub('local_error', lastLocalError.question)}
-              className="mt-2 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-            >
-              Ask with cloud
-            </button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling || isBusy}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setLastLocalError(null);
+                  void onDeviceAI.enableLocal();
+                }}
+                className="rounded-md border border-amber-400/50 bg-amber-900/40 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void prepareCloudAskForNewTurn(lastLocalError.question)}
+                className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                Ask with cloud
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {lastLocalError && !isAskingLocal && (
+      {blockedCloudAsk && (
+        <section
+          role="alert"
+          aria-label="Flagged memories acknowledgement for Cloud Ask"
+          className="space-y-3 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-100"
+        >
+          <div className="font-semibold text-rose-200">
+            Blocking acknowledgement required (Invariant 5 / G6)
+          </div>
+          <p className="text-rose-200/90">
+            Flagged memories with <span className="font-mono">injectionFlag === true</span> cannot
+            enter the Egress Gate without explicit acknowledgement:{' '}
+            <span className="font-mono">
+              {blockedCloudAsk.flaggedMemoryIds
+                .map((id) => {
+                  const title = memoryTitles.get(id);
+                  return title ? title + ' (' + id + ')' : id;
+                })
+                .join(', ')}
+            </span>
+          </p>
+          <label className="flex items-start gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={cloudFlagAckChecked}
+              onChange={(e) => setCloudFlagAckChecked(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I acknowledge these memories are flagged and want to review their sanitized copies in
+              the Egress Gate.
+            </span>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!cloudFlagAckChecked || isBusy}
+              onClick={handleAcknowledgeBlockedCloudAsk}
+              className="rounded-md bg-rose-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Acknowledge and open Egress Gate
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleSkipFlaggedInCloudAsk}
+              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            >
+              Ask without flagged memories
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                setBlockedCloudAsk(null);
+                setCloudFlagAckChecked(false);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
+      {lastLocalError && !isBusy && (
         <TracePanel
           title="Failed Local Ask Trace"
           inference={null}
@@ -480,188 +741,187 @@ export function AskView({
         />
       )}
 
-      {isAskingLocal && pendingQuestion && (
+      {isBusy && pendingQuestion && (
         <section
-          aria-label="Pending on-device Ask"
+          aria-label={isAskingLocal ? 'Pending on-device Ask' : 'Preparing Cloud Ask'}
           className="space-y-4 rounded-lg border border-sky-500/40 bg-slate-900/70 p-4"
         >
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-300">
-              Running on-device inference
+              {isAskingLocal ? 'Running on-device inference' : 'Scrubbing for Egress Gate'}
             </div>
             <p className="mt-1 text-sm text-slate-100">{pendingQuestion}</p>
             <p className="mt-1 text-xs text-slate-400">
-              Retrieving top-k local chunks and running{' '}
-              <span className="font-mono text-slate-200">ONLY_ON_DEVICE</span> inference...
+              {isAskingLocal ? (
+                <>
+                  Retrieving top-k local chunks and running{' '}
+                  <span className="font-mono text-slate-200">ONLY_ON_DEVICE</span> inference...
+                </>
+              ) : (
+                <>
+                  Retrieving eligible local chunks, scrubbing your question locally, and preparing
+                  the Egress Gate preview...
+                </>
+              )}
             </p>
           </div>
 
           <TracePanel
             inference={null}
             status="running"
-            pendingMode="ONLY_ON_DEVICE"
+            pendingMode={isAskingLocal ? 'ONLY_ON_DEVICE' : 'ONLY_IN_CLOUD'}
             isOffline={isOffline}
           />
         </section>
       )}
 
-      {cloudAskStub && (
-        <section
-          aria-label="Cloud Ask stub notice"
-          className="space-y-3 rounded-lg border border-sky-500/40 bg-slate-900/80 p-4 text-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-sky-300">
-              Ask with cloud (Egress Gate pending P2-FE-02)
-            </h3>
-            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[11px] text-sky-300">
-              stubbed: {cloudAskStub.reason}
-            </span>
-          </div>
+      {turns.map((turn) => {
+        const citedCount = turn.localAnswer
+          ? turn.localAnswer.citations.length
+          : turn.cloudCitations.length;
 
-          <div className="rounded border border-slate-800 bg-slate-950 p-3">
-            <div className="text-[11px] uppercase tracking-wide text-slate-400">
-              Queued question
-            </div>
-            <p className="mt-1 text-sm text-slate-100">{cloudAskStub.question}</p>
-          </div>
+        return (
+          <article
+            key={turn.id}
+            aria-label={'Ask turn ' + turn.turnNumber}
+            className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
+                  <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                    Turn #{turn.turnNumber}
+                  </span>
+                  <span>{new Date(turn.askedAt).toLocaleTimeString()}</span>
+                  {turn.localAnswer === null && (
+                    <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                      Cloud Ask (Egress gated)
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-medium text-slate-100">{turn.question}</p>
+              </div>
 
-          <p className="text-slate-300">
-            Nothing has been sent to the cloud. In P2-FE-02, <strong>Ask with cloud</strong> will
-            scrub your question locally, open the Egress gate preview and manual-redaction drawer,
-            and write an <span className="font-mono text-slate-200">egressLogs</span> entry before
-            sending on your approval.
-          </p>
-
-          {isOffline && (
-            <div className="rounded border border-amber-500/40 bg-amber-950/30 p-3 text-amber-200">
-              Browser is offline. Cloud Ask requires an internet connection once wired in P2-FE-02,
-              while Capture, Vault, and Safe Copy still work offline.
-            </div>
-          )}
-
-          <p className="font-medium text-slate-200">
-            Nothing leaves the device without local scrubbing and user approval.
-          </p>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setCloudAskStub(null)}
-              className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-            >
-              Dismiss
-            </button>
-            {onDeviceAI.status === 'needs_download' && (
               <button
                 type="button"
-                disabled={onDeviceAI.isEnabling}
-                onClick={() => void onDeviceAI.enableLocal()}
-                className="rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                disabled={isBusy}
+                onClick={() => void handleImproveWithCloud(turn)}
+                className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
               >
-                Enable on-device AI
+                {turn.cloudResult
+                  ? 'Re-run with cloud'
+                  : turn.localAnswer
+                    ? 'Improve with cloud'
+                    : 'Ask cloud again'}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onNavigate('capture')}
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              Open Capture
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('vault')}
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              Open Vault
-            </button>
-          </div>
-        </section>
-      )}
-
-      {turns.map((turn) => (
-        <article
-          key={turn.id}
-          aria-label={'Ask turn ' + turn.turnNumber}
-          className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-400">
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-                  Turn #{turn.turnNumber}
-                </span>
-                <span>{new Date(turn.askedAt).toLocaleTimeString()}</span>
-              </div>
-              <p className="text-sm font-medium text-slate-100">{turn.question}</p>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void handleCloudAsk(
-                  turn.id,
-                  turn.question,
-                  uniqueCitedMemoryIds(turn.localAnswer.citations)
-                )
-              }
-              className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
-            >
-              Improve with cloud
-            </button>
-          </div>
+            {turn.localAnswer && (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  On-Device Answer
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
+                  {turn.localAnswer.answer}
+                </p>
 
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-              On-Device Answer
-            </h3>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
-              {turn.localAnswer.answer}
-            </p>
+                <CitedChunksList
+                  citations={turn.localAnswer.citations}
+                  memoryById={memoryById}
+                  onNavigate={onNavigate}
+                />
+              </div>
+            )}
 
-            <CitedChunksList
-              citations={turn.localAnswer.citations}
-              memoryById={memoryById}
-              onNavigate={onNavigate}
-            />
-          </div>
+            {turn.cloudResult && (
+              <EgressResultView
+                result={turn.cloudResult}
+                isOffline={isOffline}
+                showTrace={false}
+              />
+            )}
 
-          <TracePanel
-            title="On-Device Trace"
-            inference={turn.localAnswer.inference}
-            citationCount={turn.localAnswer.citations.length}
-            isOffline={isOffline}
-          />
+            {turn.localAnswer === null && turn.cloudCitations.length > 0 && (
+              <CitedChunksList
+                citations={turn.cloudCitations}
+                memoryById={memoryById}
+                onNavigate={onNavigate}
+              />
+            )}
 
-          {cloudGate?.turnId === turn.id && (
-            <EgressGatePreview
-              preview={cloudGate.preview}
-              onPreviewUpdate={(next) =>
-                setCloudGate((prev) =>
-                  prev && prev.turnId === turn.id ? { ...prev, preview: next } : prev
-                )
-              }
-              onApproved={(res) => {
-                setCloudGate(null);
-                setTurns((prev) =>
-                  prev.map((item) =>
-                    item.id === turn.id ? { ...item, cloudResult: res } : item
-                  )
-                );
-              }}
-              onCancel={() => setCloudGate(null)}
-            />
-          )}
+            {turn.cloudResult ? (
+              <TracePanel
+                title={
+                  turn.localAnswer
+                    ? 'Trace Strip (ON_DEVICE -> IN_CLOUD)'
+                    : 'Cloud Ask Trace'
+                }
+                inference={turn.cloudResult.result}
+                previousInference={turn.localAnswer?.inference ?? null}
+                citationCount={citedCount}
+                redactedCount={turn.cloudResult.log.redactedCount}
+                isOffline={isOffline}
+              />
+            ) : (
+              turn.localAnswer && (
+                <TracePanel
+                  title="On-Device Trace"
+                  inference={turn.localAnswer.inference}
+                  citationCount={turn.localAnswer.citations.length}
+                  isOffline={isOffline}
+                />
+              )
+            )}
+          </article>
+        );
+      })}
 
-          {turn.cloudResult && (
-            <EgressResultView result={turn.cloudResult} isOffline={isOffline} />
-          )}
-        </article>
-      ))}
-
-      {turns.length === 0 && !isAskingLocal && !lastLocalError && (
+      {turns.length === 0 && !isBusy && !lastLocalError && (
         <TracePanel inference={null} status="idle" isOffline={isOffline} />
+      )}
+
+      {cloudGate && (
+        <EgressGatePreview
+          preview={cloudGate.preview}
+          purpose="cloud_ask"
+          isOffline={isOffline}
+          memoryTitles={memoryTitles}
+          questionRulesOnly={onDeviceAI.status !== 'ready'}
+          onPreviewUpdate={(next) =>
+            setCloudGate((prev) =>
+              prev && prev.preview.draftId === next.draftId ? { ...prev, preview: next } : prev
+            )
+          }
+          onApproved={(res) => {
+            const approvedGate = cloudGate;
+            setCloudGate(null);
+            setErrorMsg(null);
+            setLastLocalError(null);
+
+            if (approvedGate.mode === 'new_turn') {
+              const turnNumber = nextTurnNumberRef.current++;
+              const newTurn: AskTurn = {
+                id: 'turn-' + turnNumber + '-' + Date.now(),
+                turnNumber,
+                question: approvedGate.question,
+                askedAt: Date.now(),
+                localAnswer: null,
+                cloudCitations: approvedGate.citations,
+                cloudResult: res,
+              };
+              setTurns((prev) => [newTurn, ...prev]);
+              setQuestion('');
+              return;
+            }
+
+            setTurns((prev) =>
+              prev.map((item) =>
+                item.id === approvedGate.turnId ? { ...item, cloudResult: res } : item
+              )
+            );
+          }}
+          onCancel={() => setCloudGate(null)}
+        />
       )}
     </div>
   );

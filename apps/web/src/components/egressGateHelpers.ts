@@ -1,4 +1,4 @@
-import type { EgressPreview, Finding } from '@hybrid/contracts';
+import type { EgressPreview, Finding, RehydratedText } from '@hybrid/contracts';
 
 export interface CategoryCount {
   category: string;
@@ -281,4 +281,46 @@ export function redactFindingsInText(
     text: next,
     redactedCount: merged.length,
   };
+}
+
+export interface RehydratedSegment {
+  text: string;
+  unknownPlaceholder: RehydratedText['unknownPlaceholders'][number] | null;
+}
+
+/** Split re-hydrated cloud text into plain segments and flagged unknown-placeholder markers (G5). */
+export function segmentRehydratedText(answer: RehydratedText): RehydratedSegment[] {
+  const { text, unknownPlaceholders } = answer;
+  if (!text) {
+    return [];
+  }
+  if (unknownPlaceholders.length === 0) {
+    return [{ text, unknownPlaceholder: null }];
+  }
+
+  const sorted = [...unknownPlaceholders].sort(
+    (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start)
+  );
+  const segments: RehydratedSegment[] = [];
+  let cursor = 0;
+
+  for (const marker of sorted) {
+    const start = Math.max(cursor, Math.min(marker.start, text.length));
+    const end = Math.max(start, Math.min(marker.end, text.length));
+
+    if (start > cursor) {
+      segments.push({ text: text.slice(cursor, start), unknownPlaceholder: null });
+      cursor = start;
+    }
+    if (end > start) {
+      segments.push({ text: text.slice(start, end), unknownPlaceholder: marker });
+      cursor = end;
+    }
+  }
+
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor), unknownPlaceholder: null });
+  }
+
+  return segments;
 }

@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Citation, MemoryItem } from '@hybrid/contracts';
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
+  CLOUD_DEFAULT_STORAGE_KEY,
   enrichCitations,
   formatCitationScore,
+  readCloudByDefaultPref,
+  resolveAskRoute,
   summarizeAskMemories,
   truncateChunkText,
   uniqueCitedMemoryIds,
+  writeCloudByDefaultPref,
 } from './askHelpers';
 
 describe('formatCitationScore', () => {
@@ -101,5 +105,44 @@ describe('summarizeAskMemories and uniqueCitedMemoryIds', () => {
       { memoryId: 'mem-2', chunkIndex: 0, text: 'd', score: 0.7 },
     ];
     expect(uniqueCitedMemoryIds(citations)).toEqual(['mem-5', 'mem-1', 'mem-2']);
+  });
+});
+
+describe('resolveAskRoute and cloud-by-default preference (P2-FE-02)', () => {
+  it('routes Nano-first by default, falls back to Nano offline, and sends Nano-unavailable states to Egress Gate', () => {
+    expect(
+      resolveAskRoute({ localStatus: null, cloudByDefault: false, isOffline: false })
+    ).toBe('checking');
+
+    expect(
+      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: false })
+    ).toBe('local');
+    expect(
+      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: true })
+    ).toBe('local');
+
+    expect(
+      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: false })
+    ).toBe('cloud');
+    expect(
+      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: true })
+    ).toBe('local_fallback');
+
+    expect(
+      resolveAskRoute({ localStatus: 'unavailable', cloudByDefault: false, isOffline: false })
+    ).toBe('cloud');
+    expect(
+      resolveAskRoute({ localStatus: 'needs_download', cloudByDefault: false, isOffline: false })
+    ).toBe('cloud');
+    expect(
+      resolveAskRoute({ localStatus: 'downloading', cloudByDefault: false, isOffline: false })
+    ).toBe('cloud');
+  });
+
+  it('defaults cloud-by-default preference to false and handles missing storage safely', () => {
+    expect(CLOUD_DEFAULT_STORAGE_KEY).toBe('hybrid.ask.cloudByDefault');
+    expect(readCloudByDefaultPref()).toBe(false);
+    writeCloudByDefaultPref(true);
+    expect(readCloudByDefaultPref()).toBe(false);
   });
 });

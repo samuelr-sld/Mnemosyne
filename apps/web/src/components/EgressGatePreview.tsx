@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { EgressPreview, EgressRequest, EgressResult } from '@hybrid/contracts';
+import type {
+  EgressPreview,
+  EgressRequest,
+  EgressResult,
+  InferenceResult,
+} from '@hybrid/contracts';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
 import {
@@ -8,6 +13,7 @@ import {
   redactFindingsInText,
   redactTextRange,
   segmentPayloadPlaceholders,
+  segmentRehydratedText,
   segmentTextWithFindings,
 } from './egressGateHelpers';
 
@@ -19,6 +25,7 @@ export interface EgressGatePreviewProps {
   purpose?: EgressRequest['purpose'];
   isOffline?: boolean;
   memoryTitles?: ReadonlyMap<string, string>;
+  questionRulesOnly?: boolean;
 }
 
 function purposeBadgeLabel(purpose?: EgressRequest['purpose']): string {
@@ -39,6 +46,7 @@ export function EgressGatePreview({
   purpose,
   isOffline = false,
   memoryTitles,
+  questionRulesOnly = false,
 }: EgressGatePreviewProps) {
   const { egress } = useServices();
   const [draftText, setDraftText] = useState<string>(preview.payload);
@@ -305,6 +313,18 @@ export function EgressGatePreview({
             )}
           </section>
 
+          {questionRulesOnly && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
+              <div className="font-semibold text-amber-200">
+                Question scrubbed in rules_only mode
+              </div>
+              <p className="mt-1 text-amber-200/90">
+                Gemini Nano is not active on this device, so your question was scrubbed by local
+                rules alone. Review it carefully for names, addresses, or codenames before approving.
+              </p>
+            </div>
+          )}
+
           {preview.rulesOnlyMemoryIds.length > 0 && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
               <div className="font-semibold text-amber-200">
@@ -556,13 +576,23 @@ export function EgressGatePreview({
 
 export { EgressGatePreview as EgressGateModal };
 
+export interface EgressResultViewProps {
+  result: EgressResult;
+  isOffline: boolean;
+  showTrace?: boolean;
+  previousInference?: InferenceResult | null;
+  citationCount?: number;
+}
+
 export function EgressResultView({
   result,
   isOffline,
-}: {
-  result: EgressResult;
-  isOffline: boolean;
-}) {
+  showTrace = true,
+  previousInference = null,
+  citationCount,
+}: EgressResultViewProps) {
+  const answerSegments = segmentRehydratedText(result.answer);
+
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-emerald-500/40 bg-slate-900/80 p-4 text-xs">
@@ -572,21 +602,42 @@ export function EgressResultView({
             log {result.log.id} | {result.log.redactedCount} redacted
           </span>
         </div>
-        <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">{result.answer.text}</p>
+        <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
+          {answerSegments.map((seg, idx) =>
+            seg.unknownPlaceholder ? (
+              <mark
+                key={idx}
+                title="Unknown placeholder: absent from local entity registry (G5)"
+                className="mx-0.5 inline-flex items-baseline gap-1 rounded border border-amber-400/60 bg-amber-500/20 px-1 py-0.5 font-mono text-xs text-amber-200"
+              >
+                {seg.text}
+                <span className="font-sans text-[10px] font-semibold uppercase text-amber-300">
+                  unknown
+                </span>
+              </mark>
+            ) : (
+              <span key={idx}>{seg.text}</span>
+            )
+          )}
+        </p>
         {result.answer.unknownPlaceholders.length > 0 && (
           <div className="mt-3 rounded border border-amber-500/40 bg-amber-950/30 p-2.5 text-amber-200">
-            Unknown placeholder(s) returned by model:{' '}
+            Unknown placeholder(s) returned by model and kept un-hydrated locally (G5):{' '}
             <span className="font-mono">
               {result.answer.unknownPlaceholders.map((p) => p.placeholder).join(', ')}
             </span>
           </div>
         )}
       </div>
-      <TracePanel
-        inference={result.result}
-        redactedCount={result.log.redactedCount}
-        isOffline={isOffline}
-      />
+      {showTrace && (
+        <TracePanel
+          inference={result.result}
+          previousInference={previousInference}
+          citationCount={citationCount}
+          redactedCount={result.log.redactedCount}
+          isOffline={isOffline}
+        />
+      )}
     </div>
   );
 }

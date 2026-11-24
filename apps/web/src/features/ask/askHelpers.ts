@@ -1,4 +1,48 @@
-import type { Citation, MemoryItem } from '@hybrid/contracts';
+import type { Citation, LocalStatus, MemoryItem } from '@hybrid/contracts';
+
+export const CLOUD_DEFAULT_STORAGE_KEY = 'hybrid.ask.cloudByDefault';
+
+export type AskRouteTarget = 'checking' | 'local' | 'local_fallback' | 'cloud';
+
+export function readCloudByDefaultPref(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CLOUD_DEFAULT_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeCloudByDefaultPref(enabled: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(CLOUD_DEFAULT_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+/**
+ * Resolve how submitting a question routes under D17 and spec 4.4:
+ * - Nano ready + toggle off -> local
+ * - Nano ready + toggle on + online -> cloud (through Egress Gate)
+ * - Nano ready + toggle on + offline -> local_fallback (spec Table 8 row 4)
+ * - Nano unavailable / needs_download / downloading -> cloud (R14: through Egress Gate, no dead end)
+ */
+export function resolveAskRoute(input: {
+  localStatus: LocalStatus | null;
+  cloudByDefault: boolean;
+  isOffline: boolean;
+}): AskRouteTarget {
+  if (input.localStatus === null) {
+    return 'checking';
+  }
+  if (input.localStatus === 'ready') {
+    if (!input.cloudByDefault) {
+      return 'local';
+    }
+    return input.isOffline ? 'local_fallback' : 'cloud';
+  }
+  return 'cloud';
+}
 
 export const CHUNK_PREVIEW_LIMIT = 260;
 
