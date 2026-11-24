@@ -1,0 +1,51 @@
+import type { EgressLog, EgressService, SafeCopyResult, SynthesizeService } from '@hybrid/contracts';
+import { mintSanitized } from '@hybrid/shield';
+import type { HybridDb } from '../memory/db';
+
+// Synthesize and Safe Copy (spec 4.5, P2-BE-04 scope kept to what the wiring needs). Synthesize is the Egress gate with the
+// synthesis instruction applied; Safe Copy copies sanitized text to the clipboard and logs it. Nothing here calls a model.
+
+export interface SynthesizeDeps {
+  db: HybridDb;
+  egress: EgressService;
+  isOnline?: () => boolean;
+}
+
+const SYSTEM = 'You combine the user\'s notes into one clear answer. Keep every [PLACEHOLDER] token exactly as written. ';
+
+export function createSynthesizeService({ db, egress, isOnline = () => navigator.onLine }: SynthesizeDeps): SynthesizeService {
+  return {
+    async prepare(memoryIds, instruction, acknowledgedFlagged) {
+      if (!isOnline()) throw new Error('Synthesize is disabled while offline.');
+      return egress.prepare({ purpose: 'synthesis', prompt: SYSTEM + instruction, memoryIds, acknowledgedFlagged });
+    },
+
+    async safeCopy(memoryIds, acknowledgedFlagged): Promise<SafeCopyResult> {
+      const rows = await db.memories.bulkGet(memoryIds);
+      const missing = memoryIds.filter((_, i) => !rows[i]);
+      if (missing.length) throw new Error('Unknown memories: ' + missing.join(', '));
+      const memories = rows.map((m) => m!);
+      const flaggedMemoryIds = memories.filter((m) => m.injectionFlag && !(acknowledgedFlagged ?? []).includes(m.id)).map((m) => m.id);
+      if (flaggedMemoryIds.length) return { status: 'blocked', flaggedMemoryIds };
+      // G6: the stored text is re-scanned, so a rule added after capture still applies. A hit stops the copy instead of
+      // silently editing the text; the memory needs re-capturing.
+      const minted = mintSanitized(memories.map((m) => m.sanitizedText).join('\n\n'));
+      if (!minted.ok) throw new Error('safe copy: hard-tier match left in stored text: ' + minted.findings.map((f) => f.category).join(', '));
+      const found = minted.text.match(/\[[A-Z][A-Z_]*_\d+\]/g) ?? [];
+      const rowsFor = await db.entities.bulkGet([...new Set(found)]);
+      const log: EgressLog = {
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+        purpose: 'safe_copy',
+        memoryIds,
+        payload: minted.text,
+        redactedCount: found.length,
+        categories: [...new Set(rowsFor.filter((r) => r).map((r) => r!.category))],
+        requestedMode: 'NONE',
+        inferenceSource: null,
+      };
+      await db.egressLogs.add(log);
+      return { status: 'ready', text: minted.text, log };
+    },
+  };
+}

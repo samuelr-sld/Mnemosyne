@@ -1,28 +1,48 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAI, GoogleAIBackend, type AI } from 'firebase/ai';
 
 const env = import.meta.env;
 
+const firebaseConfig = () => ({
+  apiKey: env.VITE_FIREBASE_API_KEY,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
+});
+
+// On-device path: the default app, no App Check, so offline Ask makes no request (G2, invariant 7).
 let ai: AI | undefined;
 export function getAi(): AI {
-  ai ??= getAI(
-    initializeApp({
-      apiKey: env.VITE_FIREBASE_API_KEY,
-      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: env.VITE_FIREBASE_PROJECT_ID,
-      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-      appId: env.VITE_FIREBASE_APP_ID,
-    }),
-    { backend: new GoogleAIBackend() },
-  );
+  ai ??= getAI(initializeApp(firebaseConfig()), { backend: new GoogleAIBackend() });
   return ai;
 }
 
-// G2: lazy singleton, called only from runCloudCapable so offline Ask never needs a token.
-// shortcut: stub, no token is requested yet. Wire reCAPTCHA Enterprise / the debug token here (P3 deploy)
-// and verify ordering against the first getAI() call.
-let appCheck: Promise<void> | undefined;
-export function ensureAppCheck(): Promise<void> {
-  return (appCheck ??= Promise.resolve());
+// G2: the cloud path runs on a SECOND FirebaseApp so App Check exists only once a cloud call is really needed.
+// Why a second app: initializeAppCheck loads reCAPTCHA from google.com, and getAI() captures the App Check provider when
+// the AI instance is first created, so an instance made before App Check (the on-device one) would send no token.
+// Here the order is fixed by construction: app, then App Check, then getAI. Called only from runCloudCapable and, to warm
+// the token, when the Egress gate opens while online. A failure is not cached, so the next call retries.
+let cloud: Promise<AI> | undefined;
+export function ensureAppCheck(): Promise<AI> {
+  cloud ??= setupCloud().catch((e) => {
+    cloud = undefined;
+    throw e;
+  });
+  return cloud;
+}
+
+async function setupCloud(): Promise<AI> {
+  const siteKey = env.VITE_RECAPTCHA_SITE_KEY;
+  if (!siteKey) throw new Error('App Check is not configured (VITE_RECAPTCHA_SITE_KEY is empty), so cloud calls are disabled.');
+  // Local development: the SDK prints a debug token once; register it in the console. A fixed one can come from .env.local.
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = env.VITE_APPCHECK_DEBUG_TOKEN || true;
+  }
+  const app: FirebaseApp = initializeApp(firebaseConfig(), 'cloud');
+  const appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
+  await getToken(appCheck); // warms the token and fails here, not mid-request, when the console setup is wrong
+  return getAI(app, { backend: new GoogleAIBackend(), useLimitedUseAppCheckTokens: true });
 }

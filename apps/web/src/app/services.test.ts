@@ -22,8 +22,8 @@ describe('app/services real-service switch (P1-FE-05)', () => {
     expect(typeof services.ask.askLocal).toBe('function');
     expect(typeof services.ask.newConversation).toBe('function');
 
-    expect(services.egress).toBe(mockServices.egress);
-    expect(services.synthesize).toBe(mockServices.synthesize);
+    expect(services.egress).not.toBe(mockServices.egress); // real since P2-BE-03
+    expect(services.synthesize).not.toBe(mockServices.synthesize);
     expect(services.inbox).toBe(mockServices.inbox);
     expect(services.graph).toBe(mockServices.graph);
   });
