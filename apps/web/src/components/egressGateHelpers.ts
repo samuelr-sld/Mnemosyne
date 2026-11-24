@@ -1,0 +1,284 @@
+import type { EgressPreview, Finding } from '@hybrid/contracts';
+
+export interface CategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface ComputeEgressGateStateInput {
+  preview: EgressPreview;
+  draftText: string;
+  isBusy: boolean;
+  isOffline?: boolean;
+}
+
+export interface EgressGateState {
+  hasUnresolved: boolean;
+  needsRescan: boolean;
+  isEmptyPayload: boolean;
+  isOfflineBlocked: boolean;
+  canApprove: boolean;
+  canRescan: boolean;
+  canRevert: boolean;
+  approveDisabledReason: string | null;
+  sortedCategories: CategoryCount[];
+  sortedUnresolved: Finding[];
+}
+
+export interface PayloadSegment {
+  text: string;
+  isPlaceholder: boolean;
+}
+
+export interface TextFindingSegment {
+  text: string;
+  finding: Finding | null;
+  findingIndex: number | null;
+}
+
+export interface RedactRangeResult {
+  text: string;
+  changed: boolean;
+  cursorPos: number;
+}
+
+export interface RedactFindingsResult {
+  text: string;
+  redactedCount: number;
+}
+
+const PLACEHOLDER_REGEX = /\[(?:[A-Z][A-Z0-9_]*_\d+|REDACTED)\]/g;
+
+/** Sort findings in canonical G4 order: start ascending, then length descending. */
+export function sortFindingsG4(findings: readonly Finding[]): Finding[] {
+  return [...findings].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+}
+
+/** Derive Egress Gate button states, warnings, and sorted counts from current draft state. */
+export function computeEgressGateState({
+  preview,
+  draftText,
+  isBusy,
+  isOffline = false,
+}: ComputeEgressGateStateInput): EgressGateState {
+  const hasUnresolved = preview.unresolved.length > 0;
+  const needsRescan = draftText !== preview.payload;
+  const isEmptyPayload = preview.payload.trim().length === 0;
+  const isOfflineBlocked = Boolean(isOffline);
+
+  const canApprove =
+    !isBusy && !hasUnresolved && !needsRescan && !isEmptyPayload && !isOfflineBlocked;
+  const canRescan = !isBusy && (needsRescan || hasUnresolved);
+  const canRevert = !isBusy && (needsRescan || hasUnresolved);
+
+  let approveDisabledReason: string | null = null;
+  if (isBusy) {
+    approveDisabledReason = 'Processing request...';
+  } else if (hasUnresolved) {
+    const count = preview.unresolved.length;
+    approveDisabledReason =
+      'Resolve ' +
+      count +
+      ' re-scan finding' +
+      (count === 1 ? '' : 's') +
+      ' and re-scan before approving.';
+  } else if (needsRescan) {
+    approveDisabledReason = 'Re-scan your edited text before approving.';
+  } else if (isEmptyPayload) {
+    approveDisabledReason = 'Outbound payload is empty.';
+  } else if (isOfflineBlocked) {
+    approveDisabledReason = 'Browser is offline. Cloud calls require an internet connection.';
+  }
+
+  const sortedCategories: CategoryCount[] = Object.entries(preview.categoryCounts)
+    .filter(([, count]) => count > 0)
+    .map(([category, count]) => ({ category, count }))
+    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+
+  return {
+    hasUnresolved,
+    needsRescan,
+    isEmptyPayload,
+    isOfflineBlocked,
+    canApprove,
+    canRescan,
+    canRevert,
+    approveDisabledReason,
+    sortedCategories,
+    sortedUnresolved: sortFindingsG4(preview.unresolved),
+  };
+}
+
+function isEscapedAt(text: string, index: number): boolean {
+  let slashes = 0;
+  while (index - 1 - slashes >= 0 && text[index - 1 - slashes] === '\\') {
+    slashes++;
+  }
+  return slashes % 2 === 1;
+}
+
+/**
+ * Split a sanitized outbound payload into plain text and placeholder tokens,
+ * treating G5 backslash-escaped literal placeholders as plain text.
+ */
+export function segmentPayloadPlaceholders(payload: string): PayloadSegment[] {
+  if (!payload) {
+    return [];
+  }
+
+  const segments: PayloadSegment[] = [];
+  const regex = new RegExp(PLACEHOLDER_REGEX.source, 'g');
+  let cursor = 0;
+  let match: RegExpExecArray | null = regex.exec(payload);
+
+  while (match !== null) {
+    if (isEscapedAt(payload, match.index)) {
+      match = regex.exec(payload);
+      continue;
+    }
+
+    if (match.index > cursor) {
+      segments.push({ text: payload.slice(cursor, match.index), isPlaceholder: false });
+    }
+    const token = match[0];
+    segments.push({ text: token, isPlaceholder: true });
+    cursor = match.index + token.length;
+    match = regex.exec(payload);
+  }
+
+  if (cursor < payload.length) {
+    segments.push({ text: payload.slice(cursor), isPlaceholder: false });
+  }
+
+  return segments;
+}
+
+/** Split text into plain and highlighted segments aligned to UTF-16 Finding offsets. */
+export function segmentTextWithFindings(
+  text: string,
+  findings: readonly Finding[]
+): TextFindingSegment[] {
+  if (!text) {
+    return [];
+  }
+  if (findings.length === 0) {
+    return [{ text, finding: null, findingIndex: null }];
+  }
+
+  const sorted = sortFindingsG4(findings);
+  const segments: TextFindingSegment[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const f = sorted[i];
+    const start = Math.max(cursor, Math.min(f.start, text.length));
+    const end = Math.max(start, Math.min(f.end, text.length));
+
+    if (start > cursor) {
+      segments.push({
+        text: text.slice(cursor, start),
+        finding: null,
+        findingIndex: null,
+      });
+      cursor = start;
+    }
+    if (end > start) {
+      segments.push({
+        text: text.slice(start, end),
+        finding: f,
+        findingIndex: i,
+      });
+      cursor = end;
+    }
+  }
+
+  if (cursor < text.length) {
+    segments.push({
+      text: text.slice(cursor),
+      finding: null,
+      findingIndex: null,
+    });
+  }
+
+  return segments;
+}
+
+/** Extract a compact single-line snippet for a Finding within text. */
+export function extractFindingSnippet(text: string, finding: Finding, maxLen = 48): string {
+  const start = Math.max(0, Math.min(finding.start, text.length));
+  const end = Math.max(start, Math.min(finding.end, text.length));
+  const collapsed = text.slice(start, end).replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= maxLen) {
+    return collapsed;
+  }
+  if (maxLen <= 3) {
+    return collapsed.slice(0, Math.max(0, maxLen));
+  }
+  return collapsed.slice(0, maxLen - 3).trimEnd() + '...';
+}
+
+/** Replace a selected range in text with a manual redaction token. */
+export function redactTextRange(
+  text: string,
+  start: number,
+  end: number,
+  token = '[REDACTED]'
+): RedactRangeResult {
+  const clampedStart = Math.max(0, Math.min(start, text.length));
+  const clampedEnd = Math.max(clampedStart, Math.min(end, text.length));
+  if (clampedEnd <= clampedStart) {
+    return { text, changed: false, cursorPos: clampedStart };
+  }
+
+  const next = text.slice(0, clampedStart) + token + text.slice(clampedEnd);
+  return {
+    text: next,
+    changed: true,
+    cursorPos: clampedStart + token.length,
+  };
+}
+
+/** Replace all finding spans (merging overlapping spans) with a manual redaction token. */
+export function redactFindingsInText(
+  text: string,
+  findings: readonly Finding[],
+  token = '[REDACTED]'
+): RedactFindingsResult {
+  if (!text || findings.length === 0) {
+    return { text, redactedCount: 0 };
+  }
+
+  const clamped = sortFindingsG4(findings)
+    .map((f) => ({
+      start: Math.max(0, Math.min(f.start, text.length)),
+      end: Math.max(0, Math.min(f.end, text.length)),
+    }))
+    .filter((span) => span.end > span.start);
+
+  if (clamped.length === 0) {
+    return { text, redactedCount: 0 };
+  }
+
+  const merged: { start: number; end: number }[] = [];
+  for (const span of clamped) {
+    const prev = merged[merged.length - 1];
+    if (!prev || span.start >= prev.end) {
+      merged.push({ start: span.start, end: span.end });
+    } else if (span.end > prev.end) {
+      prev.end = span.end;
+    }
+  }
+
+  let next = '';
+  let cursor = 0;
+  for (const span of merged) {
+    next += text.slice(cursor, span.start) + token;
+    cursor = span.end;
+  }
+  next += text.slice(cursor);
+
+  return {
+    text: next,
+    redactedCount: merged.length,
+  };
+}

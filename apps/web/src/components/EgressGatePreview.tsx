@@ -1,13 +1,34 @@
-import { useEffect, useState } from 'react';
-import type { EgressPreview, EgressResult } from '@hybrid/contracts';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { EgressPreview, EgressRequest, EgressResult } from '@hybrid/contracts';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
+import {
+  computeEgressGateState,
+  extractFindingSnippet,
+  redactFindingsInText,
+  redactTextRange,
+  segmentPayloadPlaceholders,
+  segmentTextWithFindings,
+} from './egressGateHelpers';
 
-interface EgressGatePreviewProps {
+export interface EgressGatePreviewProps {
   preview: EgressPreview;
   onPreviewUpdate: (next: EgressPreview) => void;
   onApproved: (result: EgressResult) => void;
   onCancel: () => void;
+  purpose?: EgressRequest['purpose'];
+  isOffline?: boolean;
+  memoryTitles?: ReadonlyMap<string, string>;
+}
+
+function purposeBadgeLabel(purpose?: EgressRequest['purpose']): string {
+  if (purpose === 'cloud_ask') {
+    return 'Cloud Ask';
+  }
+  if (purpose === 'synthesis') {
+    return 'Cloud Synthesis';
+  }
+  return 'Cloud Egress';
 }
 
 export function EgressGatePreview({
@@ -15,142 +36,525 @@ export function EgressGatePreview({
   onPreviewUpdate,
   onApproved,
   onCancel,
+  purpose,
+  isOffline = false,
+  memoryTitles,
 }: EgressGatePreviewProps) {
   const { egress } = useServices();
   const [draftText, setDraftText] = useState<string>(preview.payload);
+  const [lastScannedText, setLastScannedText] = useState<string>(preview.payload);
+  const [selectionRange, setSelectionRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 0,
+  });
+  const [lastScanNote, setLastScanNote] = useState<string | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'rescan' | 'approve' | null>(null);
+
+  const mountedRef = useRef(true);
+  const opSeqRef = useRef(0);
+  const prevDraftIdRef = useRef(preview.draftId);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    setDraftText(preview.payload);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevDraftIdRef.current !== preview.draftId) {
+      prevDraftIdRef.current = preview.draftId;
+      setDraftText(preview.payload);
+      setLastScannedText(preview.payload);
+      setSelectionRange({ start: 0, end: 0 });
+      setLastScanNote(null);
+      setGateError(null);
+    }
   }, [preview.draftId, preview.payload]);
 
-  async function handleRescanEdit() {
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  const isBusy = busyAction !== null;
+
+  const handleCancel = useCallback(() => {
+    if (isBusy) {
+      return;
+    }
+    opSeqRef.current++;
+    egress.cancel(preview.draftId);
+    onCancel();
+  }, [egress, isBusy, onCancel, preview.draftId]);
+
+  useEffect(() => {
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape' && !isBusy) {
+        e.preventDefault();
+        handleCancel();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCancel, isBusy]);
+
+  const gateState = useMemo(
+    () =>
+      computeEgressGateState({
+        preview,
+        draftText,
+        isBusy,
+        isOffline,
+      }),
+    [preview, draftText, isBusy, isOffline]
+  );
+
+  const payloadSegments = useMemo(
+    () => segmentPayloadPlaceholders(preview.payload),
+    [preview.payload]
+  );
+
+  const unresolvedSegments = useMemo(
+    () =>
+      gateState.hasUnresolved
+        ? segmentTextWithFindings(lastScannedText, gateState.sortedUnresolved)
+        : [],
+    [gateState.hasUnresolved, gateState.sortedUnresolved, lastScannedText]
+  );
+
+  async function runRescan(nextText: string) {
+    if (isBusy) {
+      return;
+    }
+    const seq = ++opSeqRef.current;
+    setDraftText(nextText);
     setGateError(null);
-    setIsBusy(true);
+    setLastScanNote(null);
+    setBusyAction('rescan');
+
     try {
-      const updated = await egress.edit(preview.draftId, draftText);
+      const updated = await egress.edit(preview.draftId, nextText);
+      if (!mountedRef.current || seq !== opSeqRef.current) {
+        return;
+      }
+      setLastScannedText(nextText);
       onPreviewUpdate(updated);
+      if (updated.unresolved.length === 0) {
+        setLastScanNote('Re-scan clean. Outbound payload updated and ready for approval.');
+      }
     } catch (err) {
+      if (!mountedRef.current || seq !== opSeqRef.current) {
+        return;
+      }
       setGateError(err instanceof Error ? err.message : 'Re-scan failed.');
     } finally {
-      setIsBusy(false);
+      if (mountedRef.current && seq === opSeqRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
   async function handleApprove() {
+    if (!gateState.canApprove) {
+      return;
+    }
+    const seq = ++opSeqRef.current;
     setGateError(null);
-    setIsBusy(true);
+    setBusyAction('approve');
+
     try {
       const result = await egress.approve(preview.draftId);
+      if (!mountedRef.current || seq !== opSeqRef.current) {
+        return;
+      }
       onApproved(result);
     } catch (err) {
+      if (!mountedRef.current || seq !== opSeqRef.current) {
+        return;
+      }
       setGateError(err instanceof Error ? err.message : 'Egress approval failed.');
     } finally {
-      setIsBusy(false);
+      if (mountedRef.current && seq === opSeqRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
-  const hasUnresolved = preview.unresolved.length > 0;
+  function syncSelectionFromTextarea() {
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    setSelectionRange({ start: el.selectionStart, end: el.selectionEnd });
+  }
+
+  function handleManualRedactSelection() {
+    if (isBusy) {
+      return;
+    }
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : selectionRange.start;
+    const end = el ? el.selectionEnd : selectionRange.end;
+    const redacted = redactTextRange(draftText, start, end);
+    if (!redacted.changed) {
+      return;
+    }
+
+    setDraftText(redacted.text);
+    setLastScanNote(null);
+    setGateError(null);
+    setSelectionRange({ start: redacted.cursorPos, end: redacted.cursorPos });
+
+    requestAnimationFrame(() => {
+      if (mountedRef.current && textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(redacted.cursorPos, redacted.cursorPos);
+      }
+    });
+  }
+
+  function handleRedactFindingsAndRescan() {
+    if (isBusy || !gateState.hasUnresolved) {
+      return;
+    }
+    const { text } = redactFindingsInText(draftText, gateState.sortedUnresolved);
+    void runRescan(text);
+  }
+
+  function handleEditorKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && gateState.canRescan) {
+      e.preventDefault();
+      void runRescan(draftText);
+    }
+  }
+
+  const hasSelection = selectionRange.end > selectionRange.start;
 
   return (
-    <div className="space-y-4 rounded-lg border border-sky-500/40 bg-slate-900/90 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-sky-300">Egress Gate Preview</h3>
-          <p className="text-xs text-slate-400">
-            Draft <span className="font-mono">{preview.draftId}</span> |{' '}
-            {preview.redactedCount} redaction(s)
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            egress.cancel(preview.draftId);
-            onCancel();
-          }}
-          className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-        >
-          Cancel
-        </button>
-      </div>
-
-      {Object.keys(preview.categoryCounts).length > 0 && (
-        <div className="flex flex-wrap gap-2 text-xs">
-          {Object.entries(preview.categoryCounts).map(([cat, count]) => (
-            <span key={cat} className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
-              {cat}: {count}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {preview.rulesOnlyMemoryIds.length > 0 && (
-        <div className="rounded border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
-          Warning: rules_only memories included ({preview.rulesOnlyMemoryIds.join(', ')}). Review
-          the outbound text carefully before approving.
-        </div>
-      )}
-
-      <div className="space-y-1 text-xs">
-        <div className="text-slate-300">Last clean minted payload (outbound):</div>
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-emerald-200">
-          {preview.payload}
-        </pre>
-      </div>
-
-      <label className="block space-y-1 text-xs">
-        <span className="text-slate-300">Edit outbound text (re-scanned before re-minting)</span>
-        <textarea
-          rows={4}
-          value={draftText}
-          onChange={(e) => setDraftText(e.target.value)}
-          className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-        />
-      </label>
-
-      {hasUnresolved && (
-        <div className="rounded border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
-          <div className="font-semibold">
-            Unresolved re-scan findings ({preview.unresolved.length}): Approve and Send is disabled.
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          handleCancel();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="egress-gate-title"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-sky-500/40 bg-slate-900 shadow-2xl shadow-slate-950"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-5 py-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="egress-gate-title" className="text-base font-semibold text-sky-300">
+                Egress Gate Approval
+              </h3>
+              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-200">
+                {purposeBadgeLabel(purpose)}
+              </span>
+            </div>
+            <p className="font-mono text-xs text-slate-400">
+              draft {preview.draftId} | {preview.redactedCount} automated redaction
+              {preview.redactedCount === 1 ? '' : 's'} | {preview.payload.length} outbound chars
+            </p>
           </div>
-          <ul className="mt-1 list-inside list-disc font-mono">
-            {preview.unresolved.map((f, idx) => (
-              <li key={idx}>
-                {f.category} ({f.tier}, [{f.start}..{f.end}])
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
-      {gateError && (
-        <div className="rounded border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
-          {gateError}
-        </div>
-      )}
+          <button
+            type="button"
+            aria-label="Close Egress Gate modal"
+            disabled={isBusy}
+            onClick={handleCancel}
+            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            Close
+          </button>
+        </header>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => void handleRescanEdit()}
-          className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-        >
-          Re-scan edited text
-        </button>
-        <button
-          type="button"
-          disabled={isBusy || hasUnresolved}
-          onClick={() => void handleApprove()}
-          className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Approve and Send
-        </button>
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs text-slate-300">
+            Nothing leaves the device without local scrubbing and user approval.
+          </div>
+
+          <section aria-label="Redaction counts by category" className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              Scrubbed Categories
+            </div>
+            {gateState.sortedCategories.length > 0 ? (
+              <div className="flex flex-wrap gap-2 text-xs">
+                {gateState.sortedCategories.map((item) => (
+                  <span
+                    key={item.category}
+                    className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 font-mono text-slate-200"
+                  >
+                    {item.category}: {item.count}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="inline-block rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-400">
+                0 automated redactions
+              </span>
+            )}
+          </section>
+
+          {preview.rulesOnlyMemoryIds.length > 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
+              <div className="font-semibold text-amber-200">
+                Rules-only protection warning ({preview.rulesOnlyMemoryIds.length} memor
+                {preview.rulesOnlyMemoryIds.length === 1 ? 'y' : 'ies'})
+              </div>
+              <p className="mt-1 text-amber-200/90">
+                The on-device Gemini Nano entity pass did not run on:{' '}
+                <span className="font-mono">
+                  {preview.rulesOnlyMemoryIds
+                    .map((id) => {
+                      const title = memoryTitles?.get(id);
+                      return title ? title + ' (' + id + ')' : id;
+                    })
+                    .join(', ')}
+                </span>
+                . Secrets, contacts, IDs, and addresses were scrubbed by rules, while unstructured
+                names or project codenames should be reviewed and redacted manually below before
+                sending.
+              </p>
+            </div>
+          )}
+
+          {gateState.hasUnresolved && (
+            <section
+              role="alert"
+              aria-label="Unresolved re-scan findings"
+              className="space-y-3 rounded-lg border border-rose-500/50 bg-rose-950/35 p-4 text-xs text-rose-100"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-rose-200">
+                  Unresolved re-scan findings ({preview.unresolved.length}): Approve and Send is
+                  disabled.
+                </div>
+                {draftText === lastScannedText && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleRedactFindingsAndRescan}
+                    className="rounded-md border border-rose-400/60 bg-rose-900/50 px-2.5 py-1 text-xs font-semibold text-rose-100 hover:bg-rose-800/60 disabled:opacity-50"
+                  >
+                    Redact findings & re-scan
+                  </button>
+                )}
+              </div>
+
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded border border-rose-500/40 bg-slate-950 p-2.5 font-mono text-xs text-slate-200">
+                {unresolvedSegments.map((seg, idx) =>
+                  seg.finding ? (
+                    <mark
+                      key={idx}
+                      title={
+                        seg.finding.category +
+                        ' (' +
+                        seg.finding.tier +
+                        ', [' +
+                        seg.finding.start +
+                        '..' +
+                        seg.finding.end +
+                        '])'
+                      }
+                      className="rounded bg-rose-500/35 px-0.5 text-rose-100 ring-1 ring-rose-400/70"
+                    >
+                      {seg.text}
+                    </mark>
+                  ) : (
+                    <span key={idx}>{seg.text}</span>
+                  )
+                )}
+              </pre>
+
+              <ul className="space-y-1 font-mono text-[11px] text-rose-200">
+                {gateState.sortedUnresolved.map((f, idx) => {
+                  const snippet = extractFindingSnippet(lastScannedText, f);
+                  return (
+                    <li key={idx}>
+                      {f.category} ({f.tier}, {f.source}, [{f.start}..{f.end}])
+                      {snippet ? ': "' + snippet + '"' : ''}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          <section aria-label="Exact outbound payload" className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-200">
+                Exact outbound payload (last clean mint)
+              </span>
+              {gateState.hasUnresolved ? (
+                <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
+                  Blocked by findings
+                </span>
+              ) : gateState.needsRescan ? (
+                <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                  Re-scan required
+                </span>
+              ) : (
+                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                  Ready to send
+                </span>
+              )}
+            </div>
+
+            <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200">
+              {payloadSegments.length === 0
+                ? '(empty payload)'
+                : payloadSegments.map((seg, idx) =>
+                    seg.isPlaceholder ? (
+                      <span
+                        key={idx}
+                        className="rounded bg-emerald-500/20 px-1 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40"
+                      >
+                        {seg.text}
+                      </span>
+                    ) : (
+                      <span key={idx}>{seg.text}</span>
+                    )
+                  )}
+            </pre>
+          </section>
+
+          <section aria-label="Manual redaction editor" className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="egress-gate-editor"
+                className="text-xs font-medium text-slate-200"
+              >
+                Inline editor (manual redaction)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy || !hasSelection}
+                  onClick={handleManualRedactSelection}
+                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Redact selection
+                </button>
+                {gateState.canRevert && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void runRescan(preview.payload)}
+                    className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    Revert to last clean payload
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <textarea
+              id="egress-gate-editor"
+              ref={textareaRef}
+              rows={6}
+              disabled={isBusy}
+              value={draftText}
+              onChange={(e) => {
+                setDraftText(e.target.value);
+                setLastScanNote(null);
+                setGateError(null);
+              }}
+              onSelect={syncSelectionFromTextarea}
+              onKeyUp={syncSelectionFromTextarea}
+              onMouseUp={syncSelectionFromTextarea}
+              onKeyDown={handleEditorKeyDown}
+              className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 disabled:opacity-60"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400">
+                Highlight text and click Redact selection, or edit directly. Ctrl+Enter to re-scan.
+              </span>
+              {gateState.needsRescan && !gateState.hasUnresolved && (
+                <span className="text-amber-300">
+                  Edited text must be re-scanned before Approve and Send unlocks.
+                </span>
+              )}
+              {!gateState.needsRescan && !gateState.hasUnresolved && lastScanNote && (
+                <span className="text-emerald-300">{lastScanNote}</span>
+              )}
+            </div>
+          </section>
+
+          {gateError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
+            >
+              {gateError}
+            </div>
+          )}
+        </div>
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-900/95 px-5 py-3.5">
+          <div className="text-xs text-slate-300">
+            {gateState.approveDisabledReason ? (
+              <span
+                className={
+                  gateState.hasUnresolved
+                    ? 'font-medium text-rose-300'
+                    : 'font-medium text-amber-300'
+                }
+              >
+                {gateState.approveDisabledReason}
+              </span>
+            ) : (
+              <span className="text-slate-400">
+                Approving writes this exact payload to local{' '}
+                <span className="font-mono text-slate-300">egressLogs</span> before calling the
+                cloud model.
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleCancel}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!gateState.canRescan}
+              onClick={() => void runRescan(draftText)}
+              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busyAction === 'rescan' ? 'Re-scanning...' : 'Re-scan edited text'}
+            </button>
+            <button
+              type="button"
+              disabled={!gateState.canApprove}
+              onClick={() => void handleApprove()}
+              className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busyAction === 'approve' ? 'Sending...' : 'Approve and Send'}
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );
 }
+
+export { EgressGatePreview as EgressGateModal };
 
 export function EgressResultView({
   result,
