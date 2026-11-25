@@ -1,6 +1,7 @@
-// Spike 1 (card P0-BE-02): write-only outbox relay, spec Section 5.1 and Table 6.
+// Write-only outbox relay (cards P0-BE-02 and P2-BE-05), spec Sections 4.2, 5.1 and Table 6.
 // capture (internal) adds an item, drain and ack (external, origin-checked) hand items to the web app.
 // There is deliberately no message that reads, searches or queries memories (invariant: write-only).
+import { readPage, readSelection, type Capture } from './pageCapture';
 
 // Mirrors spec Section 8 (OutboxItem). Import it from packages/contracts once P0-BE-04 creates that package.
 interface OutboxItem {
@@ -11,7 +12,6 @@ interface OutboxItem {
   title: string;
   capturedAt: number;
 }
-type Capture = Pick<OutboxItem, 'kind' | 'text' | 'siteUrl' | 'title'>;
 
 // The hosted app origin is added here when the Hosting URL is known; keep externally_connectable in step.
 const ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -27,7 +27,11 @@ const serial = <T>(fn: () => Promise<T>): Promise<T> => {
 
 const read = async (): Promise<OutboxItem[]> =>
   ((await chrome.storage.session.get(KEY))[KEY] as OutboxItem[] | undefined) ?? [];
-const write = (items: OutboxItem[]) => chrome.storage.session.set({ [KEY]: items });
+// The badge shows the number of pending items (spec 4.2 step 3). Every change to the outbox goes through here.
+const write = async (items: OutboxItem[]) => {
+  await chrome.storage.session.set({ [KEY]: items });
+  await chrome.action.setBadgeText({ text: items.length ? String(items.length) : '' });
+};
 
 const isCapture = (m: Record<string, unknown>): m is Capture & Record<string, unknown> =>
   (m.kind === 'selection' || m.kind === 'web_page') &&
@@ -78,11 +82,18 @@ chrome.runtime.onMessageExternal.addListener((msg: Record<string, unknown> | nul
   return true;
 });
 
-chrome.runtime.onInstalled.addListener(() =>
-  chrome.contextMenus.create({ id: 'remember', title: 'Remember this', contexts: ['selection'] }),
-);
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'remember', title: 'Remember this', contexts: ['selection'] });
+  chrome.contextMenus.create({ id: 'save-page', title: 'Save this page', contexts: ['page'] });
+});
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== 'remember' || !info.selectionText) return;
-  capture({ kind: 'selection', text: info.selectionText, siteUrl: info.pageUrl ?? tab?.url ?? '', title: tab?.title ?? '' })
-    .catch(console.error);
+  const run = async () => {
+    if (info.menuItemId === 'remember' && info.selectionText) {
+      const text = await readSelection(tab?.id, info.frameId, info.selectionText);
+      await capture({ kind: 'selection', text, siteUrl: info.pageUrl ?? tab?.url ?? '', title: tab?.title ?? '' });
+    } else if (info.menuItemId === 'save-page' && tab) {
+      await capture(await readPage(tab));
+    }
+  };
+  run().catch(console.error);
 });

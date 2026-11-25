@@ -8,7 +8,18 @@ const code = readFileSync(new URL('../dist/serviceWorker.js', import.meta.url), 
 const store = {};
 const on = {};
 const tick = () => new Promise((r) => setTimeout(r, 0)); // make storage yield so unlocked read-modify-write would interleave
+let badge = '';
+// The page the injected functions see. executeScript runs them in the worker's realm against these globals.
+const page = { selection: '', field: null, bodyText: '', blocked: false, lastTarget: null };
 const chrome = {
+  action: { setBadgeText: async ({ text }) => void (badge = text) },
+  scripting: {
+    executeScript: async ({ target, func }) => {
+      if (page.blocked) throw new Error('Cannot access contents of the page');
+      page.lastTarget = JSON.parse(JSON.stringify(target));
+      return [{ result: func() }];
+    },
+  },
   runtime: {
     id: 'self',
     onInstalled: { addListener: (f) => (on.installed = f) },
@@ -23,7 +34,13 @@ const chrome = {
   },
   contextMenus: { create() {}, onClicked: { addListener: (f) => (on.menu = f) } },
 };
-vm.runInNewContext(code, { chrome, crypto: globalThis.crypto, console, structuredClone });
+const window = { getSelection: () => ({ toString: () => page.selection }) };
+const document = {
+  get activeElement() { return page.field; },
+  get body() { return { innerText: page.bodyText }; },
+};
+const logged = [];
+vm.runInNewContext(code, { chrome, window, document, crypto: globalThis.crypto, console: { ...console, error: (e) => logged.push(String(e)) }, structuredClone });
 
 const send = (listener, msg, sender) =>
   new Promise((resolve) => {
@@ -64,8 +81,51 @@ assert.equal((await external({ type: 'query' }, APP)).error, 'bad_request', 'no 
 await Promise.all([...Array.from({ length: 20 }, (_, i) => internal(cap(`n${i}`))), external({ type: 'ack', ids: ['none'] }, APP)]);
 assert.equal((await external({ type: 'drain' }, APP)).items.length, 20, 'concurrent captures not lost');
 
-store.outbox = [];
-on.menu({ menuItemId: 'remember', selectionText: 'from menu', pageUrl: 'https://chat.example.invalid/' }, { title: 'Chat' });
-await new Promise((r) => setTimeout(r, 20));
-assert.equal(store.outbox[0]?.text, 'from menu', 'context menu capture');
+// Context menus, badge and the Spike 2 newline fallback (card P2-BE-05).
+const wait = () => new Promise((r) => setTimeout(r, 20));
+const click = async (info, tab = { id: 7, url: 'https://claude.ai/chat/1', title: 'Chat' }) => {
+  store.outbox = [];
+  on.menu(info, tab);
+  await wait();
+  return store.outbox ?? [];
+};
+const code5 = 'function add(a, b) {\n  const sum = a + b;\n  console.log(sum);\n  return sum;\n}';
+const flat = code5.replace(/\s+/g, ' ');
+const remember = { menuItemId: 'remember', selectionText: flat, pageUrl: 'https://claude.ai/chat/1' };
+
+page.selection = code5;
+let [got] = await click(remember);
+assert.equal(got.text, code5, 'the in-page selection keeps newlines and indentation');
+assert.deepEqual(page.lastTarget, { tabId: 7 });
+assert.equal(badge, '1', 'badge counts the pending item');
+await external({ type: 'ack', ids: [got.id] }, APP);
+assert.equal(badge, '', 'badge clears after ack');
+
+await click({ ...remember, frameId: 3 });
+assert.deepEqual(page.lastTarget, { tabId: 7, frameIds: [3] }, 'reads the clicked frame');
+
+page.selection = '';
+page.field = { value: `before ${code5} after`, selectionStart: 7, selectionEnd: 7 + code5.length };
+assert.equal((await click(remember))[0].text, code5, 'selection inside a text field');
+page.field = { type: 'password', value: 'not-a-real-password', selectionStart: 0, selectionEnd: 5 };
+assert.equal((await click(remember))[0].text, flat, 'a password field is never read');
+page.field = null;
+assert.equal((await click(remember))[0].text, flat, 'empty in-page selection falls back to selectionText');
+page.blocked = true;
+assert.equal((await click(remember))[0].text, flat, 'unscriptable page falls back to selectionText');
+assert.equal((await click({ menuItemId: 'save-page' })).length, 0, 'an unscriptable page is not saved');
+assert.equal(logged.length, 1, 'and the failure is logged');
+page.blocked = false;
+
+page.bodyText = 'Title\n\n  indented line';
+[got] = await click({ menuItemId: 'save-page' });
+assert.deepEqual(
+  { kind: got.kind, text: got.text, siteUrl: got.siteUrl, title: got.title },
+  { kind: 'web_page', text: page.bodyText, siteUrl: 'https://claude.ai/chat/1', title: 'Chat' },
+  'save page',
+);
+await internal(cap('second'));
+assert.equal(badge, '2', 'popup captures update the badge');
+page.bodyText = '   ';
+assert.equal((await click({ menuItemId: 'save-page' })).length, 0, 'an empty page is not saved');
 console.log('outbox logic: all checks passed');
