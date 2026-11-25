@@ -9,13 +9,13 @@ import { retrieve } from '../memory/retrieval';
 import { mockServices } from '../mocks';
 import { createAskService } from './askService';
 import { createEgressService } from './egressService';
+import { createGraphService } from './graphService';
 import { createExtensionSend, createInboxService } from './inboxService';
 import { rehydrate } from './rehydrate';
 import { createSynthesizeService } from './synthesizeService';
 
-// Mock/real switch (contracts-v1 Services). Set VITE_USE_MOCKS=true for all mocks. Otherwise each service that is
-// real is used and the rest stay mocks until their cards land. Real so far: memory (P1-BE-06), ask local path (P1-BE-08),
-// egress and synthesize (P2-BE-03), inbox (P2-BE-06).
+// Mock/real switch (contracts-v1 Services). Set VITE_USE_MOCKS=true for all mocks. Otherwise every service is real:
+// memory (P1-BE-06), ask local path (P1-BE-08), egress and synthesize (P2-BE-03), inbox (P2-BE-06), graph (P3-BE-02).
 const useMocks = import.meta.env.VITE_USE_MOCKS === 'true';
 
 const embed = createEmbedder();
@@ -71,10 +71,10 @@ if (!useMocks && typeof window !== 'undefined') {
 export const services: Services = useMocks
   ? mockServices
   : {
-      ...mockServices,
       memory,
       ask: createAskService({ retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel }),
       egress,
       synthesize: createSynthesizeService({ db, egress }),
       inbox,
+      graph: createGraphService({ db }),
     };

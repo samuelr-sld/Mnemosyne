@@ -28,7 +28,7 @@ export interface IngestResult {
   nano: { available: boolean; stats: NanoStats };
 }
 
-const firstLine = (s: string) => collapse(s.split('\n').find((l) => l.trim()) ?? '').slice(0, 60) || 'Untitled';
+export const firstLine = (s: string) => collapse(s.split('\n').find((l) => l.trim()) ?? '').slice(0, 60) || 'Untitled';
 export const isConstraint = (e: unknown) => (e as { name?: string } | null)?.name === 'ConstraintError';
 
 // Looks up or registers the placeholder of every finding in the global registry. Call it inside a rw transaction that
