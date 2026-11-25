@@ -7,8 +7,8 @@
   "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
   "host_permissions": ["https://chat.example.invalid/*"],
   "background": { "service_worker": "dist/serviceWorker.js" },
-  "action": { "default_title": "hybrid-second-brain" },
+  "action": { "default_title": "hybrid-second-brain", "default_popup": "dist/popup/popup.html" },
   "externally_connectable": {
-    "matches": ["http://localhost:5173/*"]
+    "matches": ["http://localhost:5173/*", "http://localhost:4173/*"]
   }
 }

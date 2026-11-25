@@ -62,6 +62,13 @@ for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://lo
   assert.deepEqual(r, { ok: false, error: 'forbidden' }, `drain from ${origin} rejected`);
 }
 
+// The manifest gate and the worker's gate must allow exactly the same origins.
+const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+const listed = manifest.externally_connectable.matches.map((m) => m.replace(/\/\*$/, ''));
+const allowed = [...code.match(/ALLOWED_ORIGINS = \[([^\]]*)\]/)[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+assert.deepEqual(allowed, listed, 'ALLOWED_ORIGINS matches externally_connectable');
+for (const origin of listed) assert.equal((await external({ type: 'drain' }, origin)).ok, true, `drain from ${origin} accepted`);
+
 const d1 = await external({ type: 'drain' }, APP);
 assert.equal(d1.ok, true);
 assert.equal(d1.items.length, 1);

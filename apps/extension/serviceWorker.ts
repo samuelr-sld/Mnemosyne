@@ -13,8 +13,9 @@ interface OutboxItem {
   capturedAt: number;
 }
 
-// The hosted app origin is added here when the Hosting URL is known; keep externally_connectable in step.
-const ALLOWED_ORIGINS = ['http://localhost:5173'];
+// Vite dev (5173) and preview (4173). The hosted app origins are added when the Hosting URL is known; keep
+// externally_connectable in step (npm run test:outbox checks that the two lists match).
+const ALLOWED_ORIGINS = ['http://localhost:5173', 'http://localhost:4173'];
 const KEY = 'outbox';
 
 // Reads and writes of one storage key must not interleave (a capture during an ack would be lost).
