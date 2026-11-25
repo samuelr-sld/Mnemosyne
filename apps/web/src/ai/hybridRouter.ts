@@ -6,7 +6,7 @@ import { ensureAppCheck, getAi } from './firebase';
 // Raw text may only enter runLocalOnly. Anything that can reach the cloud takes SanitizedText.
 
 const CLOUD_MODEL = 'gemini-3.5-flash-lite';
-const createOptions = {
+export const createOptions = {
   expectedInputs: [{ type: 'text' as const, languages: ['en'] }],
   expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
 };
