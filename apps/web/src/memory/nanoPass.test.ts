@@ -100,6 +100,12 @@ describe('plausible (shape checks)', () => {
     expect(ok('Ana', 'person_name', '')).toBe(true);
     for (const bad of ['getUserName', 'user_id', 'config.yaml', 'v2 Server', 'the server']) expect(ok(bad, 'person_name', '')).toBe(false);
   });
+  it('person_name: a field, organisation or software noun at the end is not a name', () => {
+    for (const bad of ['Human-Computer Interaction', 'Computer Science', 'Information Technology', 'Machine Learning', 'State University']) {
+      expect(ok(bad, 'person_name', '')).toBe(false);
+    }
+    for (const good of ['Mary-Jane Watson', 'John Park', 'Ana Page', 'Jose Banks', 'Maria Law', 'Learned Hand']) expect(ok(good, 'person_name', '')).toBe(true);
+  });
   it('account_id needs a digit, address a digit or a street word', () => {
     expect(ok('STU-2024-0042', 'account_id', '')).toBe(true);
     expect(ok('student number', 'account_id', '')).toBe(false);
@@ -120,5 +126,56 @@ describe('plausible (shape checks)', () => {
       throw new Error('quota exceeded');
     });
     expect(f.error).toContain('quota exceeded');
+  });
+});
+
+describe('"Surname, Given M." entries', () => {
+  const spans = async (text: string, ...names: string[]) => {
+    const r = await nanoPass(text, async () => reply(...names.map((n): [string, string] => [n, 'person_name'])));
+    return r.findings.map((f) => {
+      expect(r.canonical.get(`${f.start}:${f.end}`)).toBeDefined();
+      return text.slice(f.start, f.end);
+    });
+  };
+
+  it.each([
+    ['Dela Cruz, Juan M.', 'Juan'],
+    ['Santos, Maria Clara L.', 'Maria Clara'],
+    ['de la Rosa, Ana R.', 'Ana R.'],
+    ['REYES, Jose P. Jr.', 'Jose'],
+    ['Garcia Lopez, Pedro A. B.', 'Pedro'],
+  ])('widens a given-name proposal to the whole of "%s"', async (entry, proposed) => {
+    expect(await spans(`Members:\n${entry}\nEnd`, proposed)).toEqual([entry]);
+  });
+
+  it('handles bullets, numbering, one-line lists and table cells', async () => {
+    expect(await spans('1. Dela Cruz, Juan M.\n- Santos, Maria L.', 'Juan', 'Maria')).toEqual(['Dela Cruz, Juan M.', 'Santos, Maria L.']);
+    expect(await spans('Authors: Dela Cruz, Juan M.; Santos, Maria L. and Reyes, Jose P.', 'Juan', 'Maria', 'Jose')).toEqual([
+      'Dela Cruz, Juan M.',
+      'Santos, Maria L.',
+      'Reyes, Jose P.',
+    ]);
+    expect(await spans('Dela Cruz, Juan M., Santos, Maria L.', 'Juan', 'Maria')).toEqual(['Dela Cruz, Juan M.', 'Santos, Maria L.']);
+    expect(await spans('Santos, Maria L.   0042', 'Maria')).toEqual(['Santos, Maria L.']);
+  });
+
+  it('gives one finding when surname and given name are proposed separately', async () => {
+    expect(await spans('Dela Cruz, Juan M.', 'Juan', 'Dela Cruz')).toEqual(['Dela Cruz, Juan M.']);
+  });
+
+  it.each([
+    ['However, John F. Kennedy disagreed.', 'John F.'],
+    ['In the lab, John F. Kennedy said', 'John'],
+    ['Hello, Maria S.', 'Maria'],
+    ['Thanks, Maria', 'Maria'],
+    ['Santos, Maria', 'Maria'], // no initial: not told apart from an ordinary comma
+    ['Santos, Maria L. will present the plan.', 'Maria'],
+  ])('leaves "%s" as proposed', async (text, proposed) => {
+    expect(await spans(text, proposed)).toEqual([proposed]);
+  });
+
+  it('only widens person names', async () => {
+    const r = await nanoPass('Cruz, Project Bluebird A.', async () => reply(['Project Bluebird', 'project_codename']));
+    expect(r.findings.map((f) => [f.start, f.end])).toEqual([[6, 22]]);
   });
 });
