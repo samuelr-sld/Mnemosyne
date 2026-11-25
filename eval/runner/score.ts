@@ -2,7 +2,9 @@
 // Dataset shape, checked against the frozen file's structure: { items: Prompt[] }, each item
 //   { id, split, genre, language, text, labels: { category, tier, value, start, end }[] }
 // A clean prompt has labels: []. Scoring uses the label offsets (UTF-16, start inclusive, end exclusive).
-export interface Span { start: number; end: number }
+// source: where the detection came from. Nano ('nano') findings are soft-tier suggestions the user reviews (contract change 002);
+// everything else redacts without asking. Detections without a source count as blocking.
+export interface Span { start: number; end: number; source?: string }
 export interface Label extends Span { category: string; tier: string; value: string }
 export interface Prompt { id: string; text: string; labels: Label[] }
 
@@ -11,7 +13,10 @@ export interface Score {
   recallByCategory: Record<string, { found: number; total: number; recall: number }>;
   secretRecall: number | null; // over secretCategories only
   nonSecretRecall: number | null; // every other category (contact, IDs, names, addresses): reported as measured
-  falsePositiveRate: number | null; // clean prompts with at least one detection
+  falsePositiveRate: number | null; // clean prompts with at least one detection of any kind
+  // The split behind the 5% target (contract change 002): what redacts without asking vs what is only suggested.
+  blockingFalsePositiveRate: number | null; // clean prompts with at least one non-Nano detection (rules)
+  suggestionFalsePositiveRate: number | null; // clean prompts with at least one Nano suggestion
   precision: number | null; // detections overlapping a planted value / all detections
 }
 
@@ -20,7 +25,7 @@ const ratio = (n: number, d: number) => (d === 0 ? null : n / d);
 
 export function score(dataset: Prompt[], detect: (text: string) => Span[], secretCategories: ReadonlySet<string>): Score {
   const byCat: Record<string, { found: number; total: number }> = {};
-  let cleanTotal = 0, cleanHit = 0, plantedPrompts = 0, detections = 0, correct = 0;
+  let cleanTotal = 0, cleanHit = 0, blockingHit = 0, suggestionHit = 0, plantedPrompts = 0, detections = 0, correct = 0;
   for (const p of dataset) {
     const found = detect(p.text);
     detections += found.length;
@@ -28,6 +33,8 @@ export function score(dataset: Prompt[], detect: (text: string) => Span[], secre
     if (p.labels.length === 0) {
       cleanTotal++;
       if (found.length) cleanHit++;
+      if (found.some((d) => d.source !== 'nano')) blockingHit++;
+      if (found.some((d) => d.source === 'nano')) suggestionHit++;
       continue;
     }
     plantedPrompts++;
@@ -48,6 +55,8 @@ export function score(dataset: Prompt[], detect: (text: string) => Span[], secre
     secretRecall: sum((c) => secretCategories.has(c)),
     nonSecretRecall: sum((c) => !secretCategories.has(c)),
     falsePositiveRate: ratio(cleanHit, cleanTotal),
+    blockingFalsePositiveRate: ratio(blockingHit, cleanTotal),
+    suggestionFalsePositiveRate: ratio(suggestionHit, cleanTotal),
     precision: ratio(correct, detections),
   };
 }

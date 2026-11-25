@@ -62,3 +62,19 @@ describe('details', () => {
     expect(d.falsePositives).toEqual([{ id: 'e', rule: 'x', start: 0, end: 4, text: 'also' }]);
   });
 });
+
+describe('false-positive split (contract change 002)', () => {
+  const clean = (id: string): Prompt => ({ id, text: 'some clean text here', labels: [] });
+  it('counts non-Nano detections as blocking and Nano detections as suggestions, per clean prompt', () => {
+    const data = [clean('a'), clean('b'), clean('c'), clean('d')];
+    const by: Record<string, { start: number; end: number; source?: string }[]> = {
+      a: [{ start: 0, end: 4, source: 'rules' }],
+      b: [{ start: 0, end: 4, source: 'nano' }, { start: 5, end: 9, source: 'nano' }],
+      c: [{ start: 0, end: 4, source: 'rules' }, { start: 5, end: 9, source: 'nano' }],
+      d: [],
+    };
+    let n = 0;
+    const s = score(data, () => by['abcd'[n++]], new Set());
+    expect(s).toMatchObject({ falsePositiveRate: 0.75, blockingFalsePositiveRate: 0.5, suggestionFalsePositiveRate: 0.5 });
+  });
+});
