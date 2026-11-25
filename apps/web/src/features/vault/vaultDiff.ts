@@ -1,4 +1,4 @@
-import type { Detection, MemoryItem } from '@hybrid/contracts';
+import type { Detection, MemoryItem, Suggestion } from '@hybrid/contracts';
 
 export type VaultFilter = 'all' | 'full' | 'rules_only' | 'flagged';
 
@@ -24,6 +24,42 @@ export interface VaultDiffResult {
 /** Sort detections in canonical G4 order: start ascending, then length descending. */
 export function sortDetections(detections: readonly Detection[]): Detection[] {
   return [...detections].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+}
+
+/** Sort soft-tier suggestions in canonical G4 order: start ascending, then length descending. */
+export function sortSuggestions(suggestions: readonly Suggestion[]): Suggestion[] {
+  return [...suggestions].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+}
+
+/** Partition suggestions by review status while preserving canonical offset order. */
+export function partitionSuggestions(suggestions: readonly Suggestion[]): {
+  pending: Suggestion[];
+  accepted: Suggestion[];
+  dismissed: Suggestion[];
+} {
+  const pending: Suggestion[] = [];
+  const accepted: Suggestion[] = [];
+  const dismissed: Suggestion[] = [];
+  for (const s of sortSuggestions(suggestions)) {
+    if (s.status === 'pending') {
+      pending.push(s);
+    } else if (s.status === 'accepted') {
+      accepted.push(s);
+    } else {
+      dismissed.push(s);
+    }
+  }
+  return { pending, accepted, dismissed };
+}
+
+/** Extract the raw text span referenced by a UTF-16 Suggestion offset range. */
+export function extractSuggestionText(
+  rawText: string,
+  suggestion: Pick<Suggestion, 'start' | 'end'>
+): string {
+  const start = Math.max(0, Math.min(suggestion.start, rawText.length));
+  const end = Math.max(start, Math.min(suggestion.end, rawText.length));
+  return rawText.slice(start, end);
 }
 
 function findUnescapedIndex(haystack: string, needle: string, fromIndex: number): number {

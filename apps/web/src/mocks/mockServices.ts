@@ -10,6 +10,7 @@ import type {
   EgressRequest,
   EgressResult,
   EgressService,
+  EgressSuggestion,
   Finding,
   Graph,
   GraphLink,
@@ -22,12 +23,19 @@ import type {
   MemoryService,
   SafeCopyResult,
   Services,
+  Suggestion,
   SynthesizeService,
   Unsubscribe,
 } from '@hybrid/contracts';
 import { mockSanitized } from '@hybrid/shield/testing';
 import { getMockScenarios, updateMockScenarios } from './scenarios';
 import { createInitialSeedRecords, type SeedMemoryRecord } from './seedData';
+
+interface MockSuggestionDef {
+  value: string;
+  category: string;
+  placeholder?: string;
+}
 
 interface MockDraft {
   draftId: string;
@@ -38,6 +46,7 @@ interface MockDraft {
   categoryCounts: Record<string, number>;
   rulesOnlyMemoryIds: string[];
   unresolved: Finding[];
+  defs: MockSuggestionDef[];
 }
 
 function delay(ms: number): Promise<void> {
@@ -108,6 +117,102 @@ function redactMockText(rawText: string): {
   sanitizedString += rawText.slice(cursor);
 
   return { sanitizedString, detections, categoryCounts: categorySeq };
+}
+
+function suggestionCategoryPrefix(category: string): string {
+  switch (category) {
+    case 'person_name':
+      return 'PERSON';
+    case 'address':
+      return 'ADDRESS';
+    case 'account_id':
+      return 'ACCOUNT_ID';
+    case 'project_codename':
+      return 'PROJECT';
+    case 'credential':
+      return 'API_KEY';
+    default:
+      return category.toUpperCase();
+  }
+}
+
+function nextMockPlaceholder(category: string, existingPlaceholders: Iterable<string>): string {
+  const prefix = suggestionCategoryPrefix(category);
+  const used = new Set(existingPlaceholders);
+  let idx = 1;
+  while (used.has('[' + prefix + '_' + idx + ']')) {
+    idx += 1;
+  }
+  return '[' + prefix + '_' + idx + ']';
+}
+
+function rebuildSanitizedFromDetections(rawText: string, detections: readonly Detection[]): string {
+  const sorted = [...detections].sort(
+    (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start)
+  );
+  let out = '';
+  let cursor = 0;
+  for (const d of sorted) {
+    if (d.start < cursor) {
+      continue;
+    }
+    out += rawText.slice(cursor, d.start) + d.placeholder;
+    cursor = d.end;
+  }
+  out += rawText.slice(cursor);
+  return out;
+}
+
+function findCaseInsensitiveSpans(haystack: string, needle: string): { start: number; end: number }[] {
+  if (!needle) {
+    return [];
+  }
+  const lowerHaystack = haystack.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const spans: { start: number; end: number }[] = [];
+  let from = 0;
+  while (from <= lowerHaystack.length - lowerNeedle.length) {
+    const idx = lowerHaystack.indexOf(lowerNeedle, from);
+    if (idx === -1) {
+      break;
+    }
+    spans.push({ start: idx, end: idx + needle.length });
+    from = idx + needle.length;
+  }
+  return spans;
+}
+
+function computeMockEgressSuggestions(payload: string, defs: readonly MockSuggestionDef[]): EgressSuggestion[] {
+  const out: EgressSuggestion[] = [];
+  const base = { tier: 'soft' as const, source: 'nano' as const };
+  for (const def of defs) {
+    if (def.placeholder) {
+      let at = payload.indexOf(def.placeholder);
+      while (at >= 0) {
+        out.push({
+          ...base,
+          start: at,
+          end: at + def.placeholder.length,
+          category: def.category,
+          redacted: true,
+          original: def.value,
+        });
+        at = payload.indexOf(def.placeholder, at + def.placeholder.length);
+      }
+    } else {
+      for (const h of findCaseInsensitiveSpans(payload, def.value)) {
+        out.push({
+          ...base,
+          start: h.start,
+          end: h.end,
+          category: def.category,
+          redacted: false,
+          original: payload.slice(h.start, h.end),
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
 }
 
 function toMemoryItem(record: SeedMemoryRecord): MemoryItem {
@@ -225,6 +330,7 @@ export function createMockServices(): Services {
         tags: [input.type, protection === 'rules_only' ? 'rules-only' : 'shield'],
         createdAt,
         detections,
+        suggestions: [],
       };
 
       records = [newRecord, ...records];
@@ -242,11 +348,71 @@ export function createMockServices(): Services {
       return found ? toMemoryItem(found) : undefined;
     },
 
-    // Contract change 002 stubs (BE, to keep typecheck green): FE replaces them with scenario data for the review UI.
-    async suggestions() {
-      return [];
+    async suggestions(id: string): Promise<Suggestion[]> {
+      const found = records.find((r) => r.id === id);
+      return found
+        ? found.suggestions.map((s) => ({ ...s })).sort((a, b) => a.start - b.start)
+        : [];
     },
-    async reviewSuggestion() {},
+
+    async reviewSuggestion(
+      id: string,
+      start: number,
+      action: 'accept' | 'dismiss'
+    ): Promise<void> {
+      const record = records.find((r) => r.id === id);
+      const sug = record?.suggestions.find((s) => s.start === start);
+      if (!record || !sug) {
+        throw new Error('No suggestion at ' + start + ' for memory ' + id);
+      }
+      if (sug.status !== 'pending') {
+        return;
+      }
+
+      const nextStatus: Suggestion['status'] = action === 'accept' ? 'accepted' : 'dismissed';
+      const nextSuggestions = record.suggestions.map((s) =>
+        s.start === start ? { ...s, status: nextStatus } : s
+      );
+
+      if (action === 'dismiss') {
+        records = records.map((r) =>
+          r.id === id ? { ...r, suggestions: nextSuggestions } : r
+        );
+        notifyMemory();
+        return;
+      }
+
+      const placeholder = nextMockPlaceholder(
+        sug.category,
+        record.detections.map((d) => d.placeholder)
+      );
+      const nextDetections: Detection[] = [
+        ...record.detections,
+        {
+          start: sug.start,
+          end: sug.end,
+          category: sug.category,
+          tier: sug.tier,
+          source: sug.source,
+          placeholder,
+        },
+      ].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+      const nextSanitized = mockSanitized(
+        rebuildSanitizedFromDetections(record.rawText, nextDetections)
+      );
+
+      records = records.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              suggestions: nextSuggestions,
+              detections: nextDetections,
+              sanitizedText: nextSanitized,
+            }
+          : r
+      );
+      notifyMemory();
+    },
 
     async detections(id: string): Promise<Detection[]> {
       const found = records.find((r) => r.id === id);
@@ -385,11 +551,59 @@ export function createMockServices(): Services {
         .filter(Boolean)
         .join('\n\n');
 
+      const defs: MockSuggestionDef[] = [];
+      for (const m of selected) {
+        for (const s of m.suggestions) {
+          if (s.status !== 'pending') {
+            continue;
+          }
+          const value = m.rawText.slice(s.start, s.end).trim();
+          if (
+            value &&
+            !defs.some(
+              (x) => x.category === s.category && x.value.toLowerCase() === value.toLowerCase()
+            )
+          ) {
+            defs.push({ value, category: s.category });
+          }
+        }
+      }
+
+      const usedPlaceholders = new Set<string>(
+        [...promptScrub.detections, ...selected.flatMap((m) => m.detections)].map(
+          (d) => d.placeholder
+        )
+      );
+      let finalAssembled = assembledText;
+      for (const def of defs) {
+        if (def.category !== 'account_id') {
+          continue;
+        }
+        const spans = findCaseInsensitiveSpans(finalAssembled, def.value);
+        if (spans.length === 0) {
+          continue;
+        }
+        const placeholder = nextMockPlaceholder('account_id', usedPlaceholders);
+        usedPlaceholders.add(placeholder);
+        def.placeholder = placeholder;
+        let nextText = '';
+        let cursor = 0;
+        for (const span of spans) {
+          nextText += finalAssembled.slice(cursor, span.start) + placeholder;
+          cursor = span.end;
+        }
+        nextText += finalAssembled.slice(cursor);
+        finalAssembled = nextText;
+        categoryCounts['account_id'] = (categoryCounts['account_id'] ?? 0) + spans.length;
+        redactedCount += spans.length;
+      }
+      const activeDefs = defs.filter((d) => d.category !== 'account_id' || Boolean(d.placeholder));
+
       const unresolved: Finding[] = getMockScenarios().forceUnresolvedFindings
         ? [
             {
               start: 0,
-              end: Math.min(assembledText.length, 8),
+              end: Math.min(finalAssembled.length, 8),
               category: 'credential',
               tier: 'hard',
               source: 'rules',
@@ -402,22 +616,24 @@ export function createMockServices(): Services {
         draftId,
         purpose: req.purpose,
         memoryIds: [...req.memoryIds],
-        currentText: assembledText,
+        currentText: finalAssembled,
         redactedCount,
         categoryCounts,
         rulesOnlyMemoryIds,
         unresolved,
+        defs: activeDefs,
       });
 
       return {
         status: 'ready',
         preview: {
           draftId,
-          payload: mockSanitized(assembledText),
+          payload: mockSanitized(finalAssembled),
           redactedCount,
           categoryCounts,
           rulesOnlyMemoryIds,
           unresolved: [...unresolved],
+          suggestions: computeMockEgressSuggestions(finalAssembled, activeDefs),
         },
       };
     },
@@ -456,6 +672,7 @@ export function createMockServices(): Services {
         categoryCounts: { ...draft.categoryCounts },
         rulesOnlyMemoryIds: [...draft.rulesOnlyMemoryIds],
         unresolved: [...unresolved],
+        suggestions: computeMockEgressSuggestions(draft.currentText, draft.defs),
       };
     },
 
@@ -641,6 +858,7 @@ export function createMockServices(): Services {
           tags: [...template.tags],
           createdAt: capturedAt,
           detections,
+          suggestions: [],
         });
       }
 

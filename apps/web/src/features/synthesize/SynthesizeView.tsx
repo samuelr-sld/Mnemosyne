@@ -4,6 +4,7 @@ import { useServices } from '../../app/services';
 import { EgressGatePreview, EgressResultView } from '../../components/EgressGatePreview';
 import {
   computeSynthesizeActions,
+  formatSelectedMemoriesCount,
   reconcileSelectedMemoryIds,
   summarizeSynthesizeSelection,
 } from './synthesizeHelpers';
@@ -417,7 +418,7 @@ export function SynthesizeView({
           <span className="text-[11px] text-slate-400">
             {actions.synthesizeDisabledReason
               ? actions.synthesizeDisabledReason
-              : selectionSummary.selectedCount + ' memories selected'}
+              : formatSelectedMemoriesCount(selectionSummary.selectedCount)}
           </span>
         </div>
       </div>

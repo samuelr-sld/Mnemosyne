@@ -55,6 +55,11 @@ export function summarizeSynthesizeSelection(
   };
 }
 
+/** Format selected-memory count with correct singular/plural grammar. */
+export function formatSelectedMemoriesCount(count: number): string {
+  return count + (count === 1 ? ' memory selected' : ' memories selected');
+}
+
 /** Compute Safe Copy and Cloud Synthesis action eligibility (spec Table 8: Synthesize disabled offline). */
 export function computeSynthesizeActions(input: {
   selectedCount: number;
