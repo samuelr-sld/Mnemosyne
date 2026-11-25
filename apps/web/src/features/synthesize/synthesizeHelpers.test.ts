@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Suggestion } from '@hybrid/contracts';
 import { createMockServices, resetMockScenarios, updateMockScenarios } from '../../mocks';
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
+  buildSafeCopyPendingSuggestions,
   computeSynthesizeActions,
   formatSelectedMemoriesCount,
+  loadSafeCopyPendingSuggestions,
   reconcileSelectedMemoryIds,
   summarizeSynthesizeSelection,
 } from './synthesizeHelpers';
@@ -89,6 +92,83 @@ describe('mock SynthesizeService and Safe Copy blocking flow (P2-FE-03 / G6)', (
       expect(offlineSafeCopy.log.purpose).toBe('safe_copy');
       expect(offlineSafeCopy.log.redactedCount).toBeGreaterThan(0);
       expect(offlineSafeCopy.text).toContain('[API_KEY_1]');
+    }
+  });
+});
+
+describe('Safe Copy option A soft-tier suggestion review', () => {
+  beforeEach(() => {
+    resetMockScenarios();
+  });
+
+  it('collects pending suggestions in selection and offset order and skips empty selections', async () => {
+    const seeds = createInitialSeedRecords();
+    const extraSuggestions = new Map<string, Suggestion[]>([
+      [
+        'mem-1',
+        [
+          {
+            start: 10,
+            end: 20,
+            category: 'person_name',
+            tier: 'soft',
+            source: 'nano',
+            status: 'dismissed',
+          },
+          ...seeds.find((s) => s.id === 'mem-1')!.suggestions,
+        ],
+      ],
+      ['mem-5', []],
+    ]);
+
+    const collected = buildSafeCopyPendingSuggestions(['mem-5', 'mem-1'], seeds, extraSuggestions);
+    expect(collected.map((item) => [item.memoryId, item.suggestion.category, item.snippet])).toEqual([
+      ['mem-1', 'person_name', 'Maria Santos'],
+      ['mem-1', 'address', '123 Rizal Ave, Makati City'],
+      ['mem-1', 'account_id', 'ACCT-884210'],
+    ]);
+
+    const spy = vi.fn(async () => []);
+    expect(await loadSafeCopyPendingSuggestions([], seeds, spy)).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('reviews pending suggestions before Safe Copy and never blocks copying', async () => {
+    const services = createMockServices();
+    const memories = await services.memory.list();
+
+    const initialPending = await loadSafeCopyPendingSuggestions(
+      ['mem-1', 'mem-5'],
+      memories,
+      services.memory.suggestions
+    );
+    expect(initialPending.map((item) => item.suggestion.category)).toEqual([
+      'person_name',
+      'address',
+      'account_id',
+    ]);
+
+    // Accept person_name before copying -> redacted in Safe Copy output
+    await services.memory.reviewSuggestion('mem-1', initialPending[0].suggestion.start, 'accept');
+    // Dismiss address -> removed from pending, remains unredacted in Safe Copy output
+    await services.memory.reviewSuggestion('mem-1', initialPending[1].suggestion.start, 'dismiss');
+
+    const refreshedMemories = await services.memory.list();
+    const remainingPending = await loadSafeCopyPendingSuggestions(
+      ['mem-1', 'mem-5'],
+      refreshedMemories,
+      services.memory.suggestions
+    );
+    expect(remainingPending.map((item) => item.suggestion.category)).toEqual(['account_id']);
+
+    // Copying while account_id suggestion is still pending succeeds without blocking
+    const copied = await services.synthesize.safeCopy(['mem-1']);
+    expect(copied.status).toBe('ready');
+    if (copied.status === 'ready') {
+      expect(copied.text).not.toContain('Maria Santos');
+      expect(copied.text).toContain('[PERSON_2]');
+      expect(copied.text).toContain('123 Rizal Ave, Makati City');
+      expect(copied.text).toContain('ACCT-884210');
     }
   });
 });

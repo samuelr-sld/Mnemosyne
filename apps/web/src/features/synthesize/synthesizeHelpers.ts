@@ -1,4 +1,12 @@
-import type { MemoryItem } from '@hybrid/contracts';
+import type { MemoryItem, Suggestion } from '@hybrid/contracts';
+import { extractSuggestionText, sortSuggestions } from '../vault/vaultDiff';
+
+export interface SafeCopyPendingSuggestion {
+  memoryId: string;
+  memoryTitle: string;
+  snippet: string;
+  suggestion: Suggestion;
+}
 
 export interface SynthesizeSelectionSummary {
   selectedCount: number;
@@ -58,6 +66,51 @@ export function summarizeSynthesizeSelection(
 /** Format selected-memory count with correct singular/plural grammar. */
 export function formatSelectedMemoriesCount(count: number): string {
   return count + (count === 1 ? ' memory selected' : ' memories selected');
+}
+
+/** Collect pending soft-tier suggestions across selected memories in selection and offset order. */
+export function buildSafeCopyPendingSuggestions(
+  selectedIds: readonly string[],
+  memories: readonly MemoryItem[],
+  suggestionsByMemoryId: ReadonlyMap<string, readonly Suggestion[]>
+): SafeCopyPendingSuggestion[] {
+  const memoryMap = new Map(memories.map((m) => [m.id, m]));
+  const result: SafeCopyPendingSuggestion[] = [];
+
+  for (const id of selectedIds) {
+    const mem = memoryMap.get(id);
+    if (!mem) {
+      continue;
+    }
+    const pending = sortSuggestions(
+      (suggestionsByMemoryId.get(id) ?? []).filter((s) => s.status === 'pending')
+    );
+    for (const suggestion of pending) {
+      result.push({
+        memoryId: mem.id,
+        memoryTitle: mem.title,
+        snippet: extractSuggestionText(mem.rawText, suggestion),
+        suggestion,
+      });
+    }
+  }
+
+  return result;
+}
+
+/** Load pending soft-tier suggestions for all selected memories before Safe Copy. */
+export async function loadSafeCopyPendingSuggestions(
+  selectedIds: readonly string[],
+  memories: readonly MemoryItem[],
+  fetchSuggestions: (id: string) => Promise<Suggestion[]>
+): Promise<SafeCopyPendingSuggestion[]> {
+  if (selectedIds.length === 0) {
+    return [];
+  }
+  const entries = await Promise.all(
+    selectedIds.map(async (id) => [id, await fetchSuggestions(id)] as const)
+  );
+  return buildSafeCopyPendingSuggestions(selectedIds, memories, new Map(entries));
 }
 
 /** Compute Safe Copy and Cloud Synthesis action eligibility (spec Table 8: Synthesize disabled offline). */
