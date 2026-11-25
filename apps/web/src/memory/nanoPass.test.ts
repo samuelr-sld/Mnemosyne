@@ -64,6 +64,32 @@ describe('nanoPass', () => {
     expect(calls).toBe(1);
     expect(r).toMatchObject({ available: false, complete: false });
   });
+
+  const unknown = () => Object.assign(new Error('kErrorUnknown'), { name: 'UnknownError' });
+  it('retries a chunk that throws UnknownError once and stays complete', async () => {
+    let calls = 0;
+    const r = await nanoPass(text, async () => {
+      if (++calls === 1) throw unknown();
+      return reply(['Juan Dela Cruz', 'person_name']);
+    });
+    expect(calls).toBe(2);
+    expect(r).toMatchObject({ available: true, complete: true });
+    expect(r.findings).toHaveLength(2);
+  });
+  it('gives a chunk 3 tries, then continues with the others and is incomplete', async () => {
+    const long = `${'x'.repeat(750)}${'y'.repeat(750)} Juan Dela Cruz`; // 3 distinct chunks, the name only in the last
+    const seen: string[] = [];
+    const r = await nanoPass(long, async (prompt) => {
+      seen.push(prompt);
+      if (prompt === seen[0]) throw unknown(); // the first chunk always fails
+      return reply(['Juan Dela Cruz', 'person_name']);
+    });
+    expect(splitForNano(long)).toHaveLength(3);
+    expect(seen).toHaveLength(5); // 3 tries + 2 other chunks
+    expect(r).toMatchObject({ available: true, complete: false });
+    expect(r.findings).toHaveLength(1);
+    expect(r.error).toBe('UnknownError: kErrorUnknown');
+  });
 });
 
 describe('plausible (shape checks)', () => {
