@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { EgressPreview, Finding } from '@hybrid/contracts';
+import type { EgressPreview, EgressSuggestion, Finding } from '@hybrid/contracts';
 import { mockSanitized } from '@hybrid/shield/testing';
 import { createMockServices, resetMockScenarios, updateMockScenarios } from '../mocks';
 import {
+  applyEgressSuggestionAction,
   computeEgressGateState,
   extractFindingSnippet,
+  getVisibleEgressSuggestions,
   redactFindingsInText,
   redactTextRange,
   segmentPayloadPlaceholders,
   segmentRehydratedText,
   segmentTextWithFindings,
+  suggestionDismissKey,
 } from './egressGateHelpers';
 
 function makePreview(overrides: Partial<EgressPreview> = {}): EgressPreview {
@@ -285,5 +288,102 @@ describe('segmentRehydratedText (G5 unknown placeholder markers)', () => {
       '[PERSON_99]',
       '[EMAIL_99]',
     ]);
+  });
+});
+
+describe('Egress Gate soft-tier suggestions', () => {
+  beforeEach(() => {
+    resetMockScenarios();
+  });
+
+  it('never blocks Approve when soft-tier suggestions exist and applies FE-local dismiss + edit helpers', () => {
+    const personSug: EgressSuggestion = {
+      start: 6,
+      end: 18,
+      category: 'person_name',
+      tier: 'soft',
+      source: 'nano',
+      redacted: false,
+      original: 'Maria Santos',
+    };
+    const acctSug: EgressSuggestion = {
+      start: 24,
+      end: 38,
+      category: 'account_id',
+      tier: 'soft',
+      source: 'nano',
+      redacted: true,
+      original: 'ACCT-884210',
+    };
+    const payload = mockSanitized('Check Maria Santos acct [ACCOUNT_ID_1].');
+    const preview = makePreview({
+      payload,
+      suggestions: [acctSug, personSug],
+    });
+
+    const state = computeEgressGateState({
+      preview,
+      draftText: payload,
+      isBusy: false,
+    });
+    expect(state.canApprove).toBe(true);
+    expect(state.approveDisabledReason).toBeNull();
+
+    const dismissed = new Set<string>([suggestionDismissKey(personSug), suggestionDismissKey(acctSug)]);
+    const visible = getVisibleEgressSuggestions(preview.suggestions, dismissed);
+    expect(visible).toEqual([acctSug]);
+
+    expect(applyEgressSuggestionAction(payload, personSug, '[REDACTED]')).toEqual({
+      text: 'Check [REDACTED] acct [ACCOUNT_ID_1].',
+      changed: true,
+    });
+    expect(applyEgressSuggestionAction(payload, acctSug)).toEqual({
+      text: 'Check Maria Santos acct ACCT-884210.',
+      changed: true,
+    });
+  });
+
+  it('supports scenario suggestions on mock EgressService: Accept via edit, Dismiss redacted=true restoring original, FE-local Dismiss, and Approve unblocked', async () => {
+    const services = createMockServices();
+    const prepared = await services.egress.prepare({
+      purpose: 'synthesis',
+      prompt: 'Summarize account ownership',
+      memoryIds: ['mem-1'],
+    });
+    expect(prepared.status).toBe('ready');
+    if (prepared.status !== 'ready') {
+      return;
+    }
+
+    const sugs = prepared.preview.suggestions ?? [];
+    expect(sugs.map((s) => [s.category, s.redacted])).toEqual([
+      ['person_name', false],
+      ['address', false],
+      ['account_id', true],
+    ]);
+    expect(prepared.preview.payload).toContain('[ACCOUNT_ID_1]');
+    expect(prepared.preview.payload).toContain('Maria Santos');
+
+    // Accept unredacted person_name via edit()
+    const person = sugs.find((s) => s.category === 'person_name')!;
+    const acceptEdit = applyEgressSuggestionAction(prepared.preview.payload, person, '[REDACTED]');
+    const afterAccept = await services.egress.edit(prepared.preview.draftId, acceptEdit.text);
+    expect(afterAccept.payload).not.toContain('Maria Santos');
+    expect(afterAccept.suggestions?.some((s) => s.category === 'person_name')).toBe(false);
+
+    // Dismiss pre-redacted account_id via edit() restoring original
+    const acct = afterAccept.suggestions!.find((s) => s.category === 'account_id')!;
+    const restoreEdit = applyEgressSuggestionAction(afterAccept.payload, acct);
+    const afterRestore = await services.egress.edit(afterAccept.draftId, restoreEdit.text);
+    expect(afterRestore.payload).toContain('ACCT-884210');
+    expect(afterRestore.suggestions?.some((s) => s.category === 'account_id')).toBe(false);
+
+    // Remaining address suggestion stays FE-dismissible and never blocks Approve
+    const addr = afterRestore.suggestions!.find((s) => s.category === 'address')!;
+    const dismissedKeys = new Set([suggestionDismissKey(addr)]);
+    expect(getVisibleEgressSuggestions(afterRestore.suggestions, dismissedKeys)).toEqual([]);
+
+    const result = await services.egress.approve(afterRestore.draftId);
+    expect(result.result.inferenceSource).toBe('IN_CLOUD');
   });
 });

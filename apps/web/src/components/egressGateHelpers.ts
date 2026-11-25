@@ -1,4 +1,4 @@
-import type { EgressPreview, Finding, RehydratedText } from '@hybrid/contracts';
+import type { EgressPreview, EgressSuggestion, Finding, RehydratedText } from '@hybrid/contracts';
 
 export interface CategoryCount {
   category: string;
@@ -50,8 +50,46 @@ export interface RedactFindingsResult {
 const PLACEHOLDER_REGEX = /\[(?:[A-Z][A-Z0-9_]*_\d+|REDACTED)\]/g;
 
 /** Sort findings in canonical G4 order: start ascending, then length descending. */
-export function sortFindingsG4(findings: readonly Finding[]): Finding[] {
+export function sortFindingsG4<T extends Finding>(findings: readonly T[]): T[] {
   return [...findings].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+}
+
+/** Stable FE-local dismiss key for unredacted soft-tier suggestions across offset shifts. */
+export function suggestionDismissKey(
+  suggestion: Pick<EgressSuggestion, 'category' | 'original'>
+): string {
+  return suggestion.category + '\0' + suggestion.original.trim().toLowerCase();
+}
+
+/** Filter out FE-dismissed unredacted suggestions and sort in canonical G4 order. */
+export function getVisibleEgressSuggestions(
+  suggestions: readonly EgressSuggestion[] | undefined,
+  dismissedKeys: ReadonlySet<string>
+): EgressSuggestion[] {
+  if (!suggestions || suggestions.length === 0) {
+    return [];
+  }
+  return sortFindingsG4(
+    suggestions.filter((s) => s.redacted || !dismissedKeys.has(suggestionDismissKey(s)))
+  );
+}
+
+/** Apply Accept (redact=false -> token) or Dismiss (redact=true -> original) to the outbound payload. */
+export function applyEgressSuggestionAction(
+  payload: string,
+  suggestion: EgressSuggestion,
+  token = '[REDACTED]'
+): { text: string; changed: boolean } {
+  const start = Math.max(0, Math.min(suggestion.start, payload.length));
+  const end = Math.max(start, Math.min(suggestion.end, payload.length));
+  if (end <= start) {
+    return { text: payload, changed: false };
+  }
+  const replacement = suggestion.redacted ? suggestion.original : token;
+  return {
+    text: payload.slice(0, start) + replacement + payload.slice(end),
+    changed: true,
+  };
 }
 
 /** Derive Egress Gate button states, warnings, and sorted counts from current draft state. */

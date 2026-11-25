@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { Detection } from '@hybrid/contracts';
+import type { Detection, Suggestion } from '@hybrid/contracts';
 import { sanitizeRules } from '@hybrid/shield';
+import { createMockServices } from '../../mocks';
 import { createInitialSeedRecords } from '../../mocks/seedData';
-import { buildVaultDiff, countVaultCategories, filterMemories } from './vaultDiff';
+import {
+  buildVaultDiff,
+  countVaultCategories,
+  extractSuggestionText,
+  filterMemories,
+  partitionSuggestions,
+  sortSuggestions,
+} from './vaultDiff';
 
 describe('buildVaultDiff on seeded Vault fixtures', () => {
   it('aligns raw and sanitized highlights exactly across all seeded memories including G4 overlap', () => {
@@ -234,5 +242,67 @@ describe('Vault filter and count helpers', () => {
     expect(filterMemories(items, 'flagged', '').map((i) => i.id)).toEqual(['mem-3']);
     expect(filterMemories(items, 'all', 'MiniLM').map((i) => i.id)).toEqual(['mem-5']);
     expect(filterMemories(items, 'rules_only', 'claude.ai').map((i) => i.id)).toEqual(['mem-3']);
+  });
+});
+
+describe('Vault soft-tier suggestion helpers and mock MemoryService review flow', () => {
+  it('sorts, partitions, and extracts UTF-16 suggestion snippets cleanly', () => {
+    const raw = 'Reviewer Maria Santos at 123 Rizal Ave';
+    const suggestions: Suggestion[] = [
+      { start: 25, end: 38, category: 'address', tier: 'soft', source: 'nano', status: 'dismissed' },
+      { start: 9, end: 21, category: 'person_name', tier: 'soft', source: 'nano', status: 'pending' },
+      { start: 0, end: 8, category: 'project_codename', tier: 'soft', source: 'nano', status: 'accepted' },
+    ];
+
+    const sorted = sortSuggestions(suggestions);
+    expect(sorted.map((s) => s.category)).toEqual(['project_codename', 'person_name', 'address']);
+
+    const groups = partitionSuggestions(suggestions);
+    expect(groups.pending).toHaveLength(1);
+    expect(groups.accepted).toHaveLength(1);
+    expect(groups.dismissed).toHaveLength(1);
+    expect(extractSuggestionText(raw, groups.pending[0])).toBe('Maria Santos');
+  });
+
+  it('serves name, address, and account_id suggestions on mem-1 and updates sanitizedText + subscribe on review', async () => {
+    const services = createMockServices();
+    let notifications = 0;
+    const unsub = services.memory.subscribe(() => {
+      notifications += 1;
+    });
+
+    const initial = await services.memory.suggestions('mem-1');
+    expect(initial.map((s) => s.category)).toEqual(['person_name', 'address', 'account_id']);
+    expect(initial.every((s) => s.status === 'pending')).toBe(true);
+
+    const memBefore = await services.memory.get('mem-1');
+    expect(memBefore?.rawText.slice(initial[0].start, initial[0].end)).toBe('Maria Santos');
+    expect(memBefore?.rawText.slice(initial[1].start, initial[1].end)).toBe('123 Rizal Ave, Makati City');
+    expect(memBefore?.rawText.slice(initial[2].start, initial[2].end)).toBe('ACCT-884210');
+
+    await services.memory.reviewSuggestion('mem-1', initial[0].start, 'accept');
+    expect(notifications).toBe(1);
+
+    const afterAcceptMem = await services.memory.get('mem-1');
+    const afterAcceptDets = await services.memory.detections('mem-1');
+    const afterAcceptSugs = await services.memory.suggestions('mem-1');
+    expect(afterAcceptMem?.sanitizedText).not.toContain('Maria Santos');
+    expect(afterAcceptMem?.sanitizedText).toContain('[PERSON_2]');
+    expect(afterAcceptSugs[0].status).toBe('accepted');
+    const acceptedDiff = buildVaultDiff(
+      afterAcceptMem!.rawText,
+      afterAcceptMem!.sanitizedText,
+      afterAcceptDets
+    );
+    expect(acceptedDiff.exactAlignment).toBe(true);
+
+    await services.memory.reviewSuggestion('mem-1', initial[1].start, 'dismiss');
+    expect(notifications).toBe(2);
+
+    const afterDismissMem = await services.memory.get('mem-1');
+    const afterDismissSugs = await services.memory.suggestions('mem-1');
+    expect(afterDismissMem?.sanitizedText).toContain('123 Rizal Ave, Makati City');
+    expect(afterDismissSugs[1].status).toBe('dismissed');
+    unsub();
   });
 });

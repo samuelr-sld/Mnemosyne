@@ -3,6 +3,7 @@ import { createMockServices, resetMockScenarios, updateMockScenarios } from '../
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
   computeSynthesizeActions,
+  formatSelectedMemoriesCount,
   reconcileSelectedMemoryIds,
   summarizeSynthesizeSelection,
 } from './synthesizeHelpers';
@@ -49,6 +50,12 @@ describe('synthesizeHelpers selection and actions', () => {
     expect(noInstruction.canSafeCopy).toBe(true);
     expect(noInstruction.canSynthesize).toBe(false);
     expect(noInstruction.synthesizeDisabledReason).toMatch(/instruction/i);
+  });
+
+  it('formats singular and plural selected memory counts', () => {
+    expect(formatSelectedMemoriesCount(0)).toBe('0 memories selected');
+    expect(formatSelectedMemoriesCount(1)).toBe('1 memory selected');
+    expect(formatSelectedMemoriesCount(2)).toBe('2 memories selected');
   });
 });
 

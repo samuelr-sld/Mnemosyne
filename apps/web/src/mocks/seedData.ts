@@ -3,11 +3,13 @@ import type {
   DetectionSource,
   DetectionTier,
   MemoryItem,
+  Suggestion,
 } from '@hybrid/contracts';
 import { mockSanitized } from '@hybrid/shield/testing';
 
 export interface SeedMemoryRecord extends MemoryItem {
   detections: Detection[];
+  suggestions: Suggestion[];
 }
 
 function spanDetection(
@@ -32,6 +34,21 @@ function spanDetection(
   };
 }
 
+function spanSuggestion(rawText: string, target: string, category: string): Suggestion {
+  const start = rawText.indexOf(target);
+  if (start === -1) {
+    throw new Error('Seed fixture mismatch: suggestion target not found in rawText for ' + category);
+  }
+  return {
+    start,
+    end: start + target.length,
+    category,
+    tier: 'soft',
+    source: 'nano',
+    status: 'pending',
+  };
+}
+
 export function createInitialSeedRecords(): SeedMemoryRecord[] {
   const fakeApiKey = 'sk-' + 'test-' + 'FAKE'.repeat(10);
   const now = 1795060000000;
@@ -42,6 +59,9 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
     'ALERT_EMAIL=juan.delacruz@example.com',
     'ALERT_PHONE=09170000000',
     'OPENAI_API_KEY=' + fakeApiKey,
+    'REVIEWER="Maria Santos"',
+    'OFFICE="123 Rizal Ave, Makati City"',
+    'BILLING_ACCOUNT="ACCT-884210"',
   ].join('\n');
 
   const mem1Sanitized = [
@@ -50,6 +70,9 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
     'ALERT_EMAIL=[EMAIL_1]',
     'ALERT_PHONE=[PHONE_1]',
     'OPENAI_API_KEY=[API_KEY_1]',
+    'REVIEWER="Maria Santos"',
+    'OFFICE="123 Rizal Ave, Makati City"',
+    'BILLING_ACCOUNT="ACCT-884210"',
   ].join('\n');
 
   const mem1Detections: Detection[] = [
@@ -58,6 +81,12 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
     spanDetection(mem1Raw, '09170000000', 'phone', 'hard', 'rules', '[PHONE_1]'),
     spanDetection(mem1Raw, fakeApiKey, 'credential', 'hard', 'rules', '[API_KEY_1]'),
   ].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+
+  const mem1Suggestions: Suggestion[] = [
+    spanSuggestion(mem1Raw, 'Maria Santos', 'person_name'),
+    spanSuggestion(mem1Raw, '123 Rizal Ave, Makati City', 'address'),
+    spanSuggestion(mem1Raw, 'ACCT-884210', 'account_id'),
+  ].sort((a, b) => a.start - b.start);
 
   const mem2Raw =
     'Sprint sync note (offline capture): call Maria Santos at 09180000000 before deploying the Quezon City staging node.';
@@ -106,6 +135,7 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
       tags: ['env', 'config', 'shield'],
       createdAt: now - 3600_000 * 5,
       detections: mem1Detections,
+      suggestions: mem1Suggestions,
     },
     {
       id: 'mem-2',
@@ -120,6 +150,7 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
       tags: ['sync', 'rules-only'],
       createdAt: now - 3600_000 * 4,
       detections: mem2Detections,
+      suggestions: [],
     },
     {
       id: 'mem-3',
@@ -138,6 +169,7 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
       tags: ['extension', 'flagged'],
       createdAt: now - 3600_000 * 3,
       detections: mem3Detections,
+      suggestions: [],
     },
     {
       id: 'mem-4',
@@ -152,6 +184,7 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
       tags: ['overlap', 'g4'],
       createdAt: now - 3600_000 * 2,
       detections: mem4Detections,
+      suggestions: [],
     },
     {
       id: 'mem-5',
@@ -170,6 +203,7 @@ export function createInitialSeedRecords(): SeedMemoryRecord[] {
       tags: ['embeddings', 'retrieval'],
       createdAt: now - 3600_000,
       detections: [],
+      suggestions: [],
     },
   ];
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { Detection, MemoryItem } from '@hybrid/contracts';
+import type { Detection, MemoryItem, Suggestion } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
   buildVaultDiff,
   countVaultCategories,
+  extractSuggestionText,
   filterMemories,
+  partitionSuggestions,
   type VaultFilter,
 } from './vaultDiff';
 
@@ -37,8 +39,10 @@ export function VaultView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [detections, setDetections] = useState<Detection[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [isLoadingDetections, setIsLoadingDetections] = useState(false);
   const [activeDetectionIndex, setActiveDetectionIndex] = useState<number | null>(null);
+  const [reviewingSuggestionStart, setReviewingSuggestionStart] = useState<number | null>(null);
 
   const [reviewingFlagId, setReviewingFlagId] = useState<string | null>(null);
   const [flagAckChecked, setFlagAckChecked] = useState(false);
@@ -124,30 +128,36 @@ export function VaultView({
     setReviewingFlagId(null);
     setFlagAckChecked(false);
     setConfirmRemoveId(null);
+    setReviewingSuggestionStart(null);
   }, [effectiveSelectedId]);
 
   useEffect(() => {
     if (!effectiveSelectedId) {
       setDetections([]);
+      setSuggestions([]);
       setIsLoadingDetections(false);
       return;
     }
 
     const seq = ++detectionsSeqRef.current;
     setIsLoadingDetections(true);
-    void memory
-      .detections(effectiveSelectedId)
-      .then((hits) => {
+    void Promise.all([
+      memory.detections(effectiveSelectedId),
+      memory.suggestions(effectiveSelectedId),
+    ])
+      .then(([hits, nextSuggestions]) => {
         if (!mountedRef.current || seq !== detectionsSeqRef.current) {
           return;
         }
         setDetections(hits);
+        setSuggestions(nextSuggestions);
       })
       .catch((err) => {
         if (!mountedRef.current || seq !== detectionsSeqRef.current) {
           return;
         }
         setDetections([]);
+        setSuggestions([]);
         setErrorMessage(err instanceof Error ? err.message : 'Failed to load Shield detections.');
       })
       .finally(() => {
@@ -163,6 +173,44 @@ export function VaultView({
     }
     return buildVaultDiff(selectedItem.rawText, selectedItem.sanitizedText, detections);
   }, [selectedItem, detections]);
+
+  const suggestionGroups = useMemo(() => partitionSuggestions(suggestions), [suggestions]);
+
+  async function handleReviewSuggestion(
+    id: string,
+    start: number,
+    action: 'accept' | 'dismiss',
+    snippet: string
+  ) {
+    if (reviewingSuggestionStart !== null) {
+      return;
+    }
+    setErrorMessage(null);
+    setActionNotice(null);
+    setReviewingSuggestionStart(start);
+    try {
+      await memory.reviewSuggestion(id, start, action);
+      if (!mountedRef.current) {
+        return;
+      }
+      if (action === 'accept') {
+        setActiveDetectionIndex(null);
+      }
+      setActionNotice(
+        action === 'accept'
+          ? 'Accepted suggestion "' + snippet + '" and updated sanitized copy.'
+          : 'Dismissed suggestion "' + snippet + '". It will stay unredacted.'
+      );
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to review suggestion.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setReviewingSuggestionStart(null);
+      }
+    }
+  }
 
   async function handleClearFlag(id: string) {
     if (!flagAckChecked || isClearingFlag) {
@@ -588,6 +636,125 @@ export function VaultView({
                   </div>
                 )}
               </div>
+
+              {suggestions.length > 0 && (
+                <section
+                  aria-label="Soft-tier suggestions"
+                  className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-semibold text-slate-100">Soft-tier suggestions</h4>
+                      <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-purple-200">
+                        {suggestionGroups.pending.length} pending
+                      </span>
+                    </div>
+                    {(suggestionGroups.accepted.length > 0 ||
+                      suggestionGroups.dismissed.length > 0) && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {suggestionGroups.accepted.length} accepted |{' '}
+                        {suggestionGroups.dismissed.length} dismissed
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-slate-400">
+                    On-device Nano proposals for review. Accepting redacts the span in the sanitized
+                    copy; dismissing leaves it unredacted.
+                  </p>
+
+                  {suggestionGroups.pending.length === 0 ? (
+                    <p className="text-slate-400">All soft-tier suggestions reviewed.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {suggestionGroups.pending.map((s) => {
+                        const snippet = extractSuggestionText(selectedItem.rawText, s);
+                        const isReviewingThis = reviewingSuggestionStart === s.start;
+                        return (
+                          <li
+                            key={s.start + '-' + s.end}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-slate-950 px-3 py-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 font-mono">
+                              <span className="text-slate-100">&quot;{snippet}&quot;</span>
+                              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[11px] text-purple-200">
+                                {s.category}
+                              </span>
+                              <span className="text-slate-400">
+                                [{s.start}..{s.end}]
+                              </span>
+                              <span className="text-slate-500">
+                                {s.tier} via {s.source}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={reviewingSuggestionStart !== null}
+                                onClick={() =>
+                                  void handleReviewSuggestion(
+                                    selectedItem.id,
+                                    s.start,
+                                    'accept',
+                                    snippet
+                                  )
+                                }
+                                className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                              >
+                                {isReviewingThis ? 'Saving...' : 'Accept'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={reviewingSuggestionStart !== null}
+                                onClick={() =>
+                                  void handleReviewSuggestion(
+                                    selectedItem.id,
+                                    s.start,
+                                    'dismiss',
+                                    snippet
+                                  )
+                                }
+                                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  {(suggestionGroups.accepted.length > 0 ||
+                    suggestionGroups.dismissed.length > 0) && (
+                    <ul className="space-y-1 border-t border-slate-800 pt-2.5 font-mono text-[11px] text-slate-400">
+                      {[...suggestionGroups.accepted, ...suggestionGroups.dismissed]
+                        .sort((a, b) => a.start - b.start)
+                        .map((s) => (
+                          <li
+                            key={s.start + '-' + s.end}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span>
+                              &quot;{extractSuggestionText(selectedItem.rawText, s)}&quot; (
+                              {s.category}, [{s.start}..{s.end}])
+                            </span>
+                            <span
+                              className={
+                                s.status === 'accepted'
+                                  ? 'rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300'
+                                  : 'rounded bg-slate-800 px-1.5 py-0.5 text-slate-400'
+                              }
+                            >
+                              {s.status}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </section>
+              )}
 
               <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

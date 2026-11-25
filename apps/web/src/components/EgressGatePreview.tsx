@@ -3,18 +3,22 @@ import type {
   EgressPreview,
   EgressRequest,
   EgressResult,
+  EgressSuggestion,
   InferenceResult,
 } from '@hybrid/contracts';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
 import {
+  applyEgressSuggestionAction,
   computeEgressGateState,
   extractFindingSnippet,
+  getVisibleEgressSuggestions,
   redactFindingsInText,
   redactTextRange,
   segmentPayloadPlaceholders,
   segmentRehydratedText,
   segmentTextWithFindings,
+  suggestionDismissKey,
 } from './egressGateHelpers';
 
 export interface EgressGatePreviewProps {
@@ -58,6 +62,9 @@ export function EgressGatePreview({
   const [lastScanNote, setLastScanNote] = useState<string | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'rescan' | 'approve' | null>(null);
+  const [dismissedSuggestionKeys, setDismissedSuggestionKeys] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const mountedRef = useRef(true);
   const opSeqRef = useRef(0);
@@ -79,6 +86,7 @@ export function EgressGatePreview({
       setSelectionRange({ start: 0, end: 0 });
       setLastScanNote(null);
       setGateError(null);
+      setDismissedSuggestionKeys(new Set());
     }
   }, [preview.draftId, preview.payload]);
 
@@ -123,6 +131,11 @@ export function EgressGatePreview({
     [preview, draftText, isBusy, isOffline]
   );
 
+  const visibleSuggestions = useMemo(
+    () => getVisibleEgressSuggestions(preview.suggestions, dismissedSuggestionKeys),
+    [preview.suggestions, dismissedSuggestionKeys]
+  );
+
   const payloadSegments = useMemo(
     () => segmentPayloadPlaceholders(preview.payload),
     [preview.payload]
@@ -136,7 +149,7 @@ export function EgressGatePreview({
     [gateState.hasUnresolved, gateState.sortedUnresolved, lastScannedText]
   );
 
-  async function runRescan(nextText: string) {
+  async function runRescan(nextText: string, successNote?: string) {
     if (isBusy) {
       return;
     }
@@ -154,7 +167,9 @@ export function EgressGatePreview({
       setLastScannedText(nextText);
       onPreviewUpdate(updated);
       if (updated.unresolved.length === 0) {
-        setLastScanNote('Re-scan clean. Outbound payload updated and ready for approval.');
+        setLastScanNote(
+          successNote ?? 'Re-scan clean. Outbound payload updated and ready for approval.'
+        );
       }
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
@@ -166,6 +181,41 @@ export function EgressGatePreview({
         setBusyAction(null);
       }
     }
+  }
+
+  function handleAcceptSuggestion(suggestion: EgressSuggestion) {
+    if (isBusy || gateState.needsRescan || suggestion.redacted) {
+      return;
+    }
+    const next = applyEgressSuggestionAction(preview.payload, suggestion, '[REDACTED]');
+    if (!next.changed) {
+      return;
+    }
+    void runRescan(next.text, 'Redacted suggested span and re-scanned outbound payload.');
+  }
+
+  function handleDismissSuggestion(suggestion: EgressSuggestion) {
+    if (isBusy) {
+      return;
+    }
+    if (suggestion.redacted) {
+      if (gateState.needsRescan) {
+        return;
+      }
+      const next = applyEgressSuggestionAction(preview.payload, suggestion);
+      if (!next.changed) {
+        return;
+      }
+      void runRescan(next.text, 'Restored original text and re-scanned outbound payload.');
+      return;
+    }
+
+    const key = suggestionDismissKey(suggestion);
+    setDismissedSuggestionKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
   }
 
   async function handleApprove() {
@@ -346,6 +396,86 @@ export function EgressGatePreview({
                 sending.
               </p>
             </div>
+          )}
+
+          {visibleSuggestions.length > 0 && (
+            <section
+              aria-label="Soft-tier suggestions"
+              className="space-y-2.5 rounded-lg border border-purple-500/40 bg-purple-950/20 p-3.5 text-xs text-purple-100"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-purple-200">
+                  Soft-tier suggestions ({visibleSuggestions.length})
+                </div>
+                <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[11px] font-medium text-purple-200">
+                  Never blocks Approve
+                </span>
+              </div>
+
+              <p className="text-purple-200/90">
+                Review Nano soft-tier spans in the outbound payload. Account IDs are pre-redacted
+                and can be dismissed to restore the original text; names and addresses remain
+                unredacted unless you accept.
+              </p>
+
+              {gateState.needsRescan && (
+                <p className="text-[11px] text-amber-300">
+                  Re-scan your edited text before applying payload suggestion edits.
+                </p>
+              )}
+
+              <ul className="space-y-2">
+                {visibleSuggestions.map((s) => {
+                  const spanText = preview.payload.slice(s.start, s.end);
+                  return (
+                    <li
+                      key={s.start + '-' + s.end + '-' + String(s.redacted)}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-slate-950/90 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                        <span className="text-slate-100">
+                          {s.redacted ? spanText : '"' + spanText + '"'}
+                        </span>
+                        <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-200">
+                          {s.category}
+                        </span>
+                        <span className="text-slate-400">
+                          [{s.start}..{s.end}]
+                        </span>
+                        {s.redacted ? (
+                          <span className="text-emerald-300">
+                            Pre-redacted (original: &quot;{s.original}&quot;)
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">unredacted</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {!s.redacted && (
+                          <button
+                            type="button"
+                            disabled={isBusy || gateState.needsRescan}
+                            onClick={() => handleAcceptSuggestion(s)}
+                            className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Accept
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy || (s.redacted && gateState.needsRescan)}
+                          onClick={() => handleDismissSuggestion(s)}
+                          className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
 
           {gateState.hasUnresolved && (
