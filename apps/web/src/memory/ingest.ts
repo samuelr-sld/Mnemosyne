@@ -98,6 +98,7 @@ export async function ingest(
           rawText: text,
           sanitizedText: minted.text,
           protection: pass.complete ? 'full' : 'rules_only',
+          nano: pass.report,
           injectionFlag: rules.injection !== null,
           provenance: input.provenance,
           summary: '',

@@ -12,6 +12,14 @@ export interface Provenance {
   capturedAt: number;
 }
 
+// Contract change 003: how the Nano pass of a capture ended. 'skipped': the model was not available, so no chunk ran.
+// 'failed': it ran and did not finish. `error` is a short technical reason that may repeat input, so treat it like rawText:
+// local only, never in an egress payload, Safe Copy, EgressLog or the console.
+export interface NanoReport {
+  status: 'done' | 'skipped' | 'failed';
+  error?: string; // set when status is 'failed' or 'skipped', at most 200 characters
+}
+
 export interface MemoryItem {
   id: string; // UUIDv4
   type: MemoryType;
@@ -19,6 +27,7 @@ export interface MemoryItem {
   rawText: string; // never leaves the device
   sanitizedText: SanitizedText; // the only form eligible for cloud
   protection: 'full' | 'rules_only';
+  nano?: NanoReport; // absent on memories stored before contract change 003
   injectionFlag: boolean; // excluded from Ask until cleared
   provenance: Provenance;
   summary: string;

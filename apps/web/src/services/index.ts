@@ -4,6 +4,7 @@ import { createOptions, initializeLocalModel, runCloudCapable, runLocalOnly } fr
 import { db } from '../memory/db';
 import { createEmbedder } from '../memory/embedClient';
 import { createMemoryService } from '../memory/memoryService';
+import { NANO_UNAVAILABLE } from '../memory/nanoPass';
 import { retrieve } from '../memory/retrieval';
 import { mockServices } from '../mocks';
 import { createAskService } from './askService';
@@ -27,7 +28,9 @@ export function createNanoRun(timeoutMs = 60_000) {
   const run = async (p: string, schema?: object) => {
     const model = (globalThis as { LanguageModel?: { availability(options: object): Promise<string> } }).LanguageModel;
     const state = (await model?.availability(createOptions)) ?? 'unavailable';
-    if (state !== 'available') throw new Error(`On-device model is not available (${state}).`);
+    if (state !== 'available') {
+      throw Object.assign(new Error(`On-device model is not available (${state}).`), { name: NANO_UNAVAILABLE });
+    }
     return (await runLocalOnly(p, schema)).text;
   };
   return (p: string, schema?: object) =>
