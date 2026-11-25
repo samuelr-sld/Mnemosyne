@@ -5,8 +5,10 @@ import { EgressGatePreview, EgressResultView } from '../../components/EgressGate
 import {
   computeSynthesizeActions,
   formatSelectedMemoriesCount,
+  loadSafeCopyPendingSuggestions,
   reconcileSelectedMemoryIds,
   summarizeSynthesizeSelection,
+  type SafeCopyPendingSuggestion,
 } from './synthesizeHelpers';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -30,6 +32,7 @@ export function SynthesizeView({
 }) {
   const { egress, memory, synthesize } = useServices();
   const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [listVersion, setListVersion] = useState(0);
   const [isLoadingMemories, setIsLoadingMemories] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [instruction, setInstruction] = useState('Summarize deployment and escalation notes.');
@@ -42,6 +45,9 @@ export function SynthesizeView({
   const [safeCopyOut, setSafeCopyOut] = useState<Extract<SafeCopyResult, { status: 'ready' }> | null>(
     null
   );
+  const [safeCopyReviewOpen, setSafeCopyReviewOpen] = useState(false);
+  const [safeCopySuggestions, setSafeCopySuggestions] = useState<SafeCopyPendingSuggestion[]>([]);
+  const [reviewingSuggestionKey, setReviewingSuggestionKey] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -49,6 +55,7 @@ export function SynthesizeView({
   const mountedRef = useRef(true);
   const listSeqRef = useRef(0);
   const opSeqRef = useRef(0);
+  const suggestionsSeqRef = useRef(0);
   const previewDraftRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -88,6 +95,7 @@ export function SynthesizeView({
         return;
       }
       setMemories(list);
+      setListVersion((v) => v + 1);
       setSelectedIds((prev) => reconcileSelectedMemoryIds(prev, list));
     } catch (err) {
       if (mountedRef.current && seq === listSeqRef.current) {
@@ -106,6 +114,30 @@ export function SynthesizeView({
       void loadMemories();
     });
   }, [loadMemories, memory, refreshKey]);
+
+  useEffect(() => {
+    if (!safeCopyReviewOpen) {
+      return;
+    }
+    if (selectedIds.length === 0) {
+      setSafeCopySuggestions([]);
+      setSafeCopyReviewOpen(false);
+      return;
+    }
+    const seq = ++suggestionsSeqRef.current;
+    void loadSafeCopyPendingSuggestions(selectedIds, memories, memory.suggestions)
+      .then((pending) => {
+        if (!mountedRef.current || seq !== suggestionsSeqRef.current) {
+          return;
+        }
+        setSafeCopySuggestions(pending);
+      })
+      .catch((err) => {
+        if (mountedRef.current && seq === suggestionsSeqRef.current) {
+          setStatusNote(err instanceof Error ? err.message : 'Failed to load suggestions.');
+        }
+      });
+  }, [safeCopyReviewOpen, selectedIds, memories, listVersion, memory]);
 
   const memoryTitles = useMemo(
     () => new Map(memories.map((item) => [item.id, item.title])),
@@ -143,6 +175,9 @@ export function SynthesizeView({
     setFlagAckChecked(false);
     setAcknowledgedFlagged([]);
     setSafeCopyOut(null);
+    setSafeCopyReviewOpen(false);
+    setSafeCopySuggestions([]);
+    setReviewingSuggestionKey(null);
     setStatusNote(null);
   }
 
@@ -178,6 +213,9 @@ export function SynthesizeView({
     setStatusNote(null);
     setEgressResult(null);
     setSafeCopyOut(null);
+    setSafeCopyReviewOpen(false);
+    setSafeCopySuggestions([]);
+    setReviewingSuggestionKey(null);
     setIsBusy(true);
 
     try {
@@ -215,12 +253,13 @@ export function SynthesizeView({
     }
   }
 
-  async function handleSafeCopy(ackOverride?: string[]) {
+  async function executeSafeCopy(ackOverride?: string[]) {
     if (isBusy) {
       return;
     }
     const seq = ++opSeqRef.current;
     cancelActivePreview();
+    setSafeCopyReviewOpen(false);
     setStatusNote(null);
     setEgressResult(null);
     setIsBusy(true);
@@ -244,6 +283,7 @@ export function SynthesizeView({
       }
       setFlaggedIds([]);
       setFlagAckChecked(false);
+      setSafeCopySuggestions([]);
       setSafeCopyOut(result);
 
       const copied = await copyTextToClipboard(result.text);
@@ -270,6 +310,69 @@ export function SynthesizeView({
     } finally {
       if (mountedRef.current && seq === opSeqRef.current) {
         setIsBusy(false);
+      }
+    }
+  }
+
+  async function handleSafeCopyClick() {
+    if (isBusy || reviewingSuggestionKey !== null) {
+      return;
+    }
+    if (safeCopyReviewOpen) {
+      void executeSafeCopy();
+      return;
+    }
+
+    const seq = ++opSeqRef.current;
+    cancelActivePreview();
+    setStatusNote(null);
+    setEgressResult(null);
+    setIsBusy(true);
+
+    let pending: SafeCopyPendingSuggestion[];
+    try {
+      pending = await loadSafeCopyPendingSuggestions(selectedIds, memories, memory.suggestions);
+    } catch (err) {
+      if (mountedRef.current && seq === opSeqRef.current) {
+        setStatusNote(err instanceof Error ? err.message : 'Failed to load suggestions.');
+        setIsBusy(false);
+      }
+      return;
+    }
+
+    if (!mountedRef.current || seq !== opSeqRef.current) {
+      return;
+    }
+
+    setIsBusy(false);
+    if (pending.length > 0) {
+      setSafeCopySuggestions(pending);
+      setSafeCopyReviewOpen(true);
+      return;
+    }
+
+    void executeSafeCopy();
+  }
+
+  async function handleReviewSafeCopySuggestion(
+    item: SafeCopyPendingSuggestion,
+    action: 'accept' | 'dismiss'
+  ) {
+    if (isBusy || reviewingSuggestionKey !== null) {
+      return;
+    }
+    const key = item.memoryId + ':' + item.suggestion.start;
+    setStatusNote(null);
+    setReviewingSuggestionKey(key);
+    try {
+      await memory.reviewSuggestion(item.memoryId, item.suggestion.start, action);
+    } catch (err) {
+      if (mountedRef.current) {
+        setStatusNote(err instanceof Error ? err.message : 'Failed to review suggestion.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setReviewingSuggestionKey(null);
       }
     }
   }
@@ -407,8 +510,8 @@ export function SynthesizeView({
             </button>
             <button
               type="button"
-              disabled={!actions.canSafeCopy}
-              onClick={() => void handleSafeCopy()}
+              disabled={!actions.canSafeCopy || reviewingSuggestionKey !== null}
+              onClick={() => void handleSafeCopyClick()}
               className="rounded-md border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Safe Copy
@@ -422,6 +525,101 @@ export function SynthesizeView({
           </span>
         </div>
       </div>
+
+      {safeCopyReviewOpen && (
+        <section
+          aria-label="Safe Copy soft-tier suggestions"
+          className="space-y-3 rounded-lg border border-purple-500/40 bg-purple-950/20 p-4 text-xs text-purple-100"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="font-semibold text-purple-200">
+                Review soft-tier suggestions before Safe Copy
+              </div>
+              <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-purple-200">
+                {safeCopySuggestions.length} pending
+              </span>
+            </div>
+            <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[11px] font-medium text-purple-200">
+              Never blocks Safe Copy
+            </span>
+          </div>
+
+          <p className="text-purple-200/90">
+            Accepting redacts the span in the stored memory before copying; dismissing leaves it
+            unredacted. You can copy immediately with or without reviewing.
+          </p>
+
+          {safeCopySuggestions.length === 0 ? (
+            <p className="text-emerald-300">All soft-tier suggestions reviewed. Ready to copy.</p>
+          ) : (
+            <ul className="space-y-2">
+              {safeCopySuggestions.map((item) => {
+                const key = item.memoryId + ':' + item.suggestion.start;
+                const isReviewingThis = reviewingSuggestionKey === key;
+                return (
+                  <li
+                    key={key}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-slate-950/90 px-3 py-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-slate-300">{item.memoryTitle}</span>
+                      <span className="font-mono text-slate-100">&quot;{item.snippet}&quot;</span>
+                      <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] text-purple-200">
+                        {item.suggestion.category}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        [{item.suggestion.start}..{item.suggestion.end}]
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBusy || reviewingSuggestionKey !== null}
+                        onClick={() => void handleReviewSafeCopySuggestion(item, 'accept')}
+                        className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {isReviewingThis ? 'Saving...' : 'Accept'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy || reviewingSuggestionKey !== null}
+                        onClick={() => void handleReviewSafeCopySuggestion(item, 'dismiss')}
+                        className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isBusy || reviewingSuggestionKey !== null}
+              onClick={() => void executeSafeCopy()}
+              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Copy to clipboard
+            </button>
+            <button
+              type="button"
+              disabled={isBusy || reviewingSuggestionKey !== null}
+              onClick={() => {
+                setSafeCopyReviewOpen(false);
+                setSafeCopySuggestions([]);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
 
       {flaggedIds.length > 0 && (
         <div
@@ -461,7 +659,7 @@ export function SynthesizeView({
               onClick={() => {
                 setAcknowledgedFlagged(flaggedIds);
                 if (blockedAction === 'safeCopy') {
-                  void handleSafeCopy(flaggedIds);
+                  void executeSafeCopy(flaggedIds);
                 } else {
                   void handlePrepare(flaggedIds);
                 }
