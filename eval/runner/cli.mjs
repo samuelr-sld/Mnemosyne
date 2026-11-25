@@ -1,4 +1,5 @@
 // Loads run.ts through Vite's SSR loader so no extra TypeScript runner is needed.
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { createServer } from 'vite';
@@ -21,6 +22,9 @@ try {
   for (const f of [out, detailsPath]) if (f && existsSync(f) && basename(f).startsWith('first-contact-')) throw new Error(`refusing to overwrite ${f}`);
   if (detailsPath) writeFileSync(detailsPath, JSON.stringify(details, null, 2) + '\n');
   mkdirSync(dirname(out), { recursive: true });
+  if (!basename(out).startsWith('first-contact-')) result.inSample = true; // only a first-contact run is held out (spec 7.4)
+  // The commit the run was made on, so the summary only compares like with like.
+  result.codeRef = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
   writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
   console.log(JSON.stringify(result, null, 2));
 } catch (e) {

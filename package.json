@@ -8,6 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && pnpm -r --if-present typecheck",
     "eval:shield": "node eval/runner/cli.mjs",
+    "eval:summary": "node eval/runner/summaryCli.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "fetch:model": "node tools/fetch-model.mjs"
   },
