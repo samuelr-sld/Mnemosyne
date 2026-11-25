@@ -81,12 +81,16 @@ export function findOccurrences(text: string, entity: string): { start: number; 
 // before it can mask clean prose. General rules, not tuned to any dataset. Mixed-case identifiers and digits are not names.
 const STREET = /\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|lane|ln|drive|dr|barangay|brgy|city|subdivision|village|floor|unit|bldg|building)\b/i;
 const CUE = /(?:project|codename|code name|code-named|codenamed|operation|internal)(?:\s+(?:is|called|named))?\W{0,3}$/i;
+// A "name" whose last word is a field, an organisation or a software noun ("Human-Computer Interaction"). Words that are
+// also common surnames (Park, Page, Hall, Law, Banks) are left out on purpose.
+const NOT_A_SURNAME =
+  /(?:^|[ -])(?:interaction|interface|system|systems|science|sciences|engineering|technology|technologies|management|development|intelligence|learning|computing|analysis|research|studies|education|architecture|communication|communications|information|security|software|hardware|database|network|networks|application|applications|framework|platform|university|college|institute|department|school|faculty)$/i;
 export function plausible(e: NanoEntity, text: string): boolean {
   const t = collapse(e.text);
   switch (e.category) {
     case 'person_name':
       // Letters only, every word capitalised (particles like "dela" or "van" allowed), no camelCase or code-like tokens.
-      return /^\p{Lu}[\p{L}'.-]*(?: (?:\p{Lu}[\p{L}'.-]*|dela|de|del|van|von|da|bin|ibn|ng))*$/u.test(t) && !/\p{Ll}\p{Lu}/u.test(t);
+      return /^\p{Lu}[\p{L}'.-]*(?: (?:\p{Lu}[\p{L}'.-]*|dela|de|del|van|von|da|bin|ibn|ng))*$/u.test(t) && !/\p{Ll}\p{Lu}/u.test(t) && !NOT_A_SURNAME.test(t);
     case 'account_id':
       return /\d/.test(t);
     case 'address':
@@ -96,6 +100,28 @@ export function plausible(e: NanoEntity, text: string): boolean {
       return findOccurrences(text, t).some((h) => CUE.test(text.slice(Math.max(0, h.start - 24), h.start)));
     }
   }
+}
+
+// "Surname, Given M." (rosters, author lists, forms). The model tends to propose only the given names, which would leave the
+// surname in the clear after Accept. The middle initial and both boundaries are required, so a sentence such as
+// "However, John F. Kennedy said" does not match. Without an initial the form is not told apart from an ordinary comma.
+const PARTICLES = String.raw`(?:(?:[Dd]e[ ][Ll]a|[Dd]e[ ]los|[Dd]ela|[Dd]el|[Dd]e|[Dd]a|[Vv]an|[Vv]on|[Ss]an|[Ss]anta)[ ]+)*`;
+const WORD = String.raw`\p{Lu}[\p{L}'’-]+`; // two characters or more, so an initial is not a word. One repeat: no heavy backtracking.
+const NOT_OPENING = String.raw`(?!(?:Hello|Hi|Hey|Dear|Thanks|Thank|However|Also|Yes|No|Sincerely|Regards|Best|Cheers|Sorry|Okay|Today|Yesterday|Tomorrow|Finally|Then|So)\b)`;
+const SURNAME_FIRST = new RegExp(
+  // starts a line (bullets and numbering allowed) or follows a list separator
+  String.raw`(?<=(?:^|\n)[ \t]*(?:(?:[-*•]|\d{1,3}[.)])[ \t]+)?|[;:|\t(,&][ \t]*|\band[ ]+)` +
+    `${NOT_OPENING}${PARTICLES}(?:${WORD})(?:[ ]+${PARTICLES}(?:${WORD}))?` +
+    String.raw`,[ ]+(?:(?:${WORD})[ ]+){1,3}(?:\p{Lu}\.[ ]?)*\p{Lu}\.` +
+    String.raw`(?:,?[ ]+(?:Jr|Sr|II|III|IV)\b\.?)?` +
+    // ends the entry
+    String.raw`(?=[ ]*(?:$|[\r\n;|\t),&(\[\d–—]|and\b)|[ ]{2})`,
+  'gu',
+);
+
+// A person_name span that touches such an entry covers the whole entry.
+function wholeEntry(entries: { start: number; end: number }[], hit: { start: number; end: number }) {
+  return entries.find((x) => hit.start < x.end && x.start < hit.end) ?? hit;
 }
 
 export interface NanoStats {
@@ -168,6 +194,7 @@ export async function nanoPass(
 
   const findings: Finding[] = [];
   const canonical = new Map<string, string>();
+  const entries = [...text.matchAll(SURNAME_FIRST)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
   for (const e of proposed.values()) {
     if (!plausible(e, text)) {
       stats.rejected++;
@@ -175,9 +202,12 @@ export async function nanoPass(
     }
     const hits = findOccurrences(text, e.text);
     if (hits.length) stats.verified++;
-    for (const h of hits) {
-      findings.push({ ...h, category: e.category, tier: 'soft', source: 'nano' });
-      canonical.set(`${h.start}:${h.end}`, collapse(e.text));
+    for (const hit of hits) {
+      const h = e.category === 'person_name' ? wholeEntry(entries, hit) : hit;
+      const key = `${h.start}:${h.end}`;
+      if (h !== hit && canonical.has(key)) continue; // surname and given names proposed separately
+      findings.push({ start: h.start, end: h.end, category: e.category, tier: 'soft', source: 'nano' });
+      canonical.set(key, h === hit ? collapse(e.text) : collapse(text.slice(h.start, h.end)));
     }
   }
   const complete = available && failed === 0 && stats.invalid === 0;
