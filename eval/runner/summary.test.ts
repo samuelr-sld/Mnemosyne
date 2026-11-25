@@ -73,6 +73,29 @@ describe('summarize', () => {
     expect(old).toContain('Not measured in this run.');
   });
 
+  it('labels flat latency as per prompt, never per chunk, and reports incomplete prompts', () => {
+    const flat = summarize(inputs({ nano: { prompts: 10, incomplete: 0, latencyMedianMs: 1500, latencyP95Ms: 9000 } }));
+    expect(flat).toContain('| Per prompt (whole Nano pass) | Value |');
+    expect(flat).toContain('| Median | 1500 ms |');
+    expect(flat).toContain('| p95 | 9000 ms |');
+    expect(flat).not.toContain('| Per chunk');
+    expect(flat).toContain('Latency per chunk of about 200 tokens: not recorded in this run.');
+    expect(flat).toContain('Nano was incomplete on 0 of 10 prompts.');
+  });
+
+  it('accepts a run without a dataset hash only when its counts match the baseline, and says so', () => {
+    const md2 = summarize(inputs({ datasetSha256: undefined }));
+    expect(md2).toContain('`eval/results/full-in-sample-x.json` records no dataset hash.');
+    expect(md).not.toContain('records no dataset hash');
+    expect(() => summarize(inputs({ datasetSha256: undefined, prompts: { planted: 6, clean: 5 } }))).toThrow('different dataset');
+    expect(() => summarize(inputs({ datasetSha256: undefined, recallByCategory: { api_key: { found: 2, total: 4, recall: 0.5 } } }))).toThrow(
+      'different dataset',
+    );
+    const bare = inputs();
+    bare.baseline.result.datasetSha256 = undefined;
+    expect(() => summarize(bare)).toThrow('baseline records no dataset hash');
+  });
+
   it('warns when the two compared runs do not record the same code', () => {
     expect(md).toContain('Both runs record code `abc1234`');
     expect(summarize(inputs({ codeRef: 'def5678' }))).toContain('**Caution:**');
