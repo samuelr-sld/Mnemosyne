@@ -16,6 +16,20 @@ const input = (text: string): IngestInput => ({ type: 'note', text, provenance }
 const nanoReply = (...e: string[]) => JSON.stringify({ entities: e.map((text) => ({ text, category: 'person_name' })) });
 
 describe('ingest (G3, R10)', () => {
+  it('stores the Nano report on an app capture and returns it from add, get and list (contract change 003)', async () => {
+    const svc = createMemoryService({
+      db,
+      nano: async () => {
+        throw new Error('On-device model timed out.');
+      },
+    });
+    const added = await svc.add({ type: 'note', text: `mail ${email}` });
+    const report = { status: 'failed', error: 'Error: On-device model timed out.' };
+    expect(added.nano).toEqual(report);
+    expect((await svc.get(added.id))?.nano).toEqual(report);
+    expect((await svc.list())[0].nano).toEqual(report);
+  });
+
   it('five concurrent captures of the same values get identical placeholders, one registry row each, no commit errors', async () => {
     const nano = async () => {
       await new Promise((r) => setTimeout(r, Math.random() * 30)); // the model finishes in any order

@@ -68,6 +68,7 @@ describe('InboxService.sync', () => {
       provenance: { channel: 'extension', siteUrl: 'https://claude.ai/chat/1', capturedAt: 1001 },
     });
     expect(added[1].sanitizedText).not.toContain('juan.delacruz@acme.io');
+    expect(added[1].nano).toEqual({ status: 'done' }); // contract change 003, extension captures
     expect((await inbox.list()).map((m) => m.id).sort()).toEqual(await storedIds());
   });
 

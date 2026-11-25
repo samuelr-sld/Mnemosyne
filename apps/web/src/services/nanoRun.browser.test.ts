@@ -18,14 +18,15 @@ afterEach(async () => {
 const email = 'juan.delacruz@acme.io';
 
 describe.each([
-  { name: 'downloading: throws without calling the model', availability: async () => 'downloading', timeoutMs: 60_000, calls: 0 },
-  { name: 'available but the call hangs: the timeout fires', availability: async () => 'available', timeoutMs: 50, calls: 1 },
-  { name: 'availability() itself hangs: the timeout fires', availability: () => new Promise<string>(() => {}), timeoutMs: 50, calls: 0 },
-])('never-resolving Nano, $name', ({ availability, timeoutMs, calls }) => {
+  { name: 'downloading: throws without calling the model', availability: async () => 'downloading', timeoutMs: 60_000, calls: 0, status: 'skipped' },
+  { name: 'available but the call hangs: the timeout fires', availability: async () => 'available', timeoutMs: 50, calls: 1, status: 'failed' },
+  { name: 'availability() itself hangs: the timeout fires', availability: () => new Promise<string>(() => {}), timeoutMs: 50, calls: 0, status: 'failed' },
+])('never-resolving Nano, $name', ({ availability, timeoutMs, calls, status }) => {
   it('ingest completes as rules_only', async () => {
     vi.stubGlobal('LanguageModel', { availability });
     const { memory } = await ingest({ db, nano: createNanoRun(timeoutMs) }, { type: 'note', text: `mail ${email}`, provenance: { channel: 'app', capturedAt: 0 } });
     expect(memory.protection).toBe('rules_only');
+    expect(memory.nano).toMatchObject({ status, error: expect.any(String) });
     expect(memory.sanitizedText).toBe('mail [EMAIL_1]');
     expect(runLocalOnly).toHaveBeenCalledTimes(calls);
   });

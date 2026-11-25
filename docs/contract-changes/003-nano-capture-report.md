@@ -1,6 +1,7 @@
-# Contract change 003: report the Nano pass result of a capture (PROPOSED, not approved)
+# Contract change 003: report the Nano pass result of a capture (APPROVED, placement A)
 
-Status: PROPOSED 2026-11-25. No code until Sam approves (G8).
+Status: APPROVED 2026-11-25 with placement A (Sam delegated the approval to the Architect). Implemented in branch
+`contract-003-impl`.
 
 Sources: spec 7.1 ("Degraded mode"), invariant 8 (the Trace shows real pipeline events only), Architect entry of 2026-11-25.
 
@@ -10,7 +11,7 @@ Sources: spec 7.1 ("Degraded mode"), invariant 8 (the Trace shows real pipeline 
 labels both "Skipped", which hid the `kErrorUnknown` failure. FE needs to show "Failed, stored rules only" with the reason.
 `CaptureProgress` has no field for it, and `nanoPass` already knows the answer (`error`, and the chunk counts).
 
-## Proposed change (additive)
+## Change (additive)
 
 ```ts
 export interface NanoReport {
@@ -56,9 +57,11 @@ repeat part of the input, so it is treated like `rawText`: it must never enter a
 - FE: the Capture stage label and reason; optionally the Vault. A missing field keeps today's behaviour.
 - Existing rows are not migrated.
 
-## Decisions for Sam
+## Decisions (2026-11-25)
 
-1. A or B? Recommendation: A.
-2. Invalid JSON counts as `failed`. Recommendation: yes, the model ran and its result was unusable.
-3. Show the raw error string, or map it to fixed FE copy? Recommendation: fixed copy "Failed, stored rules only", with the
+1. Placement A: `MemoryItem.nano`. Placement B is not built.
+2. As defined in the table above, invalid JSON counts as `failed`.
+3. The FE copy is FE's choice. This note's recommendation stands: fixed copy "Failed, stored rules only", with the error
    string as secondary detail.
+
+As built: when the model stops being available after at least one chunk ran, the status is `failed`.

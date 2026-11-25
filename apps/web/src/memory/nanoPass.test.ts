@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENTITY_SCHEMA, findOccurrences, nanoPass, parseEntities, plausible, splitForNano } from './nanoPass';
+import { ENTITY_SCHEMA, NANO_UNAVAILABLE, findOccurrences, nanoPass, parseEntities, plausible, splitForNano } from './nanoPass';
 
 const reply = (...e: [string, string][]) => JSON.stringify({ entities: e.map(([text, category]) => ({ text, category })) });
 
@@ -89,6 +89,59 @@ describe('nanoPass', () => {
     expect(r).toMatchObject({ available: true, complete: false });
     expect(r.findings).toHaveLength(1);
     expect(r.error).toBe('UnknownError: kErrorUnknown');
+  });
+});
+
+describe('nanoPass report (contract change 003)', () => {
+  const named = (name: string, message: string) => Object.assign(new Error(message), { name });
+  const long = `${'x'.repeat(750)}${'y'.repeat(750)} end`; // 3 distinct chunks
+  const empty = reply();
+
+  it('done, even when a chunk needed a retry', async () => {
+    let calls = 0;
+    const r = await nanoPass('hello', async () => {
+      if (++calls === 1) throw named('UnknownError', 'kErrorUnknown');
+      return empty;
+    });
+    expect(r.report).toEqual({ status: 'done' });
+  });
+  it('skipped when the model is not available and no chunk ran', async () => {
+    const r = await nanoPass(long, async () => {
+      throw named(NANO_UNAVAILABLE, 'On-device model is not available (downloading).');
+    });
+    expect(r.report).toEqual({ status: 'skipped', error: 'NanoUnavailableError: On-device model is not available (downloading).' });
+  });
+  it('failed when the model stops being available after a chunk ran', async () => {
+    let calls = 0;
+    const r = await nanoPass(long, async () => {
+      if (++calls > 1) throw named(NANO_UNAVAILABLE, 'gone');
+      return empty;
+    });
+    expect(r.report).toEqual({ status: 'failed', error: 'NanoUnavailableError: gone' });
+  });
+  it('failed on a timeout, and on a chunk that still throws after the retries', async () => {
+    const timeout = await nanoPass('hello', async () => {
+      throw new Error('On-device model timed out.');
+    });
+    expect(timeout.report).toEqual({ status: 'failed', error: 'Error: On-device model timed out.' });
+    const unknown = await nanoPass('hello', async () => {
+      throw named('UnknownError', 'kErrorUnknown');
+    });
+    expect(unknown.report).toEqual({ status: 'failed', error: 'UnknownError: kErrorUnknown' });
+  });
+  it('failed on unusable JSON, naming the chunk count and not a retried error', async () => {
+    let calls = 0;
+    const r = await nanoPass(long, async () => {
+      if (++calls === 1) throw named('UnknownError', 'kErrorUnknown');
+      return calls === 2 ? 'oops' : empty;
+    });
+    expect(r.report).toEqual({ status: 'failed', error: 'invalid JSON from 1 of 3 chunks' });
+  });
+  it('caps a long error at 200 characters', async () => {
+    const r = await nanoPass('hello', async () => {
+      throw new Error('z'.repeat(500));
+    });
+    expect(r.report.error).toHaveLength(200);
   });
 });
 

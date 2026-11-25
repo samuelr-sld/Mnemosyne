@@ -1,4 +1,4 @@
-import type { Finding } from '@hybrid/contracts';
+import type { Finding, NanoReport } from '@hybrid/contracts';
 
 // Spec 7.1 step 3 and 4, roadmap R10. Pure functions: the model call is injected, so the prompt, the schema, the
 // parsing and the verification can all be measured offline against recorded model output.
@@ -110,12 +110,16 @@ export interface NanoPassResult {
   findings: Finding[]; // soft tier, source 'nano', offsets into the raw text
   canonical: Map<string, string>; // "start:end" -> the entity string as the model gave it, for the registry key
   available: boolean; // false when the model could not be called at all
-  error?: string; // message of the call that failed, for diagnosing failed prompts (never shown with user text)
+  error?: string; // why a chunk was lost to a failed call; local only (contract change 003)
+  report: NanoReport;
   complete: boolean; // every chunk was answered with usable JSON; only then is protection 'full'
   stats: NanoStats;
 }
 
 export type NanoRun = (prompt: string, schema: object) => Promise<string>;
+
+// The runner gives "the model is not available" this error name, which separates 'skipped' from 'failed'.
+export const NANO_UNAVAILABLE = 'NanoUnavailableError';
 
 // Chrome throws UnknownError (kErrorUnknown) intermittently, on any chunk, so that one error is worth retrying.
 const RETRIES = 2;
@@ -131,21 +135,27 @@ export async function nanoPass(
   let available = true;
   let error: string | undefined;
   let failed = 0; // chunks that still threw UnknownError after the retries
+  let ran = false; // the model was called at least once
   for (const [i, chunk] of chunks.entries()) {
     onProgress?.(i, chunks.length);
     let raw: string | undefined;
+    let thrown = '';
     for (let attempt = 0; raw === undefined && attempt <= RETRIES; attempt++) {
       try {
         raw = await run(buildPrompt(chunk), ENTITY_SCHEMA);
+        ran = true;
       } catch (e) {
-        error = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : String(e).slice(0, 200);
-        if ((e as Error | null)?.name === 'UnknownError') continue;
+        thrown = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : String(e).slice(0, 200);
+        const name = (e as Error | null)?.name;
+        if (name !== NANO_UNAVAILABLE) ran = true;
+        if (name === 'UnknownError') continue;
         available = false; // unavailable, timed out or cancelled: stop, the rules result stands (degraded mode)
         break;
       }
     }
-    if (!available) break;
     if (raw === undefined) {
+      error = thrown; // a call that succeeded on retry leaves no error
+      if (!available) break;
       failed++; // the other chunks still run; their findings are kept
       continue;
     }
@@ -170,5 +180,9 @@ export async function nanoPass(
       canonical.set(`${h.start}:${h.end}`, collapse(e.text));
     }
   }
-  return { findings, canonical, available, error, complete: available && failed === 0 && stats.invalid === 0, stats };
+  const complete = available && failed === 0 && stats.invalid === 0;
+  const report: NanoReport = complete
+    ? { status: 'done' }
+    : { status: ran ? 'failed' : 'skipped', error: error ?? `invalid JSON from ${stats.invalid} of ${stats.chunks} chunks` };
+  return { findings, canonical, available, error, complete, report, stats };
 }
