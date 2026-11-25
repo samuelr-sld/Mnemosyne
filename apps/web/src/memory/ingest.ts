@@ -10,6 +10,7 @@ import { embedChunks } from './retrieval';
 // resolves placeholders against the global registry and inserts the memory and its chunks, awaiting only Dexie calls.
 
 export interface IngestInput {
+  id?: string; // set by the inbox (the outbox item id), so a redelivered item cannot be stored twice
   type: MemoryType;
   title?: string;
   text: string;
@@ -91,7 +92,7 @@ export async function ingest(
         const minted = mintSanitized(red.text);
         if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
         const row: StoredMemory = {
-          id: crypto.randomUUID(),
+          id: input.id ?? crypto.randomUUID(),
           type: input.type,
           title: input.title?.trim() || firstLine(text),
           rawText: text,
