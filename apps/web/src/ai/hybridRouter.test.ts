@@ -9,7 +9,7 @@ vi.mock('firebase/ai', () => ({
 }));
 vi.mock('./firebase', () => ({
   getAi: () => ({}),
-  ensureAppCheck: () => (calls.push('appcheck'), Promise.resolve()),
+  ensureAppCheck: () => (calls.push('appcheck'), Promise.resolve({})),
 }));
 
 import { initializeLocalModel, runCloudCapable, runLocalOnly } from './hybridRouter';

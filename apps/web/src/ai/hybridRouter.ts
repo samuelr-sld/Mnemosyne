@@ -42,8 +42,8 @@ export function initializeLocalModel(onProgress?: (fraction: number) => void): P
 }
 
 export async function runCloudCapable(prompt: SanitizedText, mode: 'PREFER_ON_DEVICE' | 'ONLY_IN_CLOUD'): Promise<InferenceResult> {
-  await ensureAppCheck();
-  const model = getGenerativeModel(getAi(), {
+  const cloudAi = await ensureAppCheck(); // G2: the cloud AI instance exists only after App Check
+  const model = getGenerativeModel(cloudAi, {
     mode: InferenceMode[mode],
     onDeviceParams: { createOptions },
     inCloudParams: { model: CLOUD_MODEL },
