@@ -1,0 +1,30 @@
+{
+  "mode": "full",
+  "inSample": true,
+  "ranAt": "2026-11-25T08:01:54.497Z",
+  "codeRef": "2957a4c",
+  "note": "Full tier, IN-SAMPLE (dataset visible to BE since R6, 2026-11-24); not first-contact. Held-out baseline: eval/results/first-contact-rules.json (secret recall 91.0%, FPR 38.75%). Run by the Architect in Sam's Chrome (Nano available) on main 2957a4c via an in-page harness: per prompt findRules (merged, blocking) + nanoPass(createNanoRun) suggestions that do not overlap a rules span (merged, source 'nano'), exactly as ingest splits them; scored with eval/runner/score.ts, DEFAULT_SECRETS. Includes #48 retry, #53, #55.",
+  "prompts": { "planted": 120, "clean": 80 },
+  "recallByCategory": {
+    "api_key": { "found": 28, "total": 28, "recall": 1 },
+    "connection_string": { "found": 19, "total": 19, "recall": 1 },
+    "env_secret": { "found": 26, "total": 26, "recall": 1 },
+    "private_ipv4": { "found": 20, "total": 20, "recall": 1 },
+    "person_name": { "found": 58, "total": 62, "recall": 0.9354838709677419 },
+    "email": { "found": 36, "total": 36, "recall": 1 },
+    "phone": { "found": 37, "total": 37, "recall": 1 },
+    "auth_token": { "found": 16, "total": 16, "recall": 1 },
+    "address": { "found": 29, "total": 29, "recall": 1 },
+    "payment_card": { "found": 11, "total": 11, "recall": 1 },
+    "tin": { "found": 16, "total": 16, "recall": 1 },
+    "philsys": { "found": 13, "total": 13, "recall": 1 },
+    "id_number": { "found": 12, "total": 14, "recall": 0.8571428571428571 }
+  },
+  "secretRecall": 1,
+  "nonSecretRecall": 0.9747899159663865,
+  "falsePositiveRate": 0.475,
+  "blockingFalsePositiveRate": 0.025,
+  "suggestionFalsePositiveRate": 0.4625,
+  "precision": 0.75,
+  "nano": { "prompts": 200, "incomplete": 0, "latencyMedianMs": 2076, "latencyP95Ms": 12023 }
+}
