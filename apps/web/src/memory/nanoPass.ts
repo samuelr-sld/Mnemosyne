@@ -111,11 +111,14 @@ export interface NanoPassResult {
   canonical: Map<string, string>; // "start:end" -> the entity string as the model gave it, for the registry key
   available: boolean; // false when the model could not be called at all
   error?: string; // message of the call that failed, for diagnosing failed prompts (never shown with user text)
-  complete: boolean; // every chunk returned usable JSON; only then is protection 'full'
+  complete: boolean; // every chunk was answered with usable JSON; only then is protection 'full'
   stats: NanoStats;
 }
 
 export type NanoRun = (prompt: string, schema: object) => Promise<string>;
+
+// Chrome throws UnknownError (kErrorUnknown) intermittently, on any chunk, so that one error is worth retrying.
+const RETRIES = 2;
 
 export async function nanoPass(
   text: string,
@@ -127,15 +130,24 @@ export async function nanoPass(
   const proposed = new Map<string, NanoEntity>();
   let available = true;
   let error: string | undefined;
+  let failed = 0; // chunks that still threw UnknownError after the retries
   for (const [i, chunk] of chunks.entries()) {
     onProgress?.(i, chunks.length);
-    let raw: string;
-    try {
-      raw = await run(buildPrompt(chunk), ENTITY_SCHEMA);
-    } catch (e) {
-      error = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : String(e).slice(0, 200);
-      available = false; // unavailable or cancelled: stop, the rules result stands (degraded mode)
-      break;
+    let raw: string | undefined;
+    for (let attempt = 0; raw === undefined && attempt <= RETRIES; attempt++) {
+      try {
+        raw = await run(buildPrompt(chunk), ENTITY_SCHEMA);
+      } catch (e) {
+        error = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : String(e).slice(0, 200);
+        if ((e as Error | null)?.name === 'UnknownError') continue;
+        available = false; // unavailable, timed out or cancelled: stop, the rules result stands (degraded mode)
+        break;
+      }
+    }
+    if (!available) break;
+    if (raw === undefined) {
+      failed++; // the other chunks still run; their findings are kept
+      continue;
     }
     const entities = parseEntities(raw);
     if (!entities) stats.invalid++;
@@ -158,5 +170,5 @@ export async function nanoPass(
       canonical.set(`${h.start}:${h.end}`, collapse(e.text));
     }
   }
-  return { findings, canonical, available, error, complete: available && stats.invalid === 0, stats };
+  return { findings, canonical, available, error, complete: available && failed === 0 && stats.invalid === 0, stats };
 }
