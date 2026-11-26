@@ -38,7 +38,7 @@ export function SynthesizeView({
   const [listVersion, setListVersion] = useState(0);
   const [isLoadingMemories, setIsLoadingMemories] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [instruction, setInstruction] = useState('Summarize deployment and escalation notes.');
+  const [instruction, setInstruction] = useState('');
   const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
   const [blockedAction, setBlockedAction] = useState<'prepare' | 'safeCopy'>('prepare');
   const [flagAckChecked, setFlagAckChecked] = useState(false);
@@ -506,7 +506,8 @@ export function SynthesizeView({
             disabled={isBusy}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+            placeholder="Summarize deployment and escalation notes."
+            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
           />
         </label>
 
