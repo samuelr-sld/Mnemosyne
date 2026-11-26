@@ -10,6 +10,11 @@ import {
 } from './branding';
 
 describe('app/branding (P3-FE-02 D15/D16 copy)', () => {
+  it('sets D16 product name and moniker to Mnemosyne', () => {
+    expect(PRODUCT_NAME).toBe('Mnemosyne');
+    expect(PRODUCT_MONIKER).toBe('Mn');
+  });
+
   it('uses the approved privacy claim without claiming zero PII leaves the device', () => {
     expect(PRIVACY_CLAIM).toBe(
       'Nothing leaves the device without local scrubbing and user approval.'
