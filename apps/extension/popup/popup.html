@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hybrid-second-brain</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <span class="badge-logo" aria-hidden="true">HS</span>
+          <div>
+            <h1 class="title">hybrid-second-brain</h1>
+            <p class="subtitle">Write-only capture outbox</p>
+          </div>
+        </div>
+        <span id="pending-badge" class="pending-pill" aria-live="polite">0 pending</span>
+      </header>
+
+      <p class="notice">
+        The extension can write to your second brain but can never read it.
+      </p>
+
+      <section class="actions">
+        <button id="save-page-btn" type="button" class="primary-btn">Save this page</button>
+        <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer class="footer">
+        Nothing leaves the device without local scrubbing and user approval.
+      </footer>
+    </main>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>

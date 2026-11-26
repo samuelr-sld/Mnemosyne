@@ -74,6 +74,54 @@ export function getVisibleEgressSuggestions(
   );
 }
 
+/** Map a soft-tier suggestion category to a non-colliding gate placeholder prefix. */
+export function categoryToGatePrefix(category: string): string {
+  switch (category) {
+    case 'person_name':
+    case 'name_with_affiliation':
+      return 'GATE_PERSON';
+    case 'address':
+      return 'GATE_ADDRESS';
+    case 'account_id':
+      return 'GATE_ACCOUNT';
+    case 'project_codename':
+      return 'GATE_PROJECT';
+    default: {
+      const cleaned = category
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      return cleaned ? 'GATE_' + cleaned : 'GATE_ENTITY';
+    }
+  }
+}
+
+/** Allocate a numbered gate placeholder for an accepted soft-tier suggestion without colliding with registry tokens. */
+export function allocateGatePlaceholder(
+  suggestion: Pick<EgressSuggestion, 'category' | 'original'>,
+  payload: string,
+  existingByKey: ReadonlyMap<string, string>
+): { key: string; placeholder: string } {
+  const key = suggestionDismissKey(suggestion);
+  const existing = existingByKey.get(key);
+  if (existing) {
+    return { key, placeholder: existing };
+  }
+
+  const used = new Set<string>(existingByKey.values());
+  const existingTokens = payload.match(/\[GATE_[A-Z0-9_]+_\d+\]/g) ?? [];
+  for (const token of existingTokens) {
+    used.add(token);
+  }
+
+  const prefix = categoryToGatePrefix(suggestion.category);
+  let index = 1;
+  while (used.has('[' + prefix + '_' + index + ']')) {
+    index += 1;
+  }
+  return { key, placeholder: '[' + prefix + '_' + index + ']' };
+}
+
 /** Apply Accept (redact=false -> token) or Dismiss (redact=true -> original) to the outbound payload. */
 export function applyEgressSuggestionAction(
   payload: string,
@@ -90,6 +138,75 @@ export function applyEgressSuggestionAction(
     text: payload.slice(0, start) + replacement + payload.slice(end),
     changed: true,
   };
+}
+
+/** Re-hydrate gate-scoped numbered placeholders locally using G5-tolerant matching and shift remaining unknown offsets. */
+export function rehydrateGatePlaceholders(
+  answer: RehydratedText,
+  placeholderToValue: ReadonlyMap<string, string>
+): RehydratedText {
+  if (placeholderToValue.size === 0 || !answer.text) {
+    return answer;
+  }
+
+  const normalizedMap = new Map<string, string>();
+  for (const [token, original] of placeholderToValue) {
+    normalizedMap.set(token.toUpperCase(), original);
+  }
+
+  const regex =
+    /`?(?:\[\s*(GATE[_ ][A-Za-z][A-Za-z0-9_ ]*?)[_ ]\s*(\d+)\s*\]|\b(GATE_[A-Za-z][A-Za-z0-9_]*?)_(\d+)\b)`?/gi;
+
+  const replacements: { start: number; end: number; delta: number }[] = [];
+  let outText = '';
+  let cursor = 0;
+  let match: RegExpExecArray | null = regex.exec(answer.text);
+
+  while (match !== null) {
+    const rawLabel = match[1] ?? match[3];
+    const num = match[2] ?? match[4];
+    const start = match.index;
+    const end = start + match[0].length;
+    if (rawLabel && num) {
+      const normalized = '[' + rawLabel.toUpperCase().replace(/\s+/g, '_') + '_' + num + ']';
+      const original = normalizedMap.get(normalized);
+      if (original !== undefined) {
+        outText += answer.text.slice(cursor, start) + original;
+        cursor = end;
+        replacements.push({ start, end, delta: original.length - (end - start) });
+      }
+    }
+    match = regex.exec(answer.text);
+  }
+
+  if (replacements.length === 0) {
+    return answer;
+  }
+
+  outText += answer.text.slice(cursor);
+
+  const nextUnknown: RehydratedText['unknownPlaceholders'] = [];
+  for (const marker of answer.unknownPlaceholders) {
+    const overlapsReplaced = replacements.some(
+      (r) => marker.start < r.end && r.start < marker.end
+    );
+    if (overlapsReplaced) {
+      continue;
+    }
+    let shift = 0;
+    for (const r of replacements) {
+      if (r.end <= marker.start) {
+        shift += r.delta;
+      }
+    }
+    nextUnknown.push({
+      placeholder: marker.placeholder,
+      start: marker.start + shift,
+      end: marker.end + shift,
+    });
+  }
+
+  return { text: outText, unknownPlaceholders: nextUnknown };
 }
 
 /** Derive Egress Gate button states, warnings, and sorted counts from current draft state. */

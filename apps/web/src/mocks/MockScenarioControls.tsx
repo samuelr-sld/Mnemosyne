@@ -94,6 +94,15 @@ export function MockScenarioControls({ onChange }: { onChange?: () => void }) {
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
+              checked={scenarios.simulateNanoFailure}
+              onChange={(e) => updateMockScenarios({ simulateNanoFailure: e.target.checked })}
+            />
+            <span>Simulate Nano failure (rules_only)</span>
+          </label>
+
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
               checked={scenarios.forceUnresolvedFindings}
               onChange={(e) => updateMockScenarios({ forceUnresolvedFindings: e.target.checked })}
             />

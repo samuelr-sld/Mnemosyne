@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EgressPreview, EgressResult, MemoryItem, SafeCopyResult } from '@hybrid/contracts';
+import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import { EgressGatePreview, EgressResultView } from '../../components/EgressGatePreview';
 import {
@@ -26,9 +27,11 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 export function SynthesizeView({
   refreshKey,
   isOffline,
+  onNavigate,
 }: {
   refreshKey: number;
   isOffline: boolean;
+  onNavigate?: (route: AppRoute) => void;
 }) {
   const { egress, memory, synthesize } = useServices();
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -434,8 +437,17 @@ export function SynthesizeView({
           {isLoadingMemories ? (
             <p className="text-xs text-slate-400">Loading Vault memories...</p>
           ) : memories.length === 0 ? (
-            <div className="rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
-              No memories in Vault yet. Capture notes, code, files, or links first.
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
+              <span>No memories in Vault yet. Capture notes, code, files, or links first.</span>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('capture')}
+                  className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
+                >
+                  Open Capture
+                </button>
+              )}
             </div>
           ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InboxStatus, MemoryItem } from '@hybrid/contracts';
+import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
   countInboxCategories,
@@ -18,6 +19,7 @@ interface InboxViewProps {
   inboxStatus: InboxStatus;
   onStatusUpdated: (status: InboxStatus) => void;
   onInspectMemory: (memoryId: string) => void;
+  onNavigate?: (route: AppRoute) => void;
 }
 
 function formatTimestamp(ms: number): string {
@@ -29,6 +31,7 @@ export function InboxView({
   inboxStatus,
   onStatusUpdated,
   onInspectMemory,
+  onNavigate,
 }: InboxViewProps) {
   const { inbox, memory } = useServices();
 
@@ -305,6 +308,24 @@ export function InboxView({
                 Use &quot;Remember this&quot; on selected text or &quot;Save this page&quot; in the
                 Chrome extension, then drain the outbox here.
               </p>
+              {onNavigate && (
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('capture')}
+                    className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    Open Capture
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('vault')}
+                    className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    Open Vault
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>

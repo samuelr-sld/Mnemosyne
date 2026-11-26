@@ -37,6 +37,8 @@ interface AskViewProps {
   isOffline: boolean;
   onDeviceAI: OnDeviceAIState;
   onNavigate: (route: AppRoute) => void;
+  onInspectMemory?: (memoryId: string) => void;
+  onLastAskCitationsChange?: (memoryIds: string[]) => void;
 }
 
 interface AskTurn {
@@ -77,6 +79,8 @@ export function AskView({
   isOffline,
   onDeviceAI,
   onNavigate,
+  onInspectMemory,
+  onLastAskCitationsChange,
 }: AskViewProps) {
   const { ask, egress, memory } = useServices();
   const [question, setQuestion] = useState(() => initialAskQuery || '');
@@ -91,6 +95,7 @@ export function AskView({
   const [isPreparingCloud, setIsPreparingCloud] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [lastLocalError, setLastLocalError] = useState<LocalAskErrorState | null>(null);
+  const [lastCloudErrorQuestion, setLastCloudErrorQuestion] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
@@ -176,12 +181,14 @@ export function AskView({
     closeActiveCloudGate();
     ask.newConversation();
     setTurns([]);
+    onLastAskCitationsChange?.([]);
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
     setIsAskingLocal(false);
     setIsPreparingCloud(false);
     setPendingQuestion(null);
     setLastLocalError(null);
+    setLastCloudErrorQuestion(null);
     setErrorMsg(null);
   }
 
@@ -199,6 +206,7 @@ export function AskView({
     closeActiveCloudGate();
     setErrorMsg(null);
     setLastLocalError(null);
+    setLastCloudErrorQuestion(null);
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
     setPendingQuestion(trimmed);
@@ -220,6 +228,7 @@ export function AskView({
         cloudResult: null,
       };
       setTurns((prev) => [newTurn, ...prev]);
+      onLastAskCitationsChange?.(uniqueCitedMemoryIds(res.citations));
       setQuestion('');
     } catch (err) {
       if (!mountedRef.current || seq !== askSeqRef.current) {
@@ -254,6 +263,7 @@ export function AskView({
     const seq = ++askSeqRef.current;
     closeActiveCloudGate();
     setErrorMsg(null);
+    setLastCloudErrorQuestion(null);
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
     setPendingQuestion(trimmed);
@@ -307,6 +317,7 @@ export function AskView({
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
       }
+      setLastCloudErrorQuestion(trimmed);
       setErrorMsg(err instanceof Error ? err.message : 'Failed to prepare Cloud Ask gate.');
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
@@ -330,6 +341,7 @@ export function AskView({
 
     closeActiveCloudGate();
     setErrorMsg(null);
+    setLastCloudErrorQuestion(null);
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
     setIsPreparingCloud(true);
@@ -622,6 +634,39 @@ export function AskView({
                     in the meantime.
                   </span>
                 )}
+
+                {isOffline && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-amber-200">
+                    <span>
+                      Offline: Cloud Ask needs an internet connection, while offline Ask needs
+                      on-device Gemini Nano.
+                    </span>
+                    {onDeviceAI.status === 'needs_download' && (
+                      <button
+                        type="button"
+                        disabled={onDeviceAI.isEnabling || isBusy}
+                        onClick={() => void onDeviceAI.enableLocal()}
+                        className="rounded border border-amber-400/50 bg-amber-900/40 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+                      >
+                        Enable on-device AI
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('vault')}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                    >
+                      Open Vault
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('synthesize')}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                    >
+                      Safe Copy
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -662,6 +707,20 @@ export function AskView({
               </button>
             </div>
           )}
+          {onDeviceAI.status === 'ready' &&
+            !lastLocalError &&
+            (lastCloudErrorQuestion || question.trim()) && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void runLocalAsk(lastCloudErrorQuestion ?? question)}
+                  className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  Ask on-device instead
+                </button>
+              </div>
+            )}
         </div>
       )}
 
@@ -802,18 +861,29 @@ export function AskView({
                 <p className="text-sm font-medium text-slate-100">{turn.question}</p>
               </div>
 
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleImproveWithCloud(turn)}
-                className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
-              >
-                {turn.cloudResult
-                  ? 'Re-run with cloud'
-                  : turn.localAnswer
-                    ? 'Improve with cloud'
-                    : 'Ask cloud again'}
-              </button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {citedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('constellation')}
+                    className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+                  >
+                    View in Constellation
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleImproveWithCloud(turn)}
+                  className="rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
+                >
+                  {turn.cloudResult
+                    ? 'Re-run with cloud'
+                    : turn.localAnswer
+                      ? 'Improve with cloud'
+                      : 'Ask cloud again'}
+                </button>
+              </div>
             </div>
 
             {turn.localAnswer && (
@@ -829,6 +899,7 @@ export function AskView({
                   citations={turn.localAnswer.citations}
                   memoryById={memoryById}
                   onNavigate={onNavigate}
+                  onInspectMemory={onInspectMemory}
                 />
               </div>
             )}
@@ -846,6 +917,7 @@ export function AskView({
                 citations={turn.cloudCitations}
                 memoryById={memoryById}
                 onNavigate={onNavigate}
+                onInspectMemory={onInspectMemory}
               />
             )}
 
@@ -897,6 +969,8 @@ export function AskView({
             setCloudGate(null);
             setErrorMsg(null);
             setLastLocalError(null);
+            setLastCloudErrorQuestion(null);
+            onLastAskCitationsChange?.(uniqueCitedMemoryIds(approvedGate.citations));
 
             if (approvedGate.mode === 'new_turn') {
               const turnNumber = nextTurnNumberRef.current++;

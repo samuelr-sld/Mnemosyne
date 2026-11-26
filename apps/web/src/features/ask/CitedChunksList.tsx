@@ -7,9 +7,15 @@ export interface CitedChunksListProps {
   citations: readonly Citation[];
   memoryById: ReadonlyMap<string, MemoryItem>;
   onNavigate?: (route: AppRoute) => void;
+  onInspectMemory?: (memoryId: string) => void;
 }
 
-export function CitedChunksList({ citations, memoryById, onNavigate }: CitedChunksListProps) {
+export function CitedChunksList({
+  citations,
+  memoryById,
+  onNavigate,
+  onInspectMemory,
+}: CitedChunksListProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const enriched = enrichCitations(citations, memoryById);
 
@@ -123,10 +129,14 @@ export function CitedChunksList({ citations, memoryById, onNavigate }: CitedChun
                         {isExpanded ? 'Collapse chunk' : 'Show full chunk'}
                       </button>
                     )}
-                    {onNavigate && (
+                    {(onInspectMemory || onNavigate) && (
                       <button
                         type="button"
-                        onClick={() => onNavigate('vault')}
+                        onClick={() =>
+                          onInspectMemory
+                            ? onInspectMemory(item.citation.memoryId)
+                            : onNavigate?.('vault')
+                        }
                         className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
                       >
                         Inspect in Vault

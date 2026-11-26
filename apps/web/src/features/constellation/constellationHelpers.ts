@@ -1,0 +1,147 @@
+import type { Graph, GraphLink, GraphNode } from '@hybrid/contracts';
+
+export type ConstellationNodeGroup = 'typed' | 'file' | 'link' | 'extension';
+
+export interface ConstellationGroupStyle {
+  label: string;
+  fill: string;
+  stroke: string;
+  badgeClass: string;
+}
+
+export const CONSTELLATION_GROUP_ORDER: readonly ConstellationNodeGroup[] = [
+  'typed',
+  'file',
+  'link',
+  'extension',
+];
+
+export const CONSTELLATION_GROUP_STYLE: Record<ConstellationNodeGroup, ConstellationGroupStyle> = {
+  typed: {
+    label: 'Typed / Code',
+    fill: '#38bdf8',
+    stroke: '#bae6fd',
+    badgeClass: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+  },
+  file: {
+    label: 'File (PDF / text)',
+    fill: '#34d399',
+    stroke: '#a7f3d0',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  link: {
+    label: 'Saved link',
+    fill: '#818cf8',
+    stroke: '#c7d2fe',
+    badgeClass: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
+  },
+  extension: {
+    label: 'Extension capture',
+    fill: '#a855f7',
+    stroke: '#e9d5ff',
+    badgeClass: 'border-purple-500/40 bg-purple-500/15 text-purple-300',
+  },
+};
+
+/** Classify a memory node into its spec 8.2 source/channel color group. */
+export function classifyConstellationNode(
+  node: Pick<GraphNode, 'type' | 'channel'>
+): ConstellationNodeGroup {
+  if (node.channel === 'extension' || node.type === 'selection' || node.type === 'web_page') {
+    return 'extension';
+  }
+  if (node.type === 'pdf' || node.type === 'text_file') {
+    return 'file';
+  }
+  if (node.type === 'link') {
+    return 'link';
+  }
+  return 'typed';
+}
+
+/**
+ * Deep-copy nodes and links before passing to react-force-graph-2d,
+ * which mutates link source/target strings into node object references.
+ */
+export function cloneGraphForForce(graph: Graph): {
+  nodes: GraphNode[];
+  links: GraphLink[];
+} {
+  return {
+    nodes: graph.nodes.map((node) => ({ ...node })),
+    links: graph.links.map((link) => ({ source: link.source, target: link.target })),
+  };
+}
+
+/** Return unique neighbor nodes for `nodeId` from an undirected graph, checking both ends of each link. */
+export function getNodeNeighbors(graph: Graph, nodeId: string): GraphNode[] {
+  const neighborIds = new Set<string>();
+  for (const link of graph.links) {
+    if (link.source === nodeId && link.target !== nodeId) {
+      neighborIds.add(link.target);
+    } else if (link.target === nodeId && link.source !== nodeId) {
+      neighborIds.add(link.source);
+    }
+  }
+  return graph.nodes.filter((node) => neighborIds.has(node.id));
+}
+
+export interface GraphSummary {
+  nodeCount: number;
+  linkCount: number;
+  isolatedCount: number;
+  rulesOnlyCount: number;
+  highlightedCount: number;
+  activeHighlightedIds: string[];
+}
+
+/** Summarize node/link counts, rules_only count, isolated nodes, and valid Last-Ask highlights. */
+export function summarizeGraph(graph: Graph, highlightedIds: readonly string[]): GraphSummary {
+  const nodeIds = new Set(graph.nodes.map((n) => n.id));
+  const linkedIds = new Set<string>();
+  for (const link of graph.links) {
+    linkedIds.add(link.source);
+    linkedIds.add(link.target);
+  }
+
+  let isolatedCount = 0;
+  let rulesOnlyCount = 0;
+  for (const node of graph.nodes) {
+    if (!linkedIds.has(node.id)) {
+      isolatedCount++;
+    }
+    if (node.protection === 'rules_only') {
+      rulesOnlyCount++;
+    }
+  }
+
+  const seenHighlight = new Set<string>();
+  const activeHighlightedIds: string[] = [];
+  for (const id of highlightedIds) {
+    if (nodeIds.has(id) && !seenHighlight.has(id)) {
+      seenHighlight.add(id);
+      activeHighlightedIds.push(id);
+    }
+  }
+
+  return {
+    nodeCount: graph.nodes.length,
+    linkCount: graph.links.length,
+    isolatedCount,
+    rulesOnlyCount,
+    highlightedCount: activeHighlightedIds.length,
+    activeHighlightedIds,
+  };
+}
+
+/** Truncate a sanitized node label cleanly onto a single line for canvas rendering. */
+export function truncateNodeLabel(label: string, maxLen = 28): string {
+  const collapsed = label.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= maxLen) {
+    return collapsed;
+  }
+  if (maxLen <= 3) {
+    return collapsed.slice(0, Math.max(0, maxLen));
+  }
+  return collapsed.slice(0, maxLen - 3).trimEnd() + '...';
+}
