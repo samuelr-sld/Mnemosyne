@@ -19,7 +19,9 @@ export function createEmbedder(): Embed {
         else p?.fail(new Error(`embedding failed: ${data.error}`));
       };
       worker.onerror = (e) => {
-        failAll(new Error(`embedding worker crashed: ${e.message}`));
+        // A worker script that cannot be loaded fires a bare Event: no message at all.
+        const why = e.message || 'the worker script did not load (the browser gives no reason; offline with no cached copy is one cause)';
+        failAll(new Error(`embedding worker crashed: ${why}`));
         worker?.terminate();
         worker = undefined; // the next call starts a fresh worker
       };

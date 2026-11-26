@@ -66,6 +66,8 @@ if (!useMocks && typeof window !== 'undefined') {
   const drain = () => void inbox.sync().catch((e: Error) => console.warn(e.message));
   window.addEventListener('focus', drain);
   drain();
+  // Load the worker, WASM and MiniLM while the page can still reach them, so a first Ask made offline works.
+  embed(['warm-up']).catch((e: Error) => console.warn(e.message));
 }
 
 export const services: Services = useMocks
