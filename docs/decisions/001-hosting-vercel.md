@@ -18,13 +18,15 @@ Enterprise only. The App Check debug token is used by the dev server only. The p
 
 The spec and roadmap text files are left as written.
 
-## Production address: not settled
+## Production address: settled
 
-The decision named `https://mnemosyne.vercel.app`. On 2026-11-26 that address already served an unrelated project (a desktop
-notifier download page). `*.vercel.app` names are shared by all Vercel users. The extension must not allow an origin we do not
-control, because an allowed origin can read and delete the captured text waiting in the outbox. So that address is in no
-allow-list, and `test:outbox` checks that it is refused. The exact address Vercel assigns to our project is added to the
-extension, to the reCAPTCHA key and to the README once it exists.
+The production address is `https://mnemosyne-zeta.vercel.app`, assigned by Vercel to our project (Sam, 2026-11-26). It is the
+only Vercel origin in the extension.
+
+The decision first named `https://mnemosyne.vercel.app`. On 2026-11-26 that address already served an unrelated project (a
+desktop notifier download page). `*.vercel.app` names are shared by all Vercel users. The extension must not allow an origin we
+do not control, because an allowed origin can read and delete the captured text waiting in the outbox. So that address stays in
+no allow-list, and `test:outbox` checks that it is refused, together with look-alikes of both addresses.
 
 ## Consequences
 
