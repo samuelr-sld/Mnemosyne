@@ -721,6 +721,34 @@ export function AskView({
                 </button>
               </div>
             )}
+          {onDeviceAI.status !== 'ready' && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {onDeviceAI.status === 'needs_download' && (
+                <button
+                  type="button"
+                  disabled={onDeviceAI.isEnabling || isBusy}
+                  onClick={() => void onDeviceAI.enableLocal()}
+                  className="rounded-md border border-amber-400/50 bg-amber-900/40 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+                >
+                  Enable on-device AI
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('vault')}
+                className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Open Vault
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('synthesize')}
+                className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Safe Copy
+              </button>
+            </div>
+          )}
         </div>
       )}
 

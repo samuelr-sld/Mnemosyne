@@ -98,10 +98,17 @@ export function ConstellationView({
   useEffect(() => {
     setIsLoading(true);
     void loadGraph();
+    const onFocus = () => {
+      void loadGraph();
+    };
+    window.addEventListener('focus', onFocus);
     const unsubscribe = memory.subscribe(() => {
       void loadGraph();
     });
-    return unsubscribe;
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
   }, [loadGraph, memory, refreshKey]);
 
   useEffect(() => {
@@ -330,6 +337,13 @@ export function ConstellationView({
                 </button>
               )
             )}
+            <button
+              type="button"
+              onClick={() => void loadGraph()}
+              className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700"
+            >
+              Refresh
+            </button>
             {data && data.nodes.length > 0 && (
               <button
                 type="button"

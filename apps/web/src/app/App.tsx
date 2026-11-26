@@ -13,6 +13,14 @@ import { InboxView } from '../features/inbox/InboxView';
 import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultView } from '../features/vault/VaultView';
 import { formatDownloadPercent, useOnDeviceAI } from './onDeviceAI';
+import {
+  PRIVACY_CLAIM,
+  PRODUCT_MONIKER,
+  PRODUCT_NAME,
+  PRODUCT_TAGLINE,
+  STORAGE_POSITIONING_DETAIL,
+  STORAGE_POSITIONING_SHORT,
+} from './branding';
 import { ROUTES, useAppRouter } from './router';
 import { ServicesContext, isMockMode, services } from './services';
 
@@ -90,13 +98,13 @@ export function App() {
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
             <div className="flex items-center gap-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sm font-bold text-sky-300 ring-1 ring-sky-500/40">
-                HS
+                {PRODUCT_MONIKER}
               </div>
               <div>
                 <h1 className="text-sm font-semibold tracking-tight text-slate-100">
-                  hybrid-second-brain
+                  {PRODUCT_NAME}
                 </h1>
-                <p className="text-[11px] text-slate-400">Local privacy firewall & memory</p>
+                <p className="text-[11px] text-slate-400">{PRODUCT_TAGLINE}</p>
               </div>
             </div>
 
@@ -235,7 +243,13 @@ export function App() {
             </div>
           )}
 
-          {route === 'capture' && <CaptureView onNavigate={navigate} />}
+          {route === 'capture' && (
+            <CaptureView
+              onNavigate={navigate}
+              onDeviceAI={onDeviceAI}
+              onInspectMemory={inspectMemoryInVault}
+            />
+          )}
           {route === 'vault' && (
             <VaultView
               refreshKey={refreshKey}
@@ -280,7 +294,18 @@ export function App() {
         {isMockMode && <MockScenarioControls onChange={handleScenarioChange} />}
 
         <footer className="border-t border-slate-800 bg-slate-950 px-4 py-3 text-center text-xs text-slate-400">
-          Nothing leaves the device without local scrubbing and user approval.
+          <div className="mx-auto max-w-6xl space-y-1.5">
+            <p>{PRIVACY_CLAIM}</p>
+            <p className="text-[11px] text-slate-500">{STORAGE_POSITIONING_SHORT}</p>
+            <details className="mx-auto max-w-3xl text-[11px] text-slate-400">
+              <summary className="cursor-pointer text-slate-400 hover:text-slate-200">
+                Local storage & security model
+              </summary>
+              <p className="mt-1.5 rounded border border-slate-800 bg-slate-900/70 px-3 py-2 text-left text-slate-300">
+                {STORAGE_POSITIONING_DETAIL}
+              </p>
+            </details>
+          </div>
         </footer>
       </div>
     </ServicesContext.Provider>

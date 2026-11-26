@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InboxStatus, MemoryItem } from '@hybrid/contracts';
+import { EXTENSION_WRITE_ONLY_CLAIM } from '../../app/branding';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -179,9 +180,7 @@ export function InboxView({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-slate-100">Extension Inbox</h2>
-            <p className="text-xs text-slate-300">
-              The extension can write to your second brain but can never read it.
-            </p>
+            <p className="text-xs text-slate-300">{EXTENSION_WRITE_ONLY_CLAIM}</p>
             <p className="text-[11px] text-slate-400">
               Pending captures wait in Chrome session storage until drained locally through the
               Shield and committed to IndexedDB.

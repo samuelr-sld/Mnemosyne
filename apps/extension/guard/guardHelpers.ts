@@ -102,3 +102,22 @@ export function extractGuardSnippet(
   }
   return collapsed.slice(0, maxLen - 3).trimEnd() + '...';
 }
+
+/** Format a concise tier breakdown subtitle for the E2 guard popover. */
+export function formatGuardBreakdown(summary: GuardSummary): string {
+  const parts: string[] = [];
+  if (summary.hardCount > 0) {
+    parts.push(summary.hardCount + ' hard warning' + (summary.hardCount === 1 ? '' : 's'));
+  }
+  if (summary.softCount > 0) {
+    parts.push(summary.softCount + ' soft confirmation' + (summary.softCount === 1 ? '' : 's'));
+  }
+  if (summary.injectionCount > 0) {
+    parts.push(
+      summary.injectionCount +
+        ' prompt injection warning' +
+        (summary.injectionCount === 1 ? '' : 's')
+    );
+  }
+  return parts.join(', ');
+}
