@@ -21,9 +21,28 @@ const popup: Plugin = {
   },
 };
 
+// The E2 input guard is a content script, which Chrome runs as a classic script: its own IIFE build, since one library
+// build cannot emit two self-contained IIFE files.
+const guard: Plugin = {
+  name: 'guard',
+  async closeBundle() {
+    await build({
+      configFile: false,
+      root,
+      publicDir: false,
+      build: {
+        outDir: 'dist',
+        emptyOutDir: false,
+        minify: false,
+        lib: { entry: 'guard/guard.ts', formats: ['iife'], name: 'guard', fileName: () => 'guard.js' },
+      },
+    });
+  },
+};
+
 // One self-contained file for the MV3 service worker; manifest.json points at dist/serviceWorker.js.
 export default defineConfig({
-  plugins: [popup],
+  plugins: [popup, guard],
   build: {
     lib: { entry: 'serviceWorker.ts', formats: ['iife'], name: 'serviceWorker', fileName: () => 'serviceWorker.js' },
     minify: false,

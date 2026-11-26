@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["serviceWorker.ts", "pageCapture.ts", "popup/**/*.ts", "vite.config.ts"]
+  "include": ["serviceWorker.ts", "pageCapture.ts", "popup/**/*.ts", "guard/**/*.ts", "vite.config.ts"]
 }

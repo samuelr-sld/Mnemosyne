@@ -1,7 +1,7 @@
 // Runs the built service worker (dist/serviceWorker.js) against a fake chrome API and checks the outbox rules.
 // `npm run test:outbox` builds first, so dist/ is never missing or stale. This covers the logic; loading it in real Chrome is the manual steps in docs/spikes/01-outbox.md.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const code = readFileSync(new URL('../dist/serviceWorker.js', import.meta.url), 'utf8');
@@ -64,6 +64,7 @@ for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://lo
 
 // The manifest gate and the worker's gate must allow exactly the same origins.
 const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+for (const f of manifest.content_scripts.flatMap((c) => c.js)) assert.ok(existsSync(new URL(`../${f}`, import.meta.url)), `${f} was built`);
 const listed = manifest.externally_connectable.matches.map((m) => m.replace(/\/\*$/, ''));
 const allowed = [...code.match(/ALLOWED_ORIGINS = \[([^\]]*)\]/)[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
 assert.deepEqual(allowed, listed, 'ALLOWED_ORIGINS matches externally_connectable');
