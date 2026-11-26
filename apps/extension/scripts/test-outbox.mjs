@@ -1,5 +1,5 @@
 // Runs the built service worker (dist/serviceWorker.js) against a fake chrome API and checks the outbox rules.
-// Run `npm run build` first. This covers the logic; loading it in real Chrome is the manual steps in docs/spikes/01-outbox.md.
+// `npm run test:outbox` builds first, so dist/ is never missing or stale. This covers the logic; loading it in real Chrome is the manual steps in docs/spikes/01-outbox.md.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
