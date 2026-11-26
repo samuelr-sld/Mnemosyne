@@ -2,15 +2,15 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAI, GoogleAIBackend, type AI } from 'firebase/ai';
 
-const env = import.meta.env;
-
+// Read each variable as import.meta.env.NAME. Using import.meta.env as a whole object makes Vite copy EVERY VITE_ variable,
+// the App Check debug token included, into the public bundle.
 const firebaseConfig = () => ({
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 });
 
 // On-device path: the default app, no App Check, so offline Ask makes no request (G2, invariant 7).
@@ -35,11 +35,12 @@ export function ensureAppCheck(): Promise<AI> {
 }
 
 async function setupCloud(): Promise<AI> {
-  const siteKey = env.VITE_RECAPTCHA_SITE_KEY;
+  const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
   if (!siteKey) throw new Error('App Check is not configured (VITE_RECAPTCHA_SITE_KEY is empty), so cloud calls are disabled.');
-  // Local development: the SDK prints a debug token once; register it in the console. A fixed one can come from .env.local.
+  // Local development: the SDK prints a debug token once; register it in the console. A fixed one can come from .env.local,
+  // in the dev server only: a build must never contain it, because it passes App Check from anywhere.
   if (['localhost', '127.0.0.1'].includes(location.hostname)) {
-    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = env.VITE_APPCHECK_DEBUG_TOKEN || true;
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = (import.meta.env.DEV && import.meta.env.VITE_APPCHECK_DEBUG_TOKEN) || true;
   }
   const app: FirebaseApp = initializeApp(firebaseConfig(), 'cloud');
   const appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
