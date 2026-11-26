@@ -57,7 +57,7 @@ assert.equal((await internal(cap('x'), { id: 'other-ext' })).ok, false, 'capture
 assert.equal((await internal(cap('  '))).ok, false, 'empty text rejected');
 assert.equal((await internal({ type: 'capture', kind: 'bogus', text: 'a', siteUrl: '', title: '' })).ok, false, 'bad kind rejected');
 
-for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://localhost:5174', 'https://localhost:5173', undefined]) {
+for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://localhost:5174', 'https://localhost:5173', 'http://second-brain-da450.web.app', 'https://evil.web.app', 'https://second-brain-da450.web.app.evil.example', undefined]) {
   const r = await external({ type: 'drain' }, origin);
   assert.deepEqual(r, { ok: false, error: 'forbidden' }, `drain from ${origin} rejected`);
 }
