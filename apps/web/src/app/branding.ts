@@ -1,12 +1,12 @@
-// Centralized product branding (D16) and local-only storage positioning (D15) for Sam's review.
-// Once Sam picks a final product name, also update static strings in:
+// Centralized product branding (D16: Mnemosyne) and local-only storage positioning (D15).
+// Static files that mirror the product name:
 // - apps/web/index.html (<title>, meta description)
 // - apps/web/public/manifest.webmanifest (name, short_name, description)
 // - apps/extension/manifest.json (name, action.default_title) - BE-owned
 // - apps/extension/popup/popup.html (<title>, h1)
 
-export const PRODUCT_NAME = 'hybrid-second-brain';
-export const PRODUCT_MONIKER = 'HS';
+export const PRODUCT_NAME = 'Mnemosyne';
+export const PRODUCT_MONIKER = 'Mn';
 export const PRODUCT_TAGLINE = 'Local privacy firewall & memory';
 
 // Approved privacy wording (GEMINI.md / spec Section 1). Never claim zero PII leaves the device.

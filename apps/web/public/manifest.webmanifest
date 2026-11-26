@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "hybrid-second-brain",
-  "short_name": "SecondBrain",
-  "description": "Local-first privacy firewall between developers and cloud AI.",
+  "name": "Mnemosyne",
+  "short_name": "Mnemosyne",
+  "description": "Mnemosyne: local privacy firewall and private memory between developers and cloud AI.",
   "start_url": "/capture",
   "scope": "/",
   "display": "standalone",
