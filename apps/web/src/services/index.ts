@@ -1,6 +1,6 @@
 import type { Services } from '@hybrid/contracts';
 import { ensureAppCheck } from '../ai/firebase';
-import { createOptions, initializeLocalModel, runCloudCapable, runLocalOnly } from '../ai/hybridRouter';
+import { initializeLocalModel,runCloudCapable, runLocalOnly } from '../ai/hybridRouter';
 import { db } from '../memory/db';
 import { createEmbedder } from '../memory/embedClient';
 import { createMemoryService } from '../memory/memoryService';
@@ -11,6 +11,7 @@ import { createAskService } from './askService';
 import { createEgressService } from './egressService';
 import { createGraphService } from './graphService';
 import { createExtensionSend, createInboxService } from './inboxService';
+import { nanoStatus } from './nanoStatus';
 import { rehydrate } from './rehydrate';
 import { createSynthesizeService } from './synthesizeService';
 
@@ -21,14 +22,13 @@ const useMocks = import.meta.env.VITE_USE_MOCKS === 'true';
 const embed = createEmbedder();
 
 // While Chrome is still downloading the model the SDK call never settles, and nanoPass only degrades to rules-only on a
-// throw. So ask Chrome first (a status query, not a model call) and throw unless the model is already there.
+// throw. So read nanoStatus() first, the same value the UI shows, and throw unless the model is ready.
 // The timeout is a backstop, far above the measured p95 of about 11 s per chunk.
 // shortcut: a timed-out call is abandoned, not aborted; pass an AbortSignal through runLocalOnly if that costs anything.
 export function createNanoRun(timeoutMs = 60_000) {
   const run = async (p: string, schema?: object) => {
-    const model = (globalThis as { LanguageModel?: { availability(options: object): Promise<string> } }).LanguageModel;
-    const state = (await model?.availability(createOptions)) ?? 'unavailable';
-    if (state !== 'available') {
+    const state = await nanoStatus();
+    if (state !== 'ready') {
       throw Object.assign(new Error(`On-device model is not available (${state}).`), { name: NANO_UNAVAILABLE });
     }
     return (await runLocalOnly(p, schema)).text;
@@ -74,7 +74,7 @@ export const services: Services = useMocks
   ? mockServices
   : {
       memory,
-      ask: createAskService({ retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel }),
+      ask: createAskService({ status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel }),
       egress,
       synthesize: createSynthesizeService({ db, egress }),
       inbox,
