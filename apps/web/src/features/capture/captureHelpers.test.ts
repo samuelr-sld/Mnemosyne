@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createMockServices, resetMockScenarios, updateMockScenarios } from '../../mocks';
 import {
   applyCaptureProgress,
   classifyCaptureFile,
@@ -6,6 +7,8 @@ import {
   createInitialPipelineState,
   failCapturePipeline,
   getCaptureButtonLabels,
+  getCaptureStageDisplay,
+  isCapturePipelineFailed,
   stageProgressPercent,
   validateCaptureUrl,
 } from './captureHelpers';
@@ -122,5 +125,122 @@ describe('getCaptureButtonLabels', () => {
       fileLabel: 'Capture text file',
       linkLabel: 'Saving link...',
     });
+  });
+});
+
+describe('captureHelpers NanoReport labels and mock nano statuses', () => {
+  beforeEach(() => {
+    resetMockScenarios();
+  });
+
+  it('derives Capture stage 3 labels from nano.status and preserves legacy behavior when nano is absent', () => {
+    let base = createInitialPipelineState();
+    base = applyCaptureProgress(base, { stage: 'parse' });
+    base = applyCaptureProgress(base, { stage: 'rules' });
+    base = applyCaptureProgress(base, { stage: 'nano', done: 0, total: 2 });
+    base = applyCaptureProgress(base, { stage: 'embed', done: 1, total: 1 });
+    base = applyCaptureProgress(base, { stage: 'store' });
+
+    const donePipeline = completeCapturePipeline(base, 'full', { status: 'done' });
+    expect(donePipeline.nano.status).toBe('done');
+    expect(isCapturePipelineFailed(donePipeline)).toBe(false);
+    expect(
+      getCaptureStageDisplay('nano', donePipeline.nano, {
+        protection: 'full',
+        nano: { status: 'done' },
+      })
+    ).toEqual({
+      detail: 'Done',
+      secondaryError: null,
+    });
+
+    const skippedPipeline = completeCapturePipeline(base, 'rules_only', {
+      status: 'skipped',
+      error: 'Model unavailable.',
+    });
+    expect(skippedPipeline.nano.status).toBe('skipped');
+    expect(isCapturePipelineFailed(skippedPipeline)).toBe(false);
+    expect(
+      getCaptureStageDisplay('nano', skippedPipeline.nano, {
+        protection: 'rules_only',
+        nano: { status: 'skipped', error: 'Model unavailable.' },
+      })
+    ).toEqual({
+      detail: 'Skipped (on-device AI not ready)',
+      secondaryError: null,
+    });
+
+    const failedPipeline = completeCapturePipeline(base, 'rules_only', {
+      status: 'failed',
+      error: 'UnknownError: kErrorUnknown on chunk 2',
+    });
+    expect(failedPipeline.nano.status).toBe('error');
+    expect(failedPipeline.store.status).toBe('done');
+    expect(isCapturePipelineFailed(failedPipeline)).toBe(false);
+    expect(
+      getCaptureStageDisplay('nano', failedPipeline.nano, {
+        protection: 'rules_only',
+        nano: { status: 'failed', error: 'UnknownError: kErrorUnknown on chunk 2' },
+      })
+    ).toEqual({
+      detail: 'Failed, stored rules only',
+      secondaryError: 'UnknownError: kErrorUnknown on chunk 2',
+    });
+
+    // Legacy row without nano keeps today's protection-based behavior
+    const legacyRulesOnly = completeCapturePipeline(base, 'rules_only');
+    expect(
+      getCaptureStageDisplay('nano', legacyRulesOnly.nano, { protection: 'rules_only' })
+    ).toEqual({
+      detail: 'Skipped (rules_only)',
+      secondaryError: null,
+    });
+
+    // Hard pipeline failure before store finishes still marks overall pipeline failed
+    const aborted = failCapturePipeline(applyCaptureProgress(createInitialPipelineState(), { stage: 'parse' }));
+    expect(isCapturePipelineFailed(aborted)).toBe(true);
+  });
+
+  it('sets done, skipped, and failed nano statuses in mock services and keeps nano.error out of egress payloads', async () => {
+    const services = createMockServices();
+    const list = await services.memory.list();
+    const byId = new Map(list.map((item) => [item.id, item]));
+    expect(byId.get('mem-1')?.nano).toEqual({ status: 'done' });
+    expect(byId.get('mem-2')?.nano?.status).toBe('skipped');
+    expect(byId.get('mem-3')?.nano?.status).toBe('failed');
+    expect(byId.get('mem-5')?.nano).toBeUndefined();
+
+    updateMockScenarios({ localStatus: 'ready', simulateNanoFailure: false });
+    const doneMem = await services.memory.add({ type: 'note', text: 'Normal full note' });
+    expect(doneMem.protection).toBe('full');
+    expect(doneMem.nano).toEqual({ status: 'done' });
+
+    updateMockScenarios({ localStatus: 'needs_download', simulateNanoFailure: false });
+    const skippedMem = await services.memory.add({ type: 'note', text: 'Model not downloaded yet' });
+    expect(skippedMem.protection).toBe('rules_only');
+    expect(skippedMem.nano?.status).toBe('skipped');
+
+    updateMockScenarios({ localStatus: 'ready', simulateNanoFailure: true });
+    const failedMem = await services.memory.add({ type: 'note', text: 'Simulated chunk failure' });
+    expect(failedMem.protection).toBe('rules_only');
+    expect(failedMem.nano?.status).toBe('failed');
+    expect(failedMem.nano?.error).toBeTruthy();
+
+    const safeCopy = await services.synthesize.safeCopy([failedMem.id]);
+    expect(safeCopy.status).toBe('ready');
+    if (safeCopy.status === 'ready') {
+      expect(safeCopy.text).not.toContain(failedMem.nano!.error!);
+      expect(safeCopy.log.payload).not.toContain(failedMem.nano!.error!);
+    }
+
+    const prepared = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Summarize note',
+      memoryIds: [failedMem.id],
+    });
+    expect(prepared.status).toBe('ready');
+    if (prepared.status === 'ready') {
+      expect(prepared.preview.payload).not.toContain(failedMem.nano!.error!);
+    }
   });
 });

@@ -1,0 +1,144 @@
+:root {
+  color-scheme: dark;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 300px;
+  background-color: #020617;
+  color: #f1f5f9;
+}
+
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.badge-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background-color: rgba(14, 165, 233, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.subtitle {
+  margin: 1px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pending-pill {
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid #334155;
+  background-color: #0f172a;
+  color: #cbd5e1;
+  padding: 3px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pending-pill.has-pending {
+  border-color: rgba(56, 189, 248, 0.5);
+  background-color: rgba(14, 165, 233, 0.16);
+  color: #7dd3fc;
+}
+
+.notice {
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid #1e293b;
+  background-color: #0f172a;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.primary-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background-color: #38bdf8;
+  color: #020617;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-btn:hover:not(:disabled) {
+  background-color: #7dd3fc;
+}
+
+.primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.status-msg {
+  margin: 0;
+  min-height: 16px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+.status-msg.ok {
+  color: #6ee7b7;
+}
+
+.status-msg.err {
+  color: #fda4af;
+}
+
+.footer {
+  border-top: 1px solid #1e293b;
+  padding-top: 8px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #64748b;
+}

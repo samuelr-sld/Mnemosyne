@@ -21,13 +21,23 @@ export function App() {
   const [inboxStatus, setInboxStatus] = useState<InboxStatus>(SAFE_ABSENT_STATUS);
   const [inboxChecked, setInboxChecked] = useState(false);
   const [vaultSelectedMemoryId, setVaultSelectedMemoryId] = useState<string | null>(null);
+  const [lastAskCitedIds, setLastAskCitedIds] = useState<string[]>([]);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
   const onDeviceAI = useOnDeviceAI(services.ask, refreshKey);
 
   const handleScenarioChange = useCallback(() => {
+    setLastAskCitedIds([]);
     setRefreshKey((prev) => prev + 1);
   }, []);
+
+  const inspectMemoryInVault = useCallback(
+    (memoryId: string) => {
+      setVaultSelectedMemoryId(memoryId);
+      navigate('vault');
+    },
+    [navigate]
+  );
 
   useEffect(() => {
     const onOnline = () => setIsOffline(false);
@@ -239,10 +249,8 @@ export function App() {
               refreshKey={refreshKey}
               inboxStatus={inboxStatus}
               onStatusUpdated={setInboxStatus}
-              onInspectMemory={(memoryId) => {
-                setVaultSelectedMemoryId(memoryId);
-                navigate('vault');
-              }}
+              onInspectMemory={inspectMemoryInVault}
+              onNavigate={navigate}
             />
           )}
           {route === 'ask' && (
@@ -252,12 +260,21 @@ export function App() {
               isOffline={isOffline}
               onDeviceAI={onDeviceAI}
               onNavigate={navigate}
+              onInspectMemory={inspectMemoryInVault}
+              onLastAskCitationsChange={setLastAskCitedIds}
             />
           )}
           {route === 'synthesize' && (
-            <SynthesizeView refreshKey={refreshKey} isOffline={isOffline} />
+            <SynthesizeView refreshKey={refreshKey} isOffline={isOffline} onNavigate={navigate} />
           )}
-          {route === 'constellation' && <ConstellationView refreshKey={refreshKey} />}
+          {route === 'constellation' && (
+            <ConstellationView
+              refreshKey={refreshKey}
+              highlightedMemoryIds={lastAskCitedIds}
+              onInspectMemory={inspectMemoryInVault}
+              onNavigate={navigate}
+            />
+          )}
         </main>
 
         {isMockMode && <MockScenarioControls onChange={handleScenarioChange} />}

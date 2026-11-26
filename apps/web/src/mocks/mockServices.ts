@@ -21,6 +21,7 @@ import type {
   LocalStatus,
   MemoryItem,
   MemoryService,
+  NanoReport,
   SafeCopyResult,
   Services,
   Suggestion,
@@ -223,6 +224,7 @@ function toMemoryItem(record: SeedMemoryRecord): MemoryItem {
     rawText: record.rawText,
     sanitizedText: record.sanitizedText,
     protection: record.protection,
+    ...(record.nano ? { nano: { ...record.nano } } : {}),
     injectionFlag: record.injectionFlag,
     provenance: { ...record.provenance },
     summary: record.summary,
@@ -254,7 +256,7 @@ export function createMockServices(): Services {
 
   const memory: MemoryService = {
     async add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void): Promise<MemoryItem> {
-      const { slowCaptureProgress, localStatus } = getMockScenarios();
+      const { slowCaptureProgress, localStatus, simulateNanoFailure } = getMockScenarios();
       const stepDelay = slowCaptureProgress ? 180 : 10;
 
       onProgress?.({ stage: 'parse' });
@@ -297,14 +299,25 @@ export function createMockServices(): Services {
       await delay(stepDelay);
 
       const { sanitizedString, detections } = redactMockText(rawText);
-      const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
       const chunkCount = slowCaptureProgress ? 3 : 1;
 
-      if (localStatus === 'ready') {
+      let protection: MemoryItem['protection'];
+      let nano: NanoReport;
+      if (localStatus !== 'ready') {
+        protection = 'rules_only';
+        nano = { status: 'skipped', error: 'On-device AI model is ' + localStatus + '.' };
+      } else if (simulateNanoFailure) {
+        onProgress?.({ stage: 'nano', done: 0, total: chunkCount });
+        await delay(stepDelay);
+        protection = 'rules_only';
+        nano = { status: 'failed', error: 'Mock Nano failure: UnknownError: kErrorUnknown.' };
+      } else {
         for (let i = 1; i <= chunkCount; i++) {
           onProgress?.({ stage: 'nano', done: i, total: chunkCount });
           await delay(stepDelay);
         }
+        protection = 'full';
+        nano = { status: 'done' };
       }
 
       for (let i = 1; i <= chunkCount; i++) {
@@ -324,6 +337,7 @@ export function createMockServices(): Services {
         rawText,
         sanitizedText: mockSanitized(sanitizedString),
         protection,
+        nano,
         injectionFlag: /ignore previous instructions/i.test(rawText),
         provenance: { channel: 'app', capturedAt: createdAt },
         summary: 'Captured via mock MemoryService (' + protection + ').',
@@ -693,9 +707,11 @@ export function createMockServices(): Services {
         throw new Error('Cannot approve egress while unresolved re-scan findings exist.');
       }
 
+      const targetLabel =
+        draft.purpose === 'cloud_ask' ? 'Cloud Ask response' : 'Cloud synthesis';
       const baseAnswer = scenarios.includeUnknownPlaceholders
-        ? 'Cloud synthesis referencing Juan Dela Cruz and unresolved [PERSON_99].'
-        : 'Cloud synthesis referencing Juan Dela Cruz with local re-hydration applied.';
+        ? targetLabel + ' referencing Juan Dela Cruz and unresolved [PERSON_99].'
+        : targetLabel + ' referencing Juan Dela Cruz with local re-hydration applied.';
 
       const unknownMarker = '[PERSON_99]';
       const unknownStart = baseAnswer.indexOf(unknownMarker);
@@ -803,12 +819,24 @@ export function createMockServices(): Services {
     },
 
     async sync(): Promise<MemoryItem[]> {
-      const { extensionInstalled, inboxPendingCount, localStatus } = getMockScenarios();
+      const { extensionInstalled, inboxPendingCount, localStatus, simulateNanoFailure } =
+        getMockScenarios();
       if (!extensionInstalled || inboxPendingCount <= 0) {
         return [];
       }
 
-      const protection: MemoryItem['protection'] = localStatus === 'ready' ? 'full' : 'rules_only';
+      let protection: MemoryItem['protection'];
+      let nano: NanoReport;
+      if (localStatus !== 'ready') {
+        protection = 'rules_only';
+        nano = { status: 'skipped', error: 'On-device AI model is ' + localStatus + '.' };
+      } else if (simulateNanoFailure) {
+        protection = 'rules_only';
+        nano = { status: 'failed', error: 'Mock Nano failure: UnknownError: kErrorUnknown.' };
+      } else {
+        protection = 'full';
+        nano = { status: 'done' };
+      }
       const baseTime = Date.now();
       const sampleCaptures: {
         kind: 'selection' | 'web_page';
@@ -848,6 +876,7 @@ export function createMockServices(): Services {
           rawText: template.rawText,
           sanitizedText: mockSanitized(sanitizedString),
           protection,
+          nano,
           injectionFlag: false,
           provenance: {
             channel: 'extension',

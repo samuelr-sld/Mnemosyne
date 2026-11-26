@@ -9,12 +9,14 @@ import type {
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
 import {
+  allocateGatePlaceholder,
   applyEgressSuggestionAction,
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
   redactFindingsInText,
   redactTextRange,
+  rehydrateGatePlaceholders,
   segmentPayloadPlaceholders,
   segmentRehydratedText,
   segmentTextWithFindings,
@@ -70,11 +72,17 @@ export function EgressGatePreview({
   const opSeqRef = useRef(0);
   const prevDraftIdRef = useRef(preview.draftId);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const gateKeyToPlaceholderRef = useRef<Map<string, string>>(new Map());
+  const gatePlaceholderToValueRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     mountedRef.current = true;
+    const keyMap = gateKeyToPlaceholderRef.current;
+    const valueMap = gatePlaceholderToValueRef.current;
     return () => {
       mountedRef.current = false;
+      keyMap.clear();
+      valueMap.clear();
     };
   }, []);
 
@@ -87,6 +95,8 @@ export function EgressGatePreview({
       setLastScanNote(null);
       setGateError(null);
       setDismissedSuggestionKeys(new Set());
+      gateKeyToPlaceholderRef.current.clear();
+      gatePlaceholderToValueRef.current.clear();
     }
   }, [preview.draftId, preview.payload]);
 
@@ -105,6 +115,8 @@ export function EgressGatePreview({
       return;
     }
     opSeqRef.current++;
+    gateKeyToPlaceholderRef.current.clear();
+    gatePlaceholderToValueRef.current.clear();
     egress.cancel(preview.draftId);
     onCancel();
   }, [egress, isBusy, onCancel, preview.draftId]);
@@ -187,11 +199,21 @@ export function EgressGatePreview({
     if (isBusy || gateState.needsRescan || suggestion.redacted) {
       return;
     }
-    const next = applyEgressSuggestionAction(preview.payload, suggestion, '[REDACTED]');
+    const { key, placeholder } = allocateGatePlaceholder(
+      suggestion,
+      preview.payload,
+      gateKeyToPlaceholderRef.current
+    );
+    const next = applyEgressSuggestionAction(preview.payload, suggestion, placeholder);
     if (!next.changed) {
       return;
     }
-    void runRescan(next.text, 'Redacted suggested span and re-scanned outbound payload.');
+    gateKeyToPlaceholderRef.current.set(key, placeholder);
+    gatePlaceholderToValueRef.current.set(placeholder, suggestion.original);
+    void runRescan(
+      next.text,
+      'Redacted suggested span as ' + placeholder + ' and re-scanned outbound payload.'
+    );
   }
 
   function handleDismissSuggestion(suggestion: EgressSuggestion) {
@@ -231,7 +253,10 @@ export function EgressGatePreview({
       if (!mountedRef.current || seq !== opSeqRef.current) {
         return;
       }
-      onApproved(result);
+      const answer = rehydrateGatePlaceholders(result.answer, gatePlaceholderToValueRef.current);
+      gateKeyToPlaceholderRef.current.clear();
+      gatePlaceholderToValueRef.current.clear();
+      onApproved({ ...result, answer });
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
         return;

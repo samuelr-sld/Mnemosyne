@@ -3,12 +3,14 @@ import type { EgressPreview, EgressSuggestion, Finding } from '@hybrid/contracts
 import { mockSanitized } from '@hybrid/shield/testing';
 import { createMockServices, resetMockScenarios, updateMockScenarios } from '../mocks';
 import {
+  allocateGatePlaceholder,
   applyEgressSuggestionAction,
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
   redactFindingsInText,
   redactTextRange,
+  rehydrateGatePlaceholders,
   segmentPayloadPlaceholders,
   segmentRehydratedText,
   segmentTextWithFindings,
@@ -385,5 +387,117 @@ describe('Egress Gate soft-tier suggestions', () => {
 
     const result = await services.egress.approve(afterRestore.draftId);
     expect(result.result.inferenceSource).toBe('IN_CLOUD');
+  });
+
+  it('allocates distinct numbered gate placeholders, reuses for repeats, and skips existing payload tokens', () => {
+    const keyMap = new Map<string, string>();
+    const first = allocateGatePlaceholder(
+      { category: 'person_name', original: 'Maria Santos' },
+      'Existing [GATE_PERSON_1] and [PERSON_1] in payload.',
+      keyMap
+    );
+    expect(first.placeholder).toBe('[GATE_PERSON_2]');
+    keyMap.set(first.key, first.placeholder);
+
+    const repeat = allocateGatePlaceholder(
+      { category: 'person_name', original: '  maria santos ' },
+      'Existing [GATE_PERSON_1] and [GATE_PERSON_2].',
+      keyMap
+    );
+    expect(repeat).toEqual(first);
+
+    const second = allocateGatePlaceholder(
+      { category: 'person_name', original: 'Jose Reyes' },
+      'Existing [GATE_PERSON_1] and [GATE_PERSON_2].',
+      keyMap
+    );
+    expect(second.placeholder).toBe('[GATE_PERSON_3]');
+
+    const addr = allocateGatePlaceholder({ category: 'address', original: 'Makati Ave' }, '', keyMap);
+    expect(addr.placeholder).toBe('[GATE_ADDRESS_1]');
+    const acct = allocateGatePlaceholder({ category: 'account_id', original: 'ACCT-1' }, '', keyMap);
+    expect(acct.placeholder).toBe('[GATE_ACCOUNT_1]');
+    const proj = allocateGatePlaceholder(
+      { category: 'project_codename', original: 'Project Talos' },
+      '',
+      keyMap
+    );
+    expect(proj.placeholder).toBe('[GATE_PROJECT_1]');
+  });
+
+  it('rehydrates gate placeholders tolerantly (G5) and shifts remaining unknown placeholder offsets', () => {
+    const map = new Map<string, string>([
+      ['[GATE_PERSON_1]', 'Maria Santos'],
+      ['[GATE_ADDRESS_1]', '14 Ayala Ave'],
+    ]);
+    const raw =
+      'Summary for [GATE_PERSON_1], `[gate_person_1]`, [Gate Person 1], GATE_ADDRESS_1, and [PERSON_99].';
+    const unknownIdx = raw.indexOf('[PERSON_99]');
+    const gateUnknownIdx = raw.indexOf('[GATE_PERSON_1]');
+    const rehydrated = rehydrateGatePlaceholders(
+      {
+        text: raw,
+        unknownPlaceholders: [
+          {
+            placeholder: '[GATE_PERSON_1]',
+            start: gateUnknownIdx,
+            end: gateUnknownIdx + '[GATE_PERSON_1]'.length,
+          },
+          {
+            placeholder: '[PERSON_99]',
+            start: unknownIdx,
+            end: unknownIdx + '[PERSON_99]'.length,
+          },
+        ],
+      },
+      map
+    );
+
+    expect(rehydrated.text).toBe(
+      'Summary for Maria Santos, Maria Santos, Maria Santos, 14 Ayala Ave, and [PERSON_99].'
+    );
+    expect(rehydrated.unknownPlaceholders).toHaveLength(1);
+    const shifted = rehydrated.unknownPlaceholders[0];
+    expect(shifted.placeholder).toBe('[PERSON_99]');
+    expect(rehydrated.text.slice(shifted.start, shifted.end)).toBe('[PERSON_99]');
+  });
+
+  it('supports Accept with numbered gate placeholder through mock EgressService edit + local rehydration', async () => {
+    const services = createMockServices();
+    const prepared = await services.egress.prepare({
+      purpose: 'synthesis',
+      prompt: 'Summarize owner',
+      memoryIds: ['mem-1'],
+    });
+    expect(prepared.status).toBe('ready');
+    if (prepared.status !== 'ready') {
+      return;
+    }
+
+    const person = prepared.preview.suggestions!.find((s) => s.category === 'person_name')!;
+    const keyMap = new Map<string, string>();
+    const valueMap = new Map<string, string>();
+    const { key, placeholder } = allocateGatePlaceholder(person, prepared.preview.payload, keyMap);
+    expect(placeholder).toBe('[GATE_PERSON_1]');
+    keyMap.set(key, placeholder);
+    valueMap.set(placeholder, person.original);
+
+    const next = applyEgressSuggestionAction(prepared.preview.payload, person, placeholder);
+    const edited = await services.egress.edit(prepared.preview.draftId, next.text);
+    expect(edited.unresolved).toEqual([]);
+    expect(edited.payload).toContain('[GATE_PERSON_1]');
+    expect(edited.payload).not.toContain(person.original);
+
+    const reply = rehydrateGatePlaceholders(
+      {
+        text: 'Owner is [GATE_PERSON_1].',
+        unknownPlaceholders: [{ placeholder: '[GATE_PERSON_1]', start: 9, end: 24 }],
+      },
+      valueMap
+    );
+    expect(reply).toEqual({
+      text: 'Owner is ' + person.original + '.',
+      unknownPlaceholders: [],
+    });
   });
 });

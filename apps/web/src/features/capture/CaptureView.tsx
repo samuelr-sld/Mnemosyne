@@ -21,6 +21,8 @@ import {
   FILE_INPUT_ACCEPT,
   formatFileSize,
   getCaptureButtonLabels,
+  getCaptureStageDisplay,
+  isCapturePipelineFailed,
   segmentRawTextWithDetections,
   stageProgressPercent,
   validateCaptureUrl,
@@ -162,7 +164,11 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
       }
 
       setPipeline((prev) =>
-        completeCapturePipeline(prev ?? createInitialPipelineState(), result.protection)
+        completeCapturePipeline(
+          prev ?? createInitialPipelineState(),
+          result.protection,
+          result.nano
+        )
       );
       setSavedItem(result);
       setSavedDetections([]);
@@ -316,9 +322,9 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
     );
   }
 
-  const pipelineFailed =
-    pipeline !== null &&
-    CAPTURE_STAGES.some((stage) => pipeline[stage].status === 'error');
+  const pipelineFailed = isCapturePipelineFailed(pipeline);
+  const pipelineStoredRulesOnly =
+    !isSubmitting && !pipelineFailed && pipeline?.nano.status === 'error';
   const buttonLabels = getCaptureButtonLabels(
     submittingSource,
     textKind,
@@ -590,10 +596,18 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                   ? 'rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-medium text-sky-300'
                   : pipelineFailed
                     ? 'rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-medium text-rose-300'
-                    : 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300'
+                    : pipelineStoredRulesOnly
+                      ? 'rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-medium text-amber-300'
+                      : 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300'
               }
             >
-              {isSubmitting ? 'Running' : pipelineFailed ? 'Failed' : 'Complete'}
+              {isSubmitting
+                ? 'Running'
+                : pipelineFailed
+                  ? 'Failed'
+                  : pipelineStoredRulesOnly
+                    ? 'Stored rules only'
+                    : 'Complete'}
             </span>
           </div>
 
@@ -605,28 +619,11 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                 stageState.status === 'active'
                   ? stageProgressPercent(stageState.done, stageState.total)
                   : null;
-
-              let detail: string;
-              if (stageState.status === 'active') {
-                detail =
-                  stageState.done !== undefined && stageState.total !== undefined
-                    ? stageState.done + ' / ' + stageState.total + ' chunks'
-                    : meta.activeText;
-              } else if (stageState.status === 'done') {
-                detail =
-                  stageState.total !== undefined
-                    ? stageState.total + ' / ' + stageState.total + ' chunks'
-                    : 'Complete';
-              } else if (stageState.status === 'skipped') {
-                detail =
-                  stage === 'nano' && savedItem?.protection === 'rules_only'
-                    ? 'Skipped (rules_only)'
-                    : 'Skipped';
-              } else if (stageState.status === 'error') {
-                detail = 'Failed';
-              } else {
-                detail = 'Waiting';
-              }
+              const { detail, secondaryError } = getCaptureStageDisplay(
+                stage,
+                stageState,
+                savedItem
+              );
 
               return (
                 <li
@@ -647,6 +644,11 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                     </span>
                   </div>
                   <div className="mt-1.5 text-[11px] text-slate-400">{detail}</div>
+                  {secondaryError && (
+                    <div className="mt-1 break-words font-mono text-[10px] text-rose-200/80">
+                      {secondaryError}
+                    </div>
+                  )}
                   {percent !== null && (
                     <div
                       role="progressbar"

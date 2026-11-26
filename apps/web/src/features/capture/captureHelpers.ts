@@ -1,4 +1,10 @@
-import type { CaptureProgress, CaptureStage, Detection, MemoryItem } from '@hybrid/contracts';
+import type {
+  CaptureProgress,
+  CaptureStage,
+  Detection,
+  MemoryItem,
+  NanoReport,
+} from '@hybrid/contracts';
 
 export const CAPTURE_STAGES: readonly CaptureStage[] = ['parse', 'rules', 'nano', 'embed', 'store'];
 
@@ -48,6 +54,8 @@ export interface CaptureStageState {
   status: CaptureStageStatus;
   done?: number;
   total?: number;
+  nanoStatus?: NanoReport['status'];
+  errorDetail?: string;
 }
 
 export type CapturePipelineState = Record<CaptureStage, CaptureStageState>;
@@ -102,7 +110,8 @@ export function applyCaptureProgress(
 /** Mark active stages done and any remaining pending stages skipped once add() resolves. */
 export function completeCapturePipeline(
   state: CapturePipelineState,
-  protection?: MemoryItem['protection']
+  protection?: MemoryItem['protection'],
+  nano?: NanoReport
 ): CapturePipelineState {
   const next: CapturePipelineState = { ...state };
   for (const stage of CAPTURE_STAGES) {
@@ -113,10 +122,98 @@ export function completeCapturePipeline(
       next[stage] = { ...current, status: 'skipped' };
     }
   }
+  if (nano) {
+    if (nano.status === 'done') {
+      next.nano = {
+        ...next.nano,
+        stage: 'nano',
+        status: 'done',
+        nanoStatus: 'done',
+        errorDetail: undefined,
+      };
+    } else if (nano.status === 'skipped') {
+      next.nano = { stage: 'nano', status: 'skipped', nanoStatus: 'skipped' };
+    } else {
+      next.nano = {
+        ...next.nano,
+        stage: 'nano',
+        status: 'error',
+        nanoStatus: 'failed',
+        errorDetail: nano.error?.trim() || undefined,
+      };
+    }
+    return next;
+  }
   if (protection === 'rules_only' && next.nano.status !== 'error') {
     next.nano = { stage: 'nano', status: 'skipped' };
   }
   return next;
+}
+
+/** Return true when the capture pipeline aborted with an error before storing the memory. */
+export function isCapturePipelineFailed(pipeline: CapturePipelineState | null): boolean {
+  return (
+    pipeline !== null &&
+    pipeline.store.status !== 'done' &&
+    CAPTURE_STAGES.some((stage) => pipeline[stage].status === 'error')
+  );
+}
+
+/** Compute stage card detail label and optional local-only secondary error text. */
+export function getCaptureStageDisplay(
+  stage: CaptureStage,
+  stageState: CaptureStageState,
+  savedItem: Pick<MemoryItem, 'protection' | 'nano'> | null
+): { detail: string; secondaryError: string | null } {
+  const isTerminalNano =
+    stage === 'nano' && stageState.status !== 'active' && stageState.status !== 'pending';
+  const nanoStatus = isTerminalNano ? (stageState.nanoStatus ?? savedItem?.nano?.status) : undefined;
+
+  if (nanoStatus === 'done') {
+    return { detail: 'Done', secondaryError: null };
+  }
+  if (nanoStatus === 'skipped') {
+    return { detail: 'Skipped (on-device AI not ready)', secondaryError: null };
+  }
+  if (nanoStatus === 'failed') {
+    const rawError = stageState.errorDetail ?? savedItem?.nano?.error;
+    return {
+      detail: 'Failed, stored rules only',
+      secondaryError: rawError?.trim() || null,
+    };
+  }
+
+  if (stageState.status === 'active') {
+    return {
+      detail:
+        stageState.done !== undefined && stageState.total !== undefined
+          ? stageState.done + ' / ' + stageState.total + ' chunks'
+          : CAPTURE_STAGE_META[stage].activeText,
+      secondaryError: null,
+    };
+  }
+  if (stageState.status === 'done') {
+    return {
+      detail:
+        stageState.total !== undefined
+          ? stageState.total + ' / ' + stageState.total + ' chunks'
+          : 'Complete',
+      secondaryError: null,
+    };
+  }
+  if (stageState.status === 'skipped') {
+    return {
+      detail:
+        stage === 'nano' && savedItem?.protection === 'rules_only'
+          ? 'Skipped (rules_only)'
+          : 'Skipped',
+      secondaryError: null,
+    };
+  }
+  if (stageState.status === 'error') {
+    return { detail: 'Failed', secondaryError: null };
+  }
+  return { detail: 'Waiting', secondaryError: null };
 }
 
 /** Mark the active stage (or 'parse' if none started) as failed when add() rejects. */

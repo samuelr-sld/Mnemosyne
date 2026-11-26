@@ -3,6 +3,7 @@ import type { LocalStatus, Unsubscribe } from '@hybrid/contracts';
 export interface MockScenarioState {
   localStatus: LocalStatus;
   slowCaptureProgress: boolean;
+  simulateNanoFailure: boolean;
   forceUnresolvedFindings: boolean;
   simulateOffline: boolean;
   simulateCloudError: boolean;
@@ -14,6 +15,7 @@ export interface MockScenarioState {
 const DEFAULT_SCENARIOS: MockScenarioState = {
   localStatus: 'ready',
   slowCaptureProgress: false,
+  simulateNanoFailure: false,
   forceUnresolvedFindings: false,
   simulateOffline: false,
   simulateCloudError: false,
