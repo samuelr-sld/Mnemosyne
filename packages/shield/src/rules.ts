@@ -278,13 +278,14 @@ export function scanRaw(input: string): RawResult {
     return ' ';
   });
   //    Phones (including PH mobile: 09XX XXX XXXX, +63 9XX XXX XXXX).
-  for (const m of work.s.matchAll(/(?<![A-Za-z0-9_-])\+?\d[\d\s().-]{8,}\d/g)) {
+  //    A leading "(" is part of the number only when it closes around an area code: "(555) 010-4477", not "(0917 ...)".
+  for (const m of work.s.matchAll(/(?<![A-Za-z0-9_-])(?:\+?\((?=\d{1,4}\)))?\+?\d[\d\s().-]{8,}\d/g)) {
     if (isDate(m[0])) continue;
     if (/^1\d{9}(?:\d{3})?$/.test(m[0].trim())) continue; // bare Unix timestamp (seconds or milliseconds)
     const n = m[0].replace(/\D/g, '').length;
     if (n >= 10 && n <= 13) add('hard', 'phone', work, whole(m));
   }
-  for (const m of work.s.matchAll(/\b(tel|telephone|phone|mobile|cell|contact|call|text|viber|whatsapp|hotline)\b[^.\n]{0,25}?(\+?\d[\d\s().-]{5,}\d)/gid)) {
+  for (const m of work.s.matchAll(/\b(tel|telephone|phone|mobile|cell|contact|call|text|viber|whatsapp|hotline)\b[^.\n]{0,25}?((?:\+?\((?=\d{1,4}\)))?\+?\d[\d\s().-]{5,}\d)/gid)) {
     if (isDate(m[2])) continue;
     if (m[2].replace(/\D/g, '').length >= 7) add('hard', 'phone', work, at(m, 2));
   }
