@@ -10,6 +10,7 @@ export interface ComputeEgressGateStateInput {
   draftText: string;
   isBusy: boolean;
   isOffline?: boolean;
+  gatePlaceholderCategories?: ReadonlyMap<string, string>;
 }
 
 export interface EgressGateState {
@@ -209,12 +210,71 @@ export function rehydrateGatePlaceholders(
   return { text: outText, unknownPlaceholders: nextUnknown };
 }
 
+/** Map a [GATE_<PREFIX>_N] placeholder token back to a Shield category name. */
+export function gateTokenToCategory(token: string): string {
+  const match = /^\[GATE_([A-Z0-9_]+)_\d+\]$/i.exec(token.trim());
+  if (!match) {
+    return 'unknown';
+  }
+  const prefix = match[1].toUpperCase();
+  switch (prefix) {
+    case 'PERSON':
+      return 'person_name';
+    case 'ADDRESS':
+      return 'address';
+    case 'ACCOUNT':
+      return 'account_id';
+    case 'PROJECT':
+      return 'project_codename';
+    case 'ENTITY':
+      return 'unknown';
+    default:
+      return prefix.toLowerCase();
+  }
+}
+
+/**
+ * Reclassify gate-scoped [GATE_*_N] tokens that the backend counted as "unknown"
+ * (because they live outside db.entities) to their real categories for display.
+ */
+export function resolveGateCategoryCounts(
+  preview: Pick<EgressPreview, 'payload' | 'categoryCounts'>,
+  gatePlaceholderCategories?: ReadonlyMap<string, string>
+): Record<string, number> {
+  const counts: Record<string, number> = { ...preview.categoryCounts };
+  let remainingUnknown = counts.unknown ?? 0;
+  if (remainingUnknown <= 0 || !preview.payload) {
+    return counts;
+  }
+
+  const tokens = preview.payload.match(/\[GATE_[A-Z0-9_]+_\d+\]/g) ?? [];
+  for (const token of tokens) {
+    if (remainingUnknown <= 0) {
+      break;
+    }
+    const category = gatePlaceholderCategories?.get(token) ?? gateTokenToCategory(token);
+    if (category === 'unknown') {
+      continue;
+    }
+    remainingUnknown -= 1;
+    counts[category] = (counts[category] ?? 0) + 1;
+  }
+
+  if (remainingUnknown <= 0) {
+    delete counts.unknown;
+  } else {
+    counts.unknown = remainingUnknown;
+  }
+  return counts;
+}
+
 /** Derive Egress Gate button states, warnings, and sorted counts from current draft state. */
 export function computeEgressGateState({
   preview,
   draftText,
   isBusy,
   isOffline = false,
+  gatePlaceholderCategories,
 }: ComputeEgressGateStateInput): EgressGateState {
   const hasUnresolved = preview.unresolved.length > 0;
   const needsRescan = draftText !== preview.payload;
@@ -245,7 +305,8 @@ export function computeEgressGateState({
     approveDisabledReason = 'Browser is offline. Cloud calls require an internet connection.';
   }
 
-  const sortedCategories: CategoryCount[] = Object.entries(preview.categoryCounts)
+  const resolvedCounts = resolveGateCategoryCounts(preview, gatePlaceholderCategories);
+  const sortedCategories: CategoryCount[] = Object.entries(resolvedCounts)
     .filter(([, count]) => count > 0)
     .map(([category, count]) => ({ category, count }))
     .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));

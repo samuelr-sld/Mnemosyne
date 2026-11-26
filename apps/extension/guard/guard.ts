@@ -3,6 +3,7 @@ import {
   analyzeGuardInput,
   buildSafeClipboardText,
   extractGuardSnippet,
+  formatGuardBreakdown,
   GUARD_DEBOUNCE_MS,
   type GuardSummary,
 } from './guardHelpers';
@@ -104,6 +105,10 @@ function buildStyles(): string {
       display: flex;
       flex-direction: column;
       gap: 8px;
+    }
+    .pop-breakdown {
+      font-size: 11px;
+      color: #94a3b8;
     }
     .finding-list {
       margin: 0;
@@ -308,6 +313,8 @@ function initGuard(): void {
   let debounceTimer: number | null = null;
   let pasteObserver: MutationObserver | null = null;
   let pasteObserverTimer: number | null = null;
+  let activeFindingsObserver: MutationObserver | null = null;
+  let observedEditable: HTMLElement | null = null;
   let activeEditable: HTMLElement | null = null;
   let lastRawText = '';
   let currentSummary: GuardSummary = EMPTY_SUMMARY;
@@ -421,6 +428,14 @@ function initGuard(): void {
       const body = document.createElement('div');
       body.className = 'pop-body';
 
+      const breakdownText = formatGuardBreakdown(currentSummary);
+      if (breakdownText) {
+        const breakdown = document.createElement('div');
+        breakdown.className = 'pop-breakdown';
+        breakdown.textContent = breakdownText;
+        body.appendChild(breakdown);
+      }
+
       const list = document.createElement('ul');
       list.className = 'finding-list';
 
@@ -525,8 +540,42 @@ function initGuard(): void {
     shadowRoot.appendChild(root);
   }
 
+  function syncActiveFindingsObserver(editable: HTMLElement | null): void {
+    if (!currentSummary.hasFindings || !editable || !editable.isConnected) {
+      if (activeFindingsObserver) {
+        activeFindingsObserver.disconnect();
+        activeFindingsObserver = null;
+      }
+      observedEditable = null;
+      return;
+    }
+    if (observedEditable === editable && activeFindingsObserver) {
+      return;
+    }
+    if (activeFindingsObserver) {
+      activeFindingsObserver.disconnect();
+      activeFindingsObserver = null;
+    }
+    if (typeof MutationObserver !== 'function') {
+      return;
+    }
+    activeFindingsObserver = new MutationObserver(() => {
+      scheduleScan(editable);
+    });
+    activeFindingsObserver.observe(editable, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    observedEditable = editable;
+  }
+
   function runScan(editable: HTMLElement): void {
     if (!editable.isConnected) {
+      currentSummary = EMPTY_SUMMARY;
+      lastRawText = '';
+      syncActiveFindingsObserver(null);
+      render();
       return;
     }
     const rawText = readEditableText(editable);
@@ -537,6 +586,7 @@ function initGuard(): void {
     copyStatusText = '';
     copyStatusIsError = false;
     currentSummary = analyzeGuardInput(rawText);
+    syncActiveFindingsObserver(editable);
     render();
   }
 
@@ -600,6 +650,13 @@ function initGuard(): void {
 
   document.addEventListener('input', onCaptureEvent, true);
   document.addEventListener('paste', onCaptureEvent, true);
+  document.addEventListener('focusin', onCaptureEvent, true);
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && isPopoverOpen) {
+      isPopoverOpen = false;
+      render();
+    }
+  });
 }
 
 initGuard();

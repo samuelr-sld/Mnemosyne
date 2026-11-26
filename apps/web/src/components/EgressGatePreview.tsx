@@ -6,6 +6,7 @@ import type {
   EgressSuggestion,
   InferenceResult,
 } from '@hybrid/contracts';
+import { PRIVACY_CLAIM } from '../app/branding';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
 import {
@@ -74,15 +75,18 @@ export function EgressGatePreview({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const gateKeyToPlaceholderRef = useRef<Map<string, string>>(new Map());
   const gatePlaceholderToValueRef = useRef<Map<string, string>>(new Map());
+  const gatePlaceholderCategoryRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     mountedRef.current = true;
     const keyMap = gateKeyToPlaceholderRef.current;
     const valueMap = gatePlaceholderToValueRef.current;
+    const categoryMap = gatePlaceholderCategoryRef.current;
     return () => {
       mountedRef.current = false;
       keyMap.clear();
       valueMap.clear();
+      categoryMap.clear();
     };
   }, []);
 
@@ -97,6 +101,7 @@ export function EgressGatePreview({
       setDismissedSuggestionKeys(new Set());
       gateKeyToPlaceholderRef.current.clear();
       gatePlaceholderToValueRef.current.clear();
+      gatePlaceholderCategoryRef.current.clear();
     }
   }, [preview.draftId, preview.payload]);
 
@@ -117,6 +122,7 @@ export function EgressGatePreview({
     opSeqRef.current++;
     gateKeyToPlaceholderRef.current.clear();
     gatePlaceholderToValueRef.current.clear();
+    gatePlaceholderCategoryRef.current.clear();
     egress.cancel(preview.draftId);
     onCancel();
   }, [egress, isBusy, onCancel, preview.draftId]);
@@ -139,6 +145,7 @@ export function EgressGatePreview({
         draftText,
         isBusy,
         isOffline,
+        gatePlaceholderCategories: gatePlaceholderCategoryRef.current,
       }),
     [preview, draftText, isBusy, isOffline]
   );
@@ -210,6 +217,7 @@ export function EgressGatePreview({
     }
     gateKeyToPlaceholderRef.current.set(key, placeholder);
     gatePlaceholderToValueRef.current.set(placeholder, suggestion.original);
+    gatePlaceholderCategoryRef.current.set(placeholder, suggestion.category);
     void runRescan(
       next.text,
       'Redacted suggested span as ' + placeholder + ' and re-scanned outbound payload.'
@@ -256,6 +264,7 @@ export function EgressGatePreview({
       const answer = rehydrateGatePlaceholders(result.answer, gatePlaceholderToValueRef.current);
       gateKeyToPlaceholderRef.current.clear();
       gatePlaceholderToValueRef.current.clear();
+      gatePlaceholderCategoryRef.current.clear();
       onApproved({ ...result, answer });
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
@@ -363,7 +372,7 @@ export function EgressGatePreview({
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div className="rounded-lg border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs text-slate-300">
-            Nothing leaves the device without local scrubbing and user approval.
+            {PRIVACY_CLAIM}
           </div>
 
           <section aria-label="Redaction counts by category" className="space-y-1.5">
@@ -669,9 +678,13 @@ export function EgressGatePreview({
           {gateError && (
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
+              className="space-y-1 rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
             >
-              {gateError}
+              <div>{gateError}</div>
+              <div className="text-[11px] text-rose-200/85">
+                Your local draft is intact and nothing new was sent. Edit, retry Approve and Send,
+                or Cancel to return.
+              </div>
             </div>
           )}
         </div>

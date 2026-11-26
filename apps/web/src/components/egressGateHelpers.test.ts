@@ -11,6 +11,7 @@ import {
   redactFindingsInText,
   redactTextRange,
   rehydrateGatePlaceholders,
+  resolveGateCategoryCounts,
   segmentPayloadPlaceholders,
   segmentRehydratedText,
   segmentTextWithFindings,
@@ -499,5 +500,49 @@ describe('Egress Gate soft-tier suggestions', () => {
       text: 'Owner is ' + person.original + '.',
       unknownPlaceholders: [],
     });
+  });
+
+  it('reclassifies gate-accepted [GATE_*_N] unknown counts to their real categories in SCRUBBED CATEGORIES', () => {
+    const payload = mockSanitized(
+      'Contact [EMAIL_1] with [GATE_PERSON_1] and [GATE_PERSON_2].'
+    );
+    const preview = makePreview({
+      payload,
+      redactedCount: 3,
+      categoryCounts: { email: 1, unknown: 2 },
+    });
+    const state = computeEgressGateState({ preview, draftText: payload, isBusy: false });
+    expect(state.sortedCategories).toEqual([
+      { category: 'person_name', count: 2 },
+      { category: 'email', count: 1 },
+    ]);
+
+    const mixed = resolveGateCategoryCounts({
+      payload: mockSanitized('A [GATE_PERSON_1] and [GATE_PERSON_2] plus [OTHER_1].'),
+      categoryCounts: { unknown: 3 },
+    });
+    expect(mixed).toEqual({ person_name: 2, unknown: 1 });
+
+    const multi = resolveGateCategoryCounts({
+      payload: mockSanitized(
+        '[GATE_PERSON_1] [GATE_ADDRESS_1] [GATE_ACCOUNT_1] [GATE_PROJECT_1]'
+      ),
+      categoryCounts: { unknown: 4 },
+    });
+    expect(multi).toEqual({
+      person_name: 1,
+      address: 1,
+      account_id: 1,
+      project_codename: 1,
+    });
+
+    const overridden = resolveGateCategoryCounts(
+      {
+        payload: mockSanitized('Note for [GATE_PERSON_1].'),
+        categoryCounts: { unknown: 1 },
+      },
+      new Map([['[GATE_PERSON_1]', 'name_with_affiliation']])
+    );
+    expect(overridden).toEqual({ name_with_affiliation: 1 });
   });
 });

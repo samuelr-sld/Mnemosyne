@@ -1,3 +1,4 @@
+import { PRIVACY_CLAIM } from '../../app/branding';
 import { formatDownloadPercent, type OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 
@@ -187,9 +188,7 @@ export function OnDeviceAIPanel({
             every cloud request passes through local scrubbing and the Egress gate for your review
             and approval.
           </p>
-          <p className="font-medium text-amber-200">
-            Nothing leaves the device without local scrubbing and user approval.
-          </p>
+          <p className="font-medium text-amber-200">{PRIVACY_CLAIM}</p>
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"

@@ -706,8 +706,21 @@ export function SynthesizeView({
       )}
 
       {statusNote && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200">
-          {statusNote}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200"
+        >
+          <span>{statusNote}</span>
+          {actions.canSafeCopy && !statusNote.startsWith('Safe Copy') && (
+            <button
+              type="button"
+              disabled={isBusy || reviewingSuggestionKey !== null}
+              onClick={() => void handleSafeCopyClick()}
+              className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+            >
+              Use Safe Copy locally
+            </button>
+          )}
         </div>
       )}
 

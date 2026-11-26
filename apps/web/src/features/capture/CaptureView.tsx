@@ -8,6 +8,8 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { CaptureInput, Detection, MemoryItem } from '@hybrid/contracts';
+import { PRIVACY_CLAIM } from '../../app/branding';
+import type { OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -33,6 +35,8 @@ import {
 
 interface CaptureViewProps {
   onNavigate?: (route: AppRoute) => void;
+  onDeviceAI?: OnDeviceAIState;
+  onInspectMemory?: (memoryId: string) => void;
 }
 
 interface StagedFile {
@@ -64,7 +68,7 @@ const STAGE_CARD_CLASSES: Record<CaptureStageStatus, string> = {
   error: 'border-rose-500/50 bg-rose-950/25',
 };
 
-export function CaptureView({ onNavigate }: CaptureViewProps) {
+export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: CaptureViewProps) {
   const { memory } = useServices();
 
   const [textKind, setTextKind] = useState<'note' | 'code'>('note');
@@ -333,12 +337,50 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-5">
-        <h2 className="text-base font-semibold text-slate-100">Capture Memory</h2>
-        <p className="mt-1 text-xs text-slate-400">
-          Notes, code, files, and links pass through the local Shield before storage. Nothing
-          leaves the device without local scrubbing and user approval.
-        </p>
+      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-5">
+        <div>
+          <h2 className="text-base font-semibold text-slate-100">Capture Memory</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Notes, code, files, and links pass through the local Shield before storage.{' '}
+            {PRIVACY_CLAIM}
+          </p>
+        </div>
+
+        {onDeviceAI?.status === 'unavailable' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+            <span>
+              Running in <span className="font-mono">rules_only</span> mode (Gemini Nano
+              unavailable). Local rules scrub secrets, contacts, IDs, cards, and IPs with zero
+              network calls; review unstructured names in Vault or the Egress Gate.
+            </span>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('ask')}
+                className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50"
+              >
+                Open Ask
+              </button>
+            )}
+          </div>
+        )}
+
+        {onDeviceAI?.status === 'needs_download' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-500/40 bg-sky-950/25 px-3 py-2 text-xs text-sky-200">
+            <span>
+              On-device Gemini Nano is not enabled yet. Captures currently save in{' '}
+              <span className="font-mono">rules_only</span> mode until you enable it.
+            </span>
+            <button
+              type="button"
+              disabled={onDeviceAI.isEnabling}
+              onClick={() => void onDeviceAI.enableLocal()}
+              className="shrink-0 rounded bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+            >
+              Enable on-device AI
+            </button>
+          </div>
+        )}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -711,10 +753,12 @@ export function CaptureView({ onNavigate }: CaptureViewProps) {
                   injectionFlag
                 </span>
               )}
-              {onNavigate && (
+              {(onInspectMemory || onNavigate) && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('vault')}
+                  onClick={() =>
+                    onInspectMemory ? onInspectMemory(savedItem.id) : onNavigate?.('vault')
+                  }
                   className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
                 >
                   Open in Vault

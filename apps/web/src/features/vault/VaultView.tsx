@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Detection, MemoryItem, Suggestion } from '@hybrid/contracts';
+import { STORAGE_POSITIONING_SHORT } from '../../app/branding';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -295,8 +296,7 @@ export function VaultView({
           <div>
             <h2 className="text-base font-semibold text-slate-100">Memory Vault</h2>
             <p className="mt-1 text-xs text-slate-400">
-              Inspect local raw text against Shield sanitized copies. Raw text and the entity
-              registry never leave IndexedDB.
+              Inspect local raw text against Shield sanitized copies. {STORAGE_POSITIONING_SHORT}
             </p>
           </div>
           {onNavigate && (
