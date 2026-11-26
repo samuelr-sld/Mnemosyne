@@ -98,6 +98,19 @@ describe('contact details', () => {
     expect(hits(`call me on ${phone} later`)).toEqual([['phone', phone]]);
   });
 
+  it.each([
+    ['(555) 010-4477', '(555) 010-4477'],
+    ['+(63) 917 000 0000', '+(63) 917 000 0000'],
+    ['+63 (2) 8000 0000', '+63 (2) 8000 0000'],
+    ['(02) 555 0100 after a keyword', '(02) 555 0100'],
+  ])('keeps the opening bracket in the span: %s', (_n, phone) => {
+    expect(hits(`phone ${phone} today`)).toEqual([['phone', phone]]);
+  });
+
+  it('leaves a bracket that wraps the whole number outside the span', () => {
+    expect(hits(`reach me (${FAKE.mobile}) later`)).toEqual([['phone', FAKE.mobile]]);
+  });
+
   it('flags a phone after a keyword even when it is short', () => {
     expect(cats('Phone: 555 0100')).toEqual(['phone']);
   });
