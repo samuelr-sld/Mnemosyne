@@ -13,11 +13,13 @@ interface OutboxItem {
   capturedAt: number;
 }
 
-// Vite dev (5173), preview (4173) and the two Firebase Hosting default-site origins. Keep externally_connectable in step
+// Vite dev (5173), preview (4173), the Vercel production origin and the two Firebase Hosting default-site origins. Only exact
+// origins we control: an allowed one can read and delete the outbox. Keep externally_connectable in step
 // (npm run test:outbox checks that the two lists match).
 const ALLOWED_ORIGINS = [
   'http://localhost:5173',
   'http://localhost:4173',
+  'https://mnemosyne-zeta.vercel.app',
   'https://second-brain-da450.web.app',
   'https://second-brain-da450.firebaseapp.com',
 ];
