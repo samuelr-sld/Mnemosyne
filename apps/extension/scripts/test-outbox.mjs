@@ -57,7 +57,10 @@ assert.equal((await internal(cap('x'), { id: 'other-ext' })).ok, false, 'capture
 assert.equal((await internal(cap('  '))).ok, false, 'empty text rejected');
 assert.equal((await internal({ type: 'capture', kind: 'bogus', text: 'a', siteUrl: '', title: '' })).ok, false, 'bad kind rejected');
 
-for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://localhost:5174', 'https://localhost:5173', 'http://second-brain-da450.web.app', 'https://evil.web.app', 'https://second-brain-da450.web.app.evil.example', undefined]) {
+for (const origin of ['http://evil.example', 'http://127.0.0.1:5173', 'http://localhost:5174', 'https://localhost:5173', 'http://second-brain-da450.web.app', 'https://evil.web.app', 'https://second-brain-da450.web.app.evil.example',
+  // *.vercel.app names are first come, first served. mnemosyne.vercel.app serves someone else's project (checked 2026-11-26),
+  // so it and its lookalikes must stay refused: an allowed origin can read and delete the outbox.
+  'https://mnemosyne.vercel.app', 'https://mnemosyne.vercel.app.evil.com', 'https://mnemosyne-x.vercel.app', undefined]) {
   const r = await external({ type: 'drain' }, origin);
   assert.deepEqual(r, { ok: false, error: 'forbidden' }, `drain from ${origin} rejected`);
 }
