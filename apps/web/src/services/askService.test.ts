@@ -71,7 +71,8 @@ describe('askLocal', () => {
     expect(res.citations.map((c) => c.memoryId)).toEqual(['m1', 'm2']);
     expect(res.inference).toMatchObject({ requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE', latencyMs: 5 });
     expect(runLocal).toHaveBeenCalledTimes(1);
-    expect(runLocal.mock.calls[0][0]).toContain('[1] note 1\n[2] note 2');
+    expect(runLocal.mock.calls[0][0]).toContain('- note 1\n- note 2');
+    expect(runLocal.mock.calls[0][0]).not.toMatch(/number|\[\d\]/i); // B4: a cue to cite got a bare "Note [1]" back
   });
 
   it('carries a two-line summary of the prior exchange until newConversation', async () => {
@@ -134,7 +135,7 @@ describe('askLocal', () => {
     notes = true;
     await ask.askLocal('second, now there are notes');
     const second = refusing.mock.calls[1][0];
-    expect(second).toContain('[1] note 1');
+    expect(second).toContain('- note 1');
     expect(second).not.toContain('Previous exchange');
     expect(second).not.toContain('could not find anything');
   });
@@ -160,11 +161,12 @@ describe('buildAskPrompt budget', () => {
     expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
   });
 
-  it('fits the default k = 4 chunks of 800 chars with room to spare, and numbers them in order', () => {
+  it('fits the default k = 4 chunks of 800 chars with room to spare, and keeps them in rank order', () => {
     const four = [1, 2, 3, 4].map((n) => cite(n, `n${n}`.repeat(400)));
     const { prompt, used } = buildAskPrompt('q', four, null);
     expect(used).toHaveLength(4);
     expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS / 4);
-    expect(prompt.indexOf('[1]')).toBeLessThan(prompt.indexOf('[4]'));
+    expect(prompt.indexOf('- n1n1')).toBeGreaterThan(-1);
+    expect(prompt.indexOf('- n1n1')).toBeLessThan(prompt.indexOf('- n4n4'));
   });
 });
