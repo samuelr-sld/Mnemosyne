@@ -26,6 +26,7 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
 
   // Background job: title, tags and summary from the SANITIZED text, on device only. Routing table 8 allows a cloud
   // fallback here, but invariant 5 says cloud-bound text needs the Egress gate, so this never reaches the cloud.
+  // Pending soft suggestions are still visible in that text, so these local-only fields can repeat a name: docs/known-limits.md.
   async function titleJob(id: string, sanitized: string, keepTitle = false) {
     try {
       const parsed = JSON.parse(await nano(
