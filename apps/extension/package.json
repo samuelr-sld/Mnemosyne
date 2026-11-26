@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test:outbox": "node scripts/test-outbox.mjs"
+    "test:outbox": "vite build && node scripts/test-outbox.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.7",
