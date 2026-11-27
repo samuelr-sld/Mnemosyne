@@ -1,5 +1,9 @@
 import { PRIVACY_CLAIM } from '../../app/branding';
-import { formatDownloadPercent, type OnDeviceAIState } from '../../app/onDeviceAI';
+import {
+  formatDownloadPercent,
+  getOnDeviceAIStatusCopy,
+  type OnDeviceAIState,
+} from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 
 interface OnDeviceAIPanelProps {
@@ -16,6 +20,7 @@ export function OnDeviceAIPanel({
   onNavigate,
 }: OnDeviceAIPanelProps) {
   const percent = ai.downloadFraction !== null ? formatDownloadPercent(ai.downloadFraction) : null;
+  const statusCopy = getOnDeviceAIStatusCopy(ai.status, ai.downloadFraction);
 
   return (
     <section
@@ -27,32 +32,34 @@ export function OnDeviceAIPanel({
           <h2 className="text-sm font-semibold text-slate-100">On-Device AI</h2>
           {ai.status === null && (
             <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
-              Checking availability...
+              {statusCopy.chipLabel}
             </span>
           )}
           {ai.status === 'ready' && (
             <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-              Full protection (Nano ready)
+              {statusCopy.chipLabel}
             </span>
           )}
           {ai.status === 'needs_download' && (
             <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-              Rules only (download required)
+              {statusCopy.chipLabel}
             </span>
           )}
           {ai.status === 'downloading' && (
             <>
               <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-                Rules only
+                {statusCopy.chipLabel}
               </span>
-              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-300">
-                Downloading
-              </span>
+              {statusCopy.progressLabel && (
+                <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-300">
+                  {statusCopy.progressLabel}
+                </span>
+              )}
             </>
           )}
           {ai.status === 'unavailable' && (
             <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-              Rules only (Nano unavailable)
+              {statusCopy.chipLabel}
             </span>
           )}
         </div>
@@ -113,10 +120,10 @@ export function OnDeviceAIPanel({
       {ai.status === 'needs_download' && (
         <div className="mt-3 space-y-2 text-xs text-slate-300">
           <p>
-            Captures currently run in <span className="font-mono text-amber-300">rules_only</span>{' '}
-            mode until on-device AI is enabled. Clicking <strong>Enable on-device AI</strong> starts
-            Chrome&apos;s local Gemini Nano download, which can take several minutes on a fresh
-            profile. You can still use <strong>Ask with cloud</strong> below while waiting.
+            <strong>{statusCopy.chipLabel}</strong> until on-device AI is enabled. Click{' '}
+            <strong>Enable on-device AI</strong> to start Chrome&apos;s local Gemini Nano download,
+            which can take several minutes on a fresh profile. You can still use{' '}
+            <strong>Ask with cloud</strong> below while waiting.
           </p>
           {isOffline && (
             <p className="rounded border border-amber-500/40 bg-amber-950/30 p-2.5 text-amber-200">
@@ -170,9 +177,7 @@ export function OnDeviceAIPanel({
 
       {ai.status === 'unavailable' && (
         <div className="mt-3 space-y-2.5 rounded border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
-          <div className="font-semibold text-amber-200">
-            Gemini Nano is unavailable on this device
-          </div>
+          <div className="font-semibold text-amber-200">{statusCopy.chipLabel}</div>
           <p className="text-amber-100/90">
             Captures run in <span className="font-mono text-amber-200">rules_only</span> mode with
             zero network calls. Local rules still catch API keys, tokens, .env assignments, database
