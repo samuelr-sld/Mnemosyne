@@ -67,6 +67,7 @@ describe('runCloudCapable', () => {
     const r = await runCloudCapable(mockSanitized('clean'), 'ONLY_IN_CLOUD');
     expect(getGenerativeModel.mock.calls[0][1].mode).toBe('only_in_cloud');
     expect(calls).toEqual(['appcheck', 'generate']);
+    expect(getGenerativeModel.mock.calls[0][1].inCloudParams).toEqual({ model: 'gemini-3.5-flash-lite' }); // no Remote Config loaded
     expect(r.inferenceSource).toBe('IN_CLOUD');
   });
 

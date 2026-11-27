@@ -1,6 +1,7 @@
 import type { Services } from '@hybrid/contracts';
 import { ensureAppCheck } from '../ai/firebase';
 import { initializeLocalModel,runCloudCapable, runLocalOnly } from '../ai/hybridRouter';
+import { chatLimits, loadRemoteConfig } from '../ai/remoteConfig';
 import { db } from '../memory/db';
 import { createEmbedder } from '../memory/embedClient';
 import { createMemoryService } from '../memory/memoryService';
@@ -41,7 +42,7 @@ export function createNanoRun(timeoutMs = 60_000) {
 }
 
 const nano = createNanoRun();
-const ask = createAskService({ chats: db.chats, status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
+const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
 const egress = createEgressService({
   db,
   nano,
@@ -70,6 +71,8 @@ if (!useMocks && typeof window !== 'undefined') {
   drain();
   // Load the worker, WASM and MiniLM while the page can still reach them, so a first Ask made offline works.
   embed(['warm-up']).catch((e: Error) => console.warn(e.message));
+  // Not awaited: the defaults apply until it settles. It makes no request while offline.
+  loadRemoteConfig().catch((e: Error) => console.warn('remote config not loaded: ' + e.message));
 }
 
 export const services: Services = useMocks

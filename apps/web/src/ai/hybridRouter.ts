@@ -1,11 +1,11 @@
 import { getGenerativeModel, InferenceMode, type GenerativeModel } from 'firebase/ai';
 import type { InferenceResult, InferenceSource, SanitizedText } from '@hybrid/contracts';
 import { ensureAppCheck, getAi } from './firebase';
+import { cloudModel } from './remoteConfig';
 
 // G1 / invariants 1 to 4: these two functions are the only callers of the model.
 // Raw text may only enter runLocalOnly. Anything that can reach the cloud takes SanitizedText.
 
-const CLOUD_MODEL = 'gemini-3.5-flash-lite';
 export const createOptions = {
   expectedInputs: [{ type: 'text' as const, languages: ['en'] }],
   expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
@@ -46,7 +46,7 @@ export async function runCloudCapable(prompt: SanitizedText, mode: 'PREFER_ON_DE
   const model = getGenerativeModel(cloudAi, {
     mode: InferenceMode[mode],
     onDeviceParams: { createOptions },
-    inCloudParams: { model: CLOUD_MODEL },
+    inCloudParams: { model: cloudModel() },
   });
   return generate(model, prompt, InferenceMode[mode]);
 }
