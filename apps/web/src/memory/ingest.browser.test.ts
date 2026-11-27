@@ -201,6 +201,64 @@ describe('summaries and tags (CP3 B5)', () => {
     }
   });
 
+  // No describing call succeeds, so the title on screen is the first-line stand-in.
+  const noTitle = async (_p: string, schema: object) => {
+    if ('entities' in (schema as { properties: object }).properties) return nanoReply('Maria Lopez');
+    throw new Error('refused');
+  };
+  const key = 'AKIA' + 'FAKE'.repeat(4);
+  const line = `Release handoff: Maria Lopez owns the release. Use key ${key}`;
+
+  it('builds the first-line title from sanitized text, hiding pending suggestions before the 60 char cut', async () => {
+    const svc = createMemoryService({ db, nano: noTitle });
+    const note = await svc.add({ type: 'note', text: `${line}\nsecond line` });
+    expect(note.title).toBe('Release handoff: someone owns the release. Use key [API_KEY_1]'.slice(0, 60));
+    // A name that starts before the cut and ends after it leaves no half behind.
+    const cut = await svc.add({ type: 'note', text: `${'x '.repeat(26)}Maria Lopez` });
+    expect(cut.title).not.toMatch(/maria|lop/i);
+    const link = await svc.add({ type: 'link', url: `https://example.test/x?k=${key}` });
+    expect(link.title).toMatch(/^https:\/\/example\.test\/x\?k=\[/);
+    expect(link.title).not.toContain('AKIA');
+    const typed = await svc.add({ type: 'note', title: 'Call Maria Lopez', text: line });
+    expect(typed.title).toBe('Call Maria Lopez');
+  });
+
+  it('regenerateSummaries rebuilds first-line titles, old rows included, and no other title', async () => {
+    const svc = createMemoryService({ db, nano: noTitle });
+    const added = await svc.add({ type: 'note', text: line });
+    const typed = await svc.add({ type: 'note', title: line.slice(0, 40), text: line });
+    await described(svc, added.id);
+    await described(svc, typed.id);
+    // Rows as saved before this change: a raw title and no flag.
+    const url = `https://example.test/${'p'.repeat(80)}`;
+    const old = await svc.add({ type: 'link', url });
+    await described(svc, old.id);
+    await db.memories.update(added.id, { title: line.slice(0, 60), titleFromFirstLine: undefined });
+    await db.memories.update(old.id, { title: url, titleFromFirstLine: undefined });
+    await svc.regenerateSummaries();
+    expect((await svc.get(added.id))!.title).toMatch(/^Release handoff: someone owns/);
+    expect((await svc.get(old.id))!.title).toBe(url.slice(0, 60));
+    expect((await svc.get(typed.id))!.title).toBe(line.slice(0, 40));
+    expect(await svc.get(added.id)).not.toHaveProperty('titleFromFirstLine');
+  });
+
+  it('regenerateSummaries lets Nano retitle a first-line stand-in once, then keeps that title', async () => {
+    let title = '';
+    const nano = async (_p: string, schema: object) => {
+      if ('entities' in (schema as { properties: object }).properties) return nanoReply();
+      return JSON.stringify({ title, tags: [], summary: 's' });
+    };
+    const svc = createMemoryService({ db, nano });
+    const added = await svc.add({ type: 'note', text: 'ship on friday' });
+    await described(svc, added.id);
+    title = 'Friday ship';
+    await svc.regenerateSummaries();
+    expect((await svc.get(added.id))!.title).toBe('Friday ship');
+    title = 'Another title';
+    await svc.regenerateSummaries();
+    expect((await svc.get(added.id))!.title).toBe('Friday ship');
+  });
+
   it('regenerateSummaries rewrites old fields and keeps titles', async () => {
     const svc = createMemoryService({ db, nano: leaky([]) });
     const added = await svc.add({ type: 'note', text });

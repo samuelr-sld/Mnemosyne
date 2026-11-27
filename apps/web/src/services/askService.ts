@@ -57,6 +57,15 @@ const oneLine = (s: string, max: number) => {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 };
 
+// For the history lines: cut at a word boundary, because Nano copies a cut word into its answer.
+// A cut that would drop half the line or more (a long URL, text without spaces) stays mid-word.
+const clipWords = (s: string, max: number) => {
+  const t = oneLine(s, Infinity);
+  if (t.length <= max) return t;
+  const space = t.lastIndexOf(' ', max - 1);
+  return t.slice(0, space > max / 2 ? space : max - 1) + '…';
+};
+
 // Single-turn on-device inference: one prompt carries the instruction, the short earlier turns (oldest first), the notes and
 // the question. With no notes, a question about the chat ("summarize so far") is answered from those turns. Over budget, the oldest turns go before any note, then the lowest-ranked notes. The best-ranked note is
 // always in, cut short if it alone is too long. The notes that fit are the citations.
@@ -66,7 +75,7 @@ export function buildAskPrompt(
   history: Pick<AskExchange, 'question' | 'answer'>[] = [],
 ): { prompt: string; used: Citation[] } {
   const tail = `\nQuestion: ${question.length > QUESTION_MAX ? question.slice(0, QUESTION_MAX) : question}`;
-  const turns = history.map((t, i) => `\nQ: ${latestMark(i, history.length)}${oneLine(t.question, TURN_Q_MAX)}\nA: ${oneLine(t.answer, TURN_A_MAX)}`);
+  const turns = history.map((t, i) => `\nQ: ${latestMark(i, history.length)}${clipWords(t.question, TURN_Q_MAX)}\nA: ${clipWords(t.answer, TURN_A_MAX)}`);
   if (!citations.length) {
     // The per-turn and question caps keep this far inside the budget.
     const prompt = turns.length ? `${SYSTEM_CHAT}\n\nEarlier in this chat:${turns.join('')}\n${tail}` : `${SYSTEM_NONE}\n${tail}`;

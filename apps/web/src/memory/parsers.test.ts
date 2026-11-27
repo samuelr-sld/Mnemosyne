@@ -47,7 +47,7 @@ describe('parseLink', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('uses the URL as the title, and only the URL as the text, when there is no title or note', () => {
-    expect(parseLink({ type: 'link', url: 'https://example.test/x' })).toEqual({ text: 'https://example.test/x', title: 'https://example.test/x' });
+  it('leaves the title to ingest, and keeps only the URL as the text, when there is no title or note', () => {
+    expect(parseLink({ type: 'link', url: 'https://example.test/x' })).toEqual({ text: 'https://example.test/x' });
   });
 });

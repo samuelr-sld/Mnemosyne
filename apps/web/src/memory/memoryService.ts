@@ -1,7 +1,7 @@
 import type { CaptureInput, CaptureProgress, Detection, MemoryItem, MemoryService } from '@hybrid/contracts';
 import { mintSanitized, redact } from '@hybrid/shield';
 import type { StoredMemory } from './db';
-import { ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
+import { firstLine, ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
 import { parseFile, parseLink } from './parsers';
 import { fallbackSummary, hideValues } from './summary';
 
@@ -23,25 +23,36 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
   // contracts-v1: MemoryItem carries no offsets; they are served only by detections(id).
-  const toItem = ({ detections: _offsets, suggestions: _suggestions, ...item }: StoredMemory): MemoryItem => item;
+  const toItem = ({ detections: _offsets, suggestions: _suggestions, titleFromFirstLine: _flag, ...item }: StoredMemory): MemoryItem => item;
+
+  // Rows saved before the flag: their stand-in was cut from the raw text (for a link with no title, the whole URL).
+  // shortcut: a typed or page title identical to that line is taken for a stand-in too; nothing stored tells them apart.
+  const isFirstLineTitle = (row: StoredMemory) =>
+    row.titleFromFirstLine ?? (row.title === firstLine(row.rawText) || (row.type === 'link' && row.title === row.rawText.split('\n')[0]));
 
   // Background job: title, tags and summary from the SANITIZED text, on device only. Routing table 8 allows a cloud
   // fallback here, but invariant 5 says cloud-bound text needs the Egress gate, so this never reaches the cloud.
   // Soft values are hidden first (see summary.ts). A rules-only memory never reaches the model: its names are unknown.
-  async function describeMemory(id: string, keepTitle: boolean): Promise<boolean> {
+  // Without keepTitle, only a first-line title is rebuilt.
+  async function describeMemory(id: string, keepTitle?: boolean): Promise<boolean> {
     const row = await db.memories.get(id);
     if (!row) return false;
-    const patch: Partial<MemoryItem> = fallbackSummary(row.type, row.sanitizedText);
+    const patch: Partial<StoredMemory> = fallbackSummary(row.type, row.sanitizedText);
+    // Dismissed suggestions stay: the user said they are not private. The registry covers values accepted elsewhere.
+    const hidden = [...(row.suggestions ?? []).filter((s) => s.status !== 'dismissed'), ...(await db.entities.toArray())];
+    const standIn = isFirstLineTitle(row);
+    const keep = keepTitle ?? !standIn;
+    if (!keep && standIn) Object.assign(patch, { title: firstLine(hideValues(row.sanitizedText, hidden)), titleFromFirstLine: true });
     if (row.protection === 'full') {
       try {
-        // Dismissed suggestions stay: the user said they are not private. The registry covers values accepted elsewhere.
-        const hidden = [...(row.suggestions ?? []).filter((s) => s.status !== 'dismissed'), ...(await db.entities.toArray())];
         const parsed = JSON.parse(await nano(
           'Give a short title (max 8 words), up to 5 lowercase tags and a one sentence summary of this note. ' +
           `Keep any [PLACEHOLDER] tokens as they are.\n\n${hideValues(row.sanitizedText, hidden).slice(0, TITLE_BUDGET_CHARS)}`,
           TITLE_SCHEMA,
         )) as { title?: unknown; tags?: unknown; summary?: unknown } | null;
-        if (!keepTitle && typeof parsed?.title === 'string' && parsed.title.trim()) patch.title = hideValues(parsed.title.trim(), hidden).slice(0, 80);
+        if (!keep && typeof parsed?.title === 'string' && parsed.title.trim()) {
+          Object.assign(patch, { title: hideValues(parsed.title.trim(), hidden).slice(0, 80), titleFromFirstLine: false });
+        }
         if (typeof parsed?.summary === 'string' && parsed.summary.trim()) patch.summary = hideValues(parsed.summary.trim(), hidden);
         if (Array.isArray(parsed?.tags)) {
           // A tag that held a hidden value is dropped, not reworded.
@@ -82,11 +93,11 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
       const typed = !('file' in input) && !!input.title?.trim();
       return store({ type: input.type, title, text, provenance }, onProgress, undefined, typed);
     },
-    // Contract change 006: rewrites the tags and summary of every stored memory; titles are left alone. One at a time,
-    // because Nano runs on the main thread.
+    // Contract changes 006 and 008: rewrites the tags and summary of every stored memory, and the title only where it is a
+    // first-line stand-in. One at a time, because Nano runs on the main thread.
     async regenerateSummaries() {
       let done = 0;
-      for (const id of await db.memories.toCollection().primaryKeys()) if (await describeMemory(id, true)) done++;
+      for (const id of await db.memories.toCollection().primaryKeys()) if (await describeMemory(id)) done++;
       return done;
     },
     async list() {

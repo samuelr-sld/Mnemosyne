@@ -4,6 +4,7 @@ import type { HybridDb, StoredMemory, StoredSuggestion } from './db';
 import type { Embed } from './embedClient';
 import { collapse, nanoPass, type NanoRun, type NanoStats } from './nanoPass';
 import { embedChunks } from './retrieval';
+import { hideValues } from './summary';
 
 // Shield ingestion (spec 7.1, roadmap R10, G3, G4). Order matters:
 // rules pass, Nano pass, verification and embedding all finish BEFORE the Dexie transaction opens (G3); the transaction then
@@ -91,10 +92,14 @@ export async function ingest(
         const red = redact(text, findings, (f) => placeholders.get(f.start)!, true);
         const minted = mintSanitized(red.text);
         if (!minted.ok) throw new Error('shield: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
+        const given = input.title?.trim();
+        // The stand-in title never quotes raw text. Hidden before the 60 char cut, so a cut name cannot slip through.
+        const title = given || firstLine(hideValues(minted.text, [...suggestions, ...(await db.entities.toArray())]));
         const row: StoredMemory = {
           id: input.id ?? crypto.randomUUID(),
           type: input.type,
-          title: input.title?.trim() || firstLine(text),
+          title,
+          titleFromFirstLine: !given,
           rawText: text,
           sanitizedText: minted.text,
           protection: pass.complete ? 'full' : 'rules_only',
