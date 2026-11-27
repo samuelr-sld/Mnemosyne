@@ -9,7 +9,11 @@ import {
 } from 'react';
 import type { CaptureInput, Detection, MemoryItem } from '@hybrid/contracts';
 import { PRIVACY_CLAIM } from '../../app/branding';
-import type { OnDeviceAIState } from '../../app/onDeviceAI';
+import {
+  formatDownloadPercent,
+  getOnDeviceAIStatusCopy,
+  type OnDeviceAIState,
+} from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -334,6 +338,13 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
     textKind,
     stagedFile?.type ?? null
   );
+  const statusCopy = onDeviceAI
+    ? getOnDeviceAIStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction)
+    : null;
+  const downloadPercent =
+    onDeviceAI && onDeviceAI.downloadFraction !== null
+      ? formatDownloadPercent(onDeviceAI.downloadFraction)
+      : null;
 
   return (
     <div className="space-y-6">
@@ -346,39 +357,81 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
           </p>
         </div>
 
-        {onDeviceAI?.status === 'unavailable' && (
+        {onDeviceAI?.status === 'ready' && statusCopy && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
+            <span>
+              <strong>{statusCopy.chipLabel}</strong>. Local rules and on-device Gemini Nano run
+              before storage.
+            </span>
+          </div>
+        )}
+
+        {onDeviceAI?.status === 'unavailable' && statusCopy && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
             <span>
-              Running in <span className="font-mono">rules_only</span> mode (Gemini Nano
-              unavailable). Local rules scrub secrets, contacts, IDs, cards, and IPs with zero
-              network calls; review unstructured names in Vault or the Egress Gate.
+              <strong>{statusCopy.chipLabel}</strong>. Local rules scrub secrets, contacts, IDs,
+              cards, and IPs with zero network calls; review unstructured names in Vault or the
+              Egress Gate.
             </span>
-            {onNavigate && (
+            {onNavigate && statusCopy.showAskWithCloudAction && (
               <button
                 type="button"
                 onClick={() => onNavigate('ask')}
                 className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50"
               >
-                Open Ask
+                Ask with cloud
               </button>
             )}
           </div>
         )}
 
-        {onDeviceAI?.status === 'needs_download' && (
+        {onDeviceAI?.status === 'needs_download' && statusCopy && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-500/40 bg-sky-950/25 px-3 py-2 text-xs text-sky-200">
             <span>
-              On-device Gemini Nano is not enabled yet. Captures currently save in{' '}
-              <span className="font-mono">rules_only</span> mode until you enable it.
+              <strong>{statusCopy.chipLabel}</strong>. Local rules scrub secrets, contacts, IDs,
+              cards, and IPs before storage; enable on-device AI to add the Gemini Nano pass.
             </span>
-            <button
-              type="button"
-              disabled={onDeviceAI.isEnabling}
-              onClick={() => void onDeviceAI.enableLocal()}
-              className="shrink-0 rounded bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-            >
-              Enable on-device AI
-            </button>
+            {statusCopy.showEnableButton && (
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling}
+                onClick={() => void onDeviceAI.enableLocal()}
+                className="shrink-0 rounded bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+            )}
+          </div>
+        )}
+
+        {onDeviceAI?.status === 'downloading' && statusCopy && (
+          <div className="space-y-2 rounded border border-sky-500/40 bg-sky-950/25 px-3 py-2 text-xs text-sky-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>{statusCopy.chipLabel}</strong>. Captures use local rules while the
+                on-device model downloads.
+              </span>
+              {statusCopy.progressLabel && (
+                <span className="font-mono text-[11px] text-sky-300">
+                  {statusCopy.progressLabel}
+                </span>
+              )}
+            </div>
+            {downloadPercent !== null && (
+              <div
+                role="progressbar"
+                aria-label="On-device model download progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={downloadPercent}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+              >
+                <div
+                  className="h-full bg-sky-400 transition-all"
+                  style={{ width: downloadPercent + '%' }}
+                />
+              </div>
+            )}
           </div>
         )}
       </section>

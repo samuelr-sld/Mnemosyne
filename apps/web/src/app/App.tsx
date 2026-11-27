@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { MockScenarioControls } from '../mocks';
+import { EvalSlideModal } from '../components/EvalSlideModal';
 import { AskView } from '../features/ask/AskView';
 import { CaptureView } from '../features/capture/CaptureView';
 import { ConstellationView } from '../features/constellation/ConstellationView';
@@ -12,7 +13,7 @@ import {
 import { InboxView } from '../features/inbox/InboxView';
 import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultView } from '../features/vault/VaultView';
-import { formatDownloadPercent, useOnDeviceAI } from './onDeviceAI';
+import { getOnDeviceAIStatusCopy, useOnDeviceAI } from './onDeviceAI';
 import {
   PRIVACY_CLAIM,
   PRODUCT_MONIKER,
@@ -32,7 +33,9 @@ export function App() {
   const [lastAskCitedIds, setLastAskCitedIds] = useState<string[]>([]);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showEvalSlide, setShowEvalSlide] = useState(false);
   const onDeviceAI = useOnDeviceAI(services.ask, refreshKey);
+  const refreshOnDeviceAI = onDeviceAI.refreshStatus;
 
   const handleScenarioChange = useCallback(() => {
     setLastAskCitedIds([]);
@@ -72,13 +75,18 @@ export function App() {
     window.addEventListener('focus', syncInboxStatus);
     const unsubscribe = services.memory.subscribe(() => {
       syncInboxStatus();
+      void refreshOnDeviceAI();
     });
     return () => {
       active = false;
       window.removeEventListener('focus', syncInboxStatus);
       unsubscribe();
     };
-  }, [refreshKey]);
+  }, [refreshKey, refreshOnDeviceAI]);
+
+  useEffect(() => {
+    void refreshOnDeviceAI();
+  }, [refreshOnDeviceAI, route]);
 
   useEffect(() => {
     if (inboxChecked && !shouldShowInbox(inboxStatus) && route === 'inbox') {
@@ -86,10 +94,7 @@ export function App() {
     }
   }, [inboxChecked, inboxStatus, replaceRoute, route]);
 
-  const downloadPercent =
-    onDeviceAI.downloadFraction !== null
-      ? formatDownloadPercent(onDeviceAI.downloadFraction)
-      : null;
+  const statusCopy = getOnDeviceAIStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
 
   return (
     <ServicesContext.Provider value={services}>
@@ -111,53 +116,62 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {onDeviceAI.status === null && (
                 <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-300">
-                  Checking on-device AI...
+                  {statusCopy.chipLabel}
                 </span>
               )}
 
               {onDeviceAI.status === 'ready' && (
                 <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300">
-                  Full protection (Nano ready)
+                  {statusCopy.chipLabel}
                 </span>
               )}
 
               {onDeviceAI.status === 'needs_download' && (
                 <>
                   <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300">
-                    Rules only
+                    {statusCopy.chipLabel}
                   </span>
-                  <button
-                    type="button"
-                    disabled={onDeviceAI.isEnabling}
-                    onClick={() => void onDeviceAI.enableLocal()}
-                    className="rounded-full bg-sky-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-                  >
-                    Enable on-device AI
-                  </button>
+                  {statusCopy.showEnableButton && (
+                    <button
+                      type="button"
+                      disabled={onDeviceAI.isEnabling}
+                      onClick={() => void onDeviceAI.enableLocal()}
+                      className="rounded-full bg-sky-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                    >
+                      Enable on-device AI
+                    </button>
+                  )}
                 </>
               )}
 
               {onDeviceAI.status === 'downloading' && (
                 <>
                   <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300">
-                    Rules only
+                    {statusCopy.chipLabel}
                   </span>
-                  <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-medium text-sky-300">
-                    {downloadPercent !== null
-                      ? 'Downloading Nano: ' + downloadPercent + '%'
-                      : 'Downloading Nano...'}
-                  </span>
+                  {statusCopy.progressLabel && (
+                    <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-medium text-sky-300">
+                      {statusCopy.progressLabel}
+                    </span>
+                  )}
                 </>
               )}
 
               {onDeviceAI.status === 'unavailable' && (
-                <button
-                  type="button"
-                  onClick={() => navigate('ask')}
-                  className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 hover:bg-amber-500/25"
-                >
-                  Rules only (Nano unavailable)
-                </button>
+                <>
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300">
+                    {statusCopy.chipLabel}
+                  </span>
+                  {statusCopy.showAskWithCloudAction && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('ask')}
+                      className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-medium text-sky-300 hover:bg-sky-500/25"
+                    >
+                      Ask with cloud
+                    </button>
+                  )}
+                </>
               )}
 
               {shouldShowInbox(inboxStatus) && (
@@ -297,6 +311,15 @@ export function App() {
           <div className="mx-auto max-w-6xl space-y-1.5">
             <p>{PRIVACY_CLAIM}</p>
             <p className="text-[11px] text-slate-500">{STORAGE_POSITIONING_SHORT}</p>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-400">
+              <button
+                type="button"
+                onClick={() => setShowEvalSlide(true)}
+                className="text-sky-400 underline-offset-2 hover:text-sky-300 hover:underline"
+              >
+                Shield evaluation slide
+              </button>
+            </div>
             <details className="mx-auto max-w-3xl text-[11px] text-slate-400">
               <summary className="cursor-pointer text-slate-400 hover:text-slate-200">
                 Local storage & security model
@@ -307,6 +330,8 @@ export function App() {
             </details>
           </div>
         </footer>
+
+        {showEvalSlide && <EvalSlideModal onClose={() => setShowEvalSlide(false)} />}
       </div>
     </ServicesContext.Provider>
   );
