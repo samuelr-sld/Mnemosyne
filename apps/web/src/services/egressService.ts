@@ -14,6 +14,7 @@ import type {
 } from '@hybrid/contracts';
 import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
+import type { ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
 
@@ -24,8 +25,11 @@ export interface EgressDeps {
   db: HybridDb;
   nano: NanoRun; // a throw means Nano is unavailable: the question is then sanitized by the rules alone and still gated
   runCloud: (payload: SanitizedText) => Promise<InferenceResult>; // wire runCloudCapable(p, 'ONLY_IN_CLOUD')
-  rehydrate: (text: string) => Promise<RehydratedText>; // P2-BE-02
-  history?: () => AskExchange[]; // ask.history(): raw earlier turns, added to cloud_ask drafts only after sanitizing here
+  // P2-BE-02. gateAliases: the drawer's [GATE_*_N] tokens, which are not in the registry.
+  rehydrate: (text: string, gateAliases?: ReadonlyMap<string, string>) => Promise<RehydratedText>;
+  // ask.chat(): the earlier turns (real values), added to cloud_ask drafts only after sanitizing here, and where the
+  // restored cloud answer is recorded.
+  chat?: () => ChatSnapshot;
   warm?: () => void; // warms the App Check token when the gate opens (G2)
   isOnline?: () => boolean;
 }
@@ -55,20 +59,25 @@ interface Draft {
   unresolved: Finding[];
   defs: Def[];
   offered: Def[]; // soft values that were in the payload unredacted when it was prepared
+  gate: Map<string, string>; // [GATE_*_N] -> the value the user accepted, read off each edit
+  chat?: ChatSnapshot; // cloud_ask only
+  flagged: boolean; // an acknowledged flagged memory is attached
 }
 
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
+const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
 const valueIn = (text: string) => (f: Finding) => collapse(text.slice(f.start, f.end));
 
-export function createEgressService({ db, nano, runCloud, rehydrate, history = () => [], warm, isOnline = () => navigator.onLine }: EgressDeps): EgressService {
+export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm, isOnline = () => navigator.onLine }: EgressDeps): EgressService {
   const drafts = new Map<string, Draft>();
 
-  // Replaces findings with registry placeholders. The registry transaction holds only Dexie calls (G3).
-  async function scrub(text: string, findings: Finding[], valueOf: (f: Finding) => string): Promise<string> {
+  // Replaces findings with registry placeholders. The registry transaction holds only Dexie calls (G3). Pass escape=false for
+  // text that already holds our placeholders, or they would be escaped as literal source text (G5) and never restored.
+  async function scrub(text: string, findings: Finding[], valueOf: (f: Finding) => string, escape = true): Promise<string> {
     for (let attempt = 0; ; attempt++) {
       try {
         const map = await db.transaction('rw', db.entities, () => resolvePlaceholders(db, findings, valueOf));
-        return redact(text, findings, (f) => map.get(f.start)!, true).text;
+        return redact(text, findings, (f) => map.get(f.start)!, escape).text;
       } catch (e) {
         if (!isConstraint(e) || attempt >= 4) throw e;
       }
@@ -145,7 +154,8 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
       // The question and every earlier turn are treated alike: rules redact (hard tier), Nano findings go to the drawer.
       // Each field is redacted on its own so a "Q:" prefix cannot hide a line-anchored rule match; Nano gets one pass over
       // the whole history to keep the gate quick.
-      const turns = req.purpose === 'cloud_ask' ? turnsBefore(history(), req.prompt) : [];
+      const conversation = req.purpose === 'cloud_ask' ? chat?.() : undefined;
+      const turns = turnsBefore(conversation?.earlier ?? [], req.prompt);
       const questionDefs = await softDefs(req.prompt);
       let question = await redactRules(req.prompt);
       if (turns.length) {
@@ -174,11 +184,13 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
       const isPre = (d: Def) => PRE_REDACT.has(d.category) || known.has(d);
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
       // Pre-redacted soft values (account ids) are replaced in the same pass.
+      const placed = [...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
       const preSpans: Finding[] = defs
         .filter(isPre)
-        .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })));
+        .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })))
+        .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end)); // a value such as "API" inside [API_KEY_1]
       const left = mergeFindings([...findRules(assembled).findings, ...preSpans]);
-      const final = left.length ? await scrub(assembled, left, valueIn(assembled)) : assembled;
+      const final = left.length ? await scrub(assembled, left, valueIn(assembled), false) : assembled; // the parts are already escaped
       for (const d of defs.filter(isPre)) {
         d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
       }
@@ -193,6 +205,9 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
         unresolved: [],
         defs: defs.filter((d) => !isPre(d) || d.placeholder),
         offered: defs.filter((d) => !isPre(d) && findOccurrences(minted.text, d.value).length > 0),
+        gate: new Map(),
+        chat: conversation,
+        flagged: memories.some((m) => m.injectionFlag),
       };
       drafts.set(draftId, draft);
       return { status: 'ready', preview: await preview(draftId, draft) };
@@ -200,6 +215,12 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
 
     async edit(draftId: string, text: string): Promise<EgressPreview> {
       const d = draftOf(draftId);
+      // The drawer's Accept sends the payload with exactly one suggested span swapped for a [GATE_*_N] token.
+      for (const s of await suggestionsOf(d)) {
+        const after = d.payload.slice(s.end);
+        const token = text.slice(s.start, text.length - after.length);
+        if (!s.redacted && GATE_TOKEN.test(token) && text === d.payload.slice(0, s.start) + token + after) d.gate.set(token, s.original);
+      }
       const minted = mintSanitized(text);
       if (minted.ok) {
         d.payload = minted.text;
@@ -226,8 +247,13 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
         requestedMode: 'ONLY_IN_CLOUD',
         inferenceSource: null,
       };
-      // A soft value the user took out of a cloud ask goes into the registry, so a later turn that repeats it is pre-redacted.
-      const removed = d.req.purpose === 'cloud_ask' ? d.offered.filter((x) => !findOccurrences(d.payload, x.value).length) : [];
+      // A soft value the user accepted or took out of a cloud ask goes into the registry, so a later turn that repeats it is
+      // pre-redacted.
+      const accepted = new Set([...d.gate.values()].map((v) => v.toLowerCase()));
+      const removed =
+        d.req.purpose === 'cloud_ask'
+          ? d.offered.filter((x) => accepted.has(x.value.toLowerCase()) || !findOccurrences(d.payload, x.value).length)
+          : [];
       if (removed.length) {
         const spans: Finding[] = removed.map((x, i) => ({ start: i, end: i + 1, category: x.category, tier: 'soft', source: 'nano' }));
         await db.transaction('rw', db.entities, () => resolvePlaceholders(db, spans, (f) => removed[f.start].value));
@@ -237,7 +263,13 @@ export function createEgressService({ db, nano, runCloud, rehydrate, history = (
       log.inferenceSource = result.inferenceSource;
       await db.egressLogs.update(log.id, { inferenceSource: result.inferenceSource });
       drafts.delete(draftId);
-      return { log, result, answer: await rehydrate(result.text) };
+      const answer = await rehydrate(result.text, d.gate);
+      // Same rule as on-device: only an answer with notes behind it is carried. An answer built on a flagged memory is not,
+      // or its content would reach the local prompt and later sends without a new acknowledgement (D12).
+      if (d.req.memoryIds.length && !d.flagged) {
+        d.chat?.record({ question: d.req.prompt, answer: answer.text, citationIds: [...new Set(d.req.memoryIds)], source: 'IN_CLOUD' });
+      }
+      return { log, result, answer };
     },
 
     cancel(draftId: string): void {

@@ -196,11 +196,12 @@ export interface AskAnswer {
   inference: InferenceResult; // the Trace panel reads this
 }
 
-// One earlier exchange of this chat (contract change 004). Raw local text: it leaves only through the gate.
+// One earlier exchange of this chat, on-device or cloud (contract change 004). Real values, local only: it leaves only through the gate.
 export interface AskExchange {
   question: string;
   answer: string;
-  citationIds: string[]; // memory ids of the notes behind the answer, deduplicated, best first
+  citationIds: string[]; // memory ids of the notes behind the answer, deduplicated
+  source: 'ON_DEVICE' | 'IN_CLOUD'; // IN_CLOUD answers are stored restored (placeholders back to real values)
 }
 
 export interface AskService {
@@ -209,7 +210,7 @@ export interface AskService {
   retrieve(question: string): Promise<Citation[]>; // flagged memories excluded
   askLocal(question: string): Promise<AskAnswer>; // ONLY_ON_DEVICE; rejects unless localStatus() is 'ready'
   newConversation(): void; // clears the session history ("New chat")
-  history?(): AskExchange[]; // last 3 grounded local exchanges, oldest first; optional until the mock has it (004)
+  history?(): AskExchange[]; // last 3 grounded exchanges, oldest first, a copy; optional until the mock has it (004)
   // The cloud answer goes through EgressService, never from here (D17).
 }
 

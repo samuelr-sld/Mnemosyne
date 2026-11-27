@@ -46,8 +46,8 @@ const egress = createEgressService({
   db,
   nano,
   runCloud: (p) => runCloudCapable(p, 'ONLY_IN_CLOUD'),
-  rehydrate: (t) => rehydrate(db, t),
-  history: () => ask.history?.() ?? [],
+  rehydrate: (t, gateAliases) => rehydrate(db, t, gateAliases),
+  chat: ask.chat,
   // Warm the App Check token when the gate opens (G2), online only: offline must make zero requests. A failure here is
   // not fatal; approve() surfaces it when the user actually sends.
   warm: () => {
