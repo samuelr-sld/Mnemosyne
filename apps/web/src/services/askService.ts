@@ -1,4 +1,4 @@
-import type { AskAnswer, AskService, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
+import type { AskAnswer, AskExchange, AskService, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
 import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
 
 // Real AskService, local path (card P1-BE-08, spec 4.4 step 1, routing table 8 row "Ask (default)").
@@ -20,8 +20,9 @@ export const OUTPUT_RESERVE_TOKENS = 1024; // the window is shared with the answ
 export const CHARS_PER_TOKEN = 3;
 export const PROMPT_BUDGET_CHARS = (CONTEXT_WINDOW_TOKENS - OUTPUT_RESERVE_TOKENS) * CHARS_PER_TOKEN;
 const QUESTION_MAX = 2000; // spec 4.5 caps a selection sent from the extension at the same size
-const PRIOR_Q_MAX = 120;
-const PRIOR_A_MAX = 240;
+const HISTORY_TURNS = 3;
+const TURN_Q_MAX = 120; // per-turn caps in the local prompt: Nano's context is small
+const TURN_A_MAX = 240;
 
 // No note numbers, in the instruction or on the notes: asked to cite one, Nano answered with only "Note [1]". The UI lists the
 // cited chunks from retrieval, so the answer does not need to name them.
@@ -35,33 +36,43 @@ const SYSTEM_NONE =
   "The search of the user's notes found nothing relevant to the question below. Say in one sentence that you could not find anything " +
   'about it in their notes. Do not guess and do not use outside knowledge.';
 
-export interface Prior { q: string; a: string }
-
 const oneLine = (s: string, max: number) => {
   const t = s.replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 };
 
-// Single-turn on-device inference: one prompt carries the instruction, a two-line summary of the prior exchange, the notes
-// and the question. Notes are added best-ranked first until the budget is full; the ones that fit are the citations.
-export function buildAskPrompt(question: string, citations: Citation[], prior: Prior | null): { prompt: string; used: Citation[] } {
-  const head = SYSTEM_NOTES + (prior ? `\n\nPrevious exchange:\nQ: ${prior.q}\nA: ${prior.a}` : '') + '\n\nNotes:\n';
+// Single-turn on-device inference: one prompt carries the instruction, the short earlier turns (oldest first), the notes and
+// the question. Over budget, the oldest turns go before any note, then the lowest-ranked notes. The best-ranked note is
+// always in, cut short if it alone is too long. The notes that fit are the citations.
+export function buildAskPrompt(
+  question: string,
+  citations: Citation[],
+  history: Pick<AskExchange, 'question' | 'answer'>[] = [],
+): { prompt: string; used: Citation[] } {
   const tail = `\nQuestion: ${question.length > QUESTION_MAX ? question.slice(0, QUESTION_MAX) : question}`;
+  if (!citations.length) return { prompt: SYSTEM_NONE + '\n' + tail, used: [] }; // nothing to ground on: no notes section, no history
+  const turns = history.map((t) => `\nQ: ${oneLine(t.question, TURN_Q_MAX)}\nA: ${oneLine(t.answer, TURN_A_MAX)}`);
+  const headOf = () => SYSTEM_NOTES + (turns.length ? `\n\nEarlier in this chat:${turns.join('')}` : '') + '\n\nNotes:\n';
+  const entries = citations.map((c) => `- ${c.text}\n`);
+  const allNotes = entries.reduce((n, e) => n + e.length, 0);
+  while (turns.length && headOf().length + allNotes + tail.length > PROMPT_BUDGET_CHARS) turns.shift();
+  const head = headOf();
+  const room = PROMPT_BUDGET_CHARS - head.length - tail.length;
+  if (entries[0].length > room) entries[0] = entries[0].slice(0, room - 1) + '\n';
   const used: Citation[] = [];
   let body = '';
-  for (const c of citations) {
-    const entry = `- ${c.text}\n`;
-    if (head.length + body.length + entry.length + tail.length > PROMPT_BUDGET_CHARS) break;
+  for (const [i, entry] of entries.entries()) {
+    if (body.length + entry.length > room) break;
     body += entry;
-    used.push(c);
+    used.push(citations[i]);
   }
-  if (!used.length) return { prompt: SYSTEM_NONE + '\n' + tail, used }; // nothing to ground on: no notes section, no prior exchange
   return { prompt: head + body + tail, used };
 }
 
 export function createAskService({ retrieve, runLocal, initModel, status }: AskDeps): AskService {
   let enabling = false;
-  let prior: Prior | null = null;
+  let history: AskExchange[] = []; // in memory only: a reload is a new chat
+  let chat = 0; // bumped by "New chat", so an answer still in flight is not carried into the next one
 
   // Chrome decides. The one thing added: while our own download is running and Chrome does not call the model ready yet,
   // say 'downloading' (Chrome may still answer 'downloadable' just after the click). The pipeline skips Nano in both.
@@ -87,23 +98,33 @@ export function createAskService({ retrieve, runLocal, initModel, status }: AskD
     retrieve: (question) => retrieve(question),
 
     async askLocal(question): Promise<AskAnswer> {
+      const startedIn = chat; // before any await
       const s = await localStatus();
       if (s !== 'ready') throw new Error(`On-device model is not ready (status: ${s}).`);
+      const earlier = history.slice();
       let citations = await retrieve(question);
       // A follow-up ("what does it say?") has no topic of its own, so the plain question finds nothing. Retry once with the previous
-      // question prepended, at a stricter floor so an unrelated new question does not drag the last note back in. `prior` is set only
-      // after an answer that had notes behind it, and "New chat" clears it.
-      if (!citations.length && prior) citations = await retrieve(`${prior.q} ${question}`, FOLLOWUP_THRESHOLD);
-      const { prompt, used } = buildAskPrompt(question, citations, prior);
+      // question prepended, at a stricter floor so an unrelated new question does not drag the last note back in. History holds
+      // only answers that had notes behind them, and "New chat" clears it.
+      const last = earlier.at(-1);
+      if (!citations.length && last) citations = await retrieve(`${oneLine(last.question, TURN_Q_MAX)} ${question}`, FOLLOWUP_THRESHOLD);
+      const { prompt, used } = buildAskPrompt(question, citations, earlier);
       const inference = await runLocal(prompt);
       const answer = inference.text.trim();
       // An exchange with no notes behind it is not carried: its "could not find" answer would prime the next ask to refuse too.
-      if (used.length) prior = { q: oneLine(question, PRIOR_Q_MAX), a: oneLine(answer, PRIOR_A_MAX) };
+      // Stored in full: the gate sanitizes the whole text, and a secret cut in half would slip past the rules.
+      if (used.length && startedIn === chat) {
+        const citationIds = [...new Set(used.map((c) => c.memoryId))];
+        history = [...history, { question, answer, citationIds }].slice(-HISTORY_TURNS);
+      }
       return { answer, citations: used, inference };
     },
 
     newConversation() {
-      prior = null;
+      history = [];
+      chat++;
     },
+
+    history: () => history.map((t) => ({ ...t, citationIds: [...t.citationIds] })),
   };
 }

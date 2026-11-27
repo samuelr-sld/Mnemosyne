@@ -41,11 +41,13 @@ export function createNanoRun(timeoutMs = 60_000) {
 }
 
 const nano = createNanoRun();
+const ask = createAskService({ status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
 const egress = createEgressService({
   db,
   nano,
   runCloud: (p) => runCloudCapable(p, 'ONLY_IN_CLOUD'),
   rehydrate: (t) => rehydrate(db, t),
+  history: () => ask.history?.() ?? [],
   // Warm the App Check token when the gate opens (G2), online only: offline must make zero requests. A failure here is
   // not fatal; approve() surfaces it when the user actually sends.
   warm: () => {
@@ -74,7 +76,7 @@ export const services: Services = useMocks
   ? mockServices
   : {
       memory,
-      ask: createAskService({ status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel }),
+      ask,
       egress,
       synthesize: createSynthesizeService({ db, egress }),
       inbox,

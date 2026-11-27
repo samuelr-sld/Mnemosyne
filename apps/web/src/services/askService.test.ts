@@ -81,15 +81,51 @@ describe('askLocal', () => {
     expect(runLocal.mock.calls[0][0]).not.toMatch(/number|\[\d\]/i); // B4: a cue to cite got a bare "Note [1]" back
   });
 
-  it('carries a two-line summary of the prior exchange until newConversation', async () => {
+  it('carries earlier exchanges until newConversation', async () => {
     const { ask, runLocal } = await enabled();
     await ask.askLocal('first question');
     await ask.askLocal('second question');
-    expect(runLocal.mock.calls[0][0]).not.toContain('Previous exchange');
-    expect(runLocal.mock.calls[1][0]).toContain('Previous exchange:\nQ: first question\nA: The adviser wants a risk table.');
+    expect(runLocal.mock.calls[0][0]).not.toContain('Earlier in this chat');
+    expect(runLocal.mock.calls[1][0]).toContain('Earlier in this chat:\nQ: first question\nA: The adviser wants a risk table.');
     ask.newConversation();
     await ask.askLocal('third question');
-    expect(runLocal.mock.calls[2][0]).not.toContain('Previous exchange');
+    expect(runLocal.mock.calls[2][0]).not.toContain('Earlier in this chat');
+  });
+
+  it('keeps the last 3 exchanges in full, oldest first, with deduplicated citation ids', async () => {
+    const { ask, runLocal } = await enabled({ retrieve: async () => [cite(1), cite(1), cite(2)] });
+    for (const q of ['q1', 'q2', 'q3', 'q4 ' + 'x'.repeat(500)]) await ask.askLocal(q);
+    const kept = ask.history!();
+    expect(kept.map((t) => t.question.slice(0, 2))).toEqual(['q2', 'q3', 'q4']);
+    expect(kept[2].question).toHaveLength(503);
+    expect(kept[0]).toMatchObject({ answer: 'The adviser wants a risk table.', citationIds: ['m1', 'm2'] });
+    await ask.askLocal('q5');
+    const prompt = runLocal.mock.calls[4][0];
+    expect(prompt).not.toContain('Q: q1');
+    expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: q4'));
+    expect(prompt).not.toContain('x'.repeat(200)); // short in the local prompt
+    ask.newConversation();
+    expect(ask.history!()).toEqual([]);
+  });
+
+  it('retries a follow-up with the latest question, not an older one', async () => {
+    const retrieve = vi.fn(async (q: string) => (q === 'and?' ? [] : [cite(1)]));
+    const { ask } = await enabled({ retrieve });
+    await ask.askLocal('older');
+    await ask.askLocal('latest');
+    await ask.askLocal('and?');
+    expect(retrieve.mock.calls.at(-1)).toEqual(['latest and?', FOLLOWUP_THRESHOLD]);
+  });
+
+  it('drops an answer that finishes after New chat', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const { ask } = await enabled({ runLocal: async () => { await held; return reply('late'); } });
+    const pending = ask.askLocal('old chat');
+    ask.newConversation();
+    release();
+    await pending;
+    expect(ask.history!()).toEqual([]);
   });
 
   it('still calls the model, with the no-notes prompt, when nothing is retrieved', async () => {
@@ -142,7 +178,7 @@ describe('askLocal', () => {
     await ask.askLocal('second, now there are notes');
     const second = refusing.mock.calls[1][0];
     expect(second).toContain('- note 1');
-    expect(second).not.toContain('Previous exchange');
+    expect(second).not.toContain('Earlier in this chat');
     expect(second).not.toContain('could not find anything');
   });
 
@@ -155,7 +191,7 @@ describe('askLocal', () => {
 describe('buildAskPrompt budget', () => {
   it('never exceeds the character budget, dropping the lowest-ranked notes first', () => {
     const big = Array.from({ length: 80 }, (_, i) => cite(i, 'x'.repeat(800)));
-    const { prompt, used } = buildAskPrompt('q', big, null);
+    const { prompt, used } = buildAskPrompt('q', big);
     expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
     expect(used.length).toBeGreaterThan(0);
     expect(used.length).toBeLessThan(big.length);
@@ -163,13 +199,34 @@ describe('buildAskPrompt budget', () => {
   });
 
   it('caps a very long question and still fits', () => {
-    const { prompt } = buildAskPrompt('q'.repeat(50_000), [cite(1)], { q: 'a'.repeat(120), a: 'b'.repeat(240) });
+    const { prompt } = buildAskPrompt('q'.repeat(50_000), [cite(1)], [{ question: 'a'.repeat(120), answer: 'b'.repeat(240) }]);
     expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+  });
+
+  const turns = [1, 2, 3].map((n) => ({ question: `turn${n}`, answer: 'b'.repeat(500) }));
+
+  it('drops the oldest turns before dropping any note', () => {
+    // find a note size that leaves room beside the two notes for some turns, but not all three
+    const room = PROMPT_BUDGET_CHARS - buildAskPrompt('q', [cite(1, ''), cite(2, '')]).prompt.length - 600;
+    const notes = [cite(1, 'x'.repeat(room >> 1)), cite(2, 'y'.repeat(room >> 1))];
+    const { prompt, used } = buildAskPrompt('q', notes, turns);
+    expect(used).toHaveLength(2);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(prompt).not.toContain('turn1');
+    expect(prompt).toContain('turn3');
+  });
+
+  it('always includes the best-ranked note, cut to fit, with no turns left', () => {
+    const { prompt, used } = buildAskPrompt('q', [cite(1, 'x'.repeat(60_000)), cite(2)], turns);
+    expect(used.map((c) => c.memoryId)).toEqual(['m1']);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(prompt).not.toContain('Earlier in this chat');
+    expect(prompt.endsWith('Question: q')).toBe(true);
   });
 
   it('fits the default k = 4 chunks of 800 chars with room to spare, and keeps them in rank order', () => {
     const four = [1, 2, 3, 4].map((n) => cite(n, `n${n}`.repeat(400)));
-    const { prompt, used } = buildAskPrompt('q', four, null);
+    const { prompt, used } = buildAskPrompt('q', four);
     expect(used).toHaveLength(4);
     expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS / 4);
     expect(prompt.indexOf('- n1n1')).toBeGreaterThan(-1);
