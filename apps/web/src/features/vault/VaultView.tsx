@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Detection, MemoryItem, Suggestion } from '@hybrid/contracts';
 import { STORAGE_POSITIONING_SHORT } from '../../app/branding';
+import type { OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
@@ -8,7 +9,12 @@ import {
   countVaultCategories,
   extractSuggestionText,
   filterMemories,
+  formatRegenerateConfirmCopy,
+  formatRegenerateResultCopy,
+  getRegenerateSummariesState,
+  hasRegenerateSummaries,
   partitionSuggestions,
+  type MemoryServiceWithRegenerate,
   type VaultFilter,
 } from './vaultDiff';
 
@@ -16,6 +22,7 @@ interface VaultViewProps {
   refreshKey: number;
   initialSelectedId?: string | null;
   onConsumeInitialSelection?: () => void;
+  onDeviceAI?: OnDeviceAIState;
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -27,6 +34,7 @@ export function VaultView({
   refreshKey,
   initialSelectedId,
   onConsumeInitialSelection,
+  onDeviceAI,
   onNavigate,
 }: VaultViewProps) {
   const { memory } = useServices();
@@ -51,6 +59,9 @@ export function VaultView({
 
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
+
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
 
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -177,6 +188,51 @@ export function VaultView({
 
   const suggestionGroups = useMemo(() => partitionSuggestions(suggestions), [suggestions]);
 
+  const hasRegenerateMethod = hasRegenerateSummaries(memory);
+  const regenState = getRegenerateSummariesState({
+    hasMethod: hasRegenerateMethod,
+    nanoStatus: onDeviceAI?.status ?? null,
+    memoryCount: items.length,
+    isLoading: isLoadingList,
+    isRegenerating,
+  });
+
+  useEffect(() => {
+    if (!regenState.enabled && !isRegenerating) {
+      setConfirmRegenerate(false);
+    }
+  }, [regenState.enabled, isRegenerating]);
+
+  async function handleRegenerateSummaries() {
+    const regenerate = (memory as MemoryServiceWithRegenerate).regenerateSummaries;
+    if (typeof regenerate !== 'function' || !regenState.enabled || isRegenerating) {
+      return;
+    }
+    setErrorMessage(null);
+    setActionNotice(null);
+    setConfirmRegenerate(false);
+    setIsRegenerating(true);
+    try {
+      const updatedCount = await regenerate();
+      if (!mountedRef.current) {
+        return;
+      }
+      await loadVault();
+      if (!mountedRef.current) {
+        return;
+      }
+      setActionNotice(formatRegenerateResultCopy(updatedCount));
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to regenerate summaries.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsRegenerating(false);
+      }
+    }
+  }
+
   async function handleReviewSuggestion(
     id: string,
     start: number,
@@ -299,16 +355,92 @@ export function VaultView({
               Inspect local raw text against Shield sanitized copies. {STORAGE_POSITIONING_SHORT}
             </p>
           </div>
-          {onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('capture')}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-            >
-              New capture
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {regenState.visible && (
+              <button
+                type="button"
+                disabled={!regenState.enabled}
+                aria-describedby={regenState.disabledReason ? 'vault-regen-reason' : undefined}
+                onClick={() => setConfirmRegenerate((prev) => !prev)}
+                className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isRegenerating ? 'Regenerating...' : 'Regenerate summaries'}
+              </button>
+            )}
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('capture')}
+                className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              >
+                New capture
+              </button>
+            )}
+          </div>
         </div>
+
+        {regenState.visible && regenState.disabledReason && !isRegenerating && (
+          <div
+            id="vault-regen-reason"
+            className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400"
+          >
+            <span>{regenState.disabledReason}</span>
+            {onDeviceAI?.status === 'needs_download' && (
+              <button
+                type="button"
+                disabled={onDeviceAI.isEnabling}
+                onClick={() => void onDeviceAI.enableLocal()}
+                className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-50"
+              >
+                Enable on-device AI
+              </button>
+            )}
+          </div>
+        )}
+
+        {regenState.visible && confirmRegenerate && !isRegenerating && (
+          <div
+            role="group"
+            aria-label="Confirm regenerate summaries"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setConfirmRegenerate(false);
+              }
+            }}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-950/30 px-3 py-2.5 text-xs text-sky-100"
+          >
+            <span>{formatRegenerateConfirmCopy(items.length)}</span>
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleRegenerateSummaries()}
+                className="rounded bg-sky-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Confirm regenerate
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmRegenerate(false)}
+                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isRegenerating && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-md border border-sky-500/40 bg-sky-950/30 px-3 py-2.5 text-xs text-sky-200"
+          >
+            Regenerating tags and summaries for all {items.length}{' '}
+            {items.length === 1 ? 'memory' : 'memories'} on-device with Gemini Nano... Titles are
+            kept.
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Vault filters">

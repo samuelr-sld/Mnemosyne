@@ -381,11 +381,44 @@ export function getTurnTraceBadge(input: {
   return null;
 }
 
+export interface TurnGroundingMeta {
+  citationCount: number;
+  flagged?: boolean;
+}
+
+/**
+ * Mirrors BE's carried() filter in askService.ts: an exchange becomes part of
+ * chat history only when it had citations and was not built on a flagged memory.
+ */
+export function hasPriorGroundedTurn(
+  turns: readonly TurnGroundingMeta[],
+  turnIndex: number
+): boolean {
+  const limit = Math.min(Math.max(0, turnIndex), turns.length);
+  for (let i = 0; i < limit; i++) {
+    const turn = turns[i];
+    if (turn && turn.citationCount > 0 && !turn.flagged) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * BE prefixes cloud Ask payloads that include chat history with
+ * "Earlier in this chat:\n". Combined with 0 cited chunks, that marks a
+ * chat-only cloud answer rather than an empty "nothing found" reply.
+ */
+export function isChatOnlyCloudPayload(payload: string, citationCount: number): boolean {
+  return citationCount === 0 && payload.startsWith('Earlier in this chat:\n');
+}
+
 export function buildAnswerAnnouncement(input: {
   turnNumber: number;
   source: 'ON_DEVICE' | 'IN_CLOUD';
   improved?: boolean;
   citationCount: number;
+  answeredFromChat?: boolean;
   answerText: string;
 }): string {
   const { previewText } = truncateChunkText(input.answerText.replace(/\s+/g, ' ').trim(), 180);
@@ -393,9 +426,11 @@ export function buildAnswerAnnouncement(input: {
     return 'Turn ' + input.turnNumber + ' improved in cloud (IN_CLOUD). ' + previewText;
   }
   const citePart =
-    input.citationCount === 1
-      ? '1 cited chunk'
-      : input.citationCount + ' cited chunks';
+    input.citationCount === 0 && input.answeredFromChat
+      ? 'answered from this chat (no notes cited)'
+      : input.citationCount === 1
+        ? '1 cited chunk'
+        : input.citationCount + ' cited chunks';
   const where =
     input.source === 'IN_CLOUD' ? 'in cloud (IN_CLOUD)' : 'on device (ON_DEVICE)';
   return 'Turn ' + input.turnNumber + ' answered ' + where + ', ' + citePart + '. ' + previewText;

@@ -6,6 +6,7 @@ import { enrichCitations } from './askHelpers';
 export interface CitedChunksListProps {
   citations: readonly Citation[];
   memoryById: ReadonlyMap<string, MemoryItem>;
+  answeredFromChat?: boolean;
   onNavigate?: (route: AppRoute) => void;
   onInspectMemory?: (memoryId: string) => void;
 }
@@ -13,6 +14,7 @@ export interface CitedChunksListProps {
 export function CitedChunksList({
   citations,
   memoryById,
+  answeredFromChat = false,
   onNavigate,
   onInspectMemory,
 }: CitedChunksListProps) {
@@ -21,6 +23,14 @@ export function CitedChunksList({
 
   function toggleExpanded(key: string) {
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  if (citations.length === 0 && answeredFromChat) {
+    return (
+      <div className="mt-3 rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+        Answered from this chat (no notes cited)
+      </div>
+    );
   }
 
   return (
