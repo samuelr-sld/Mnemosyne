@@ -204,13 +204,35 @@ export interface AskExchange {
   source: 'ON_DEVICE' | 'IN_CLOUD'; // IN_CLOUD answers are stored restored (placeholders back to real values)
 }
 
+// Saved chats (contract change 005). Stored in IndexedDB with real values; never synced or sent, except what the gate sends.
+export interface ChatTurn extends AskExchange {
+  at: number; // when the question was first answered; "Improve with cloud" keeps it
+  flagged?: boolean; // built on an acknowledged flagged memory: shown, never carried to the model (D12)
+}
+
+export interface Chat {
+  id: string;
+  title: string; // the first question, trimmed; no model call
+  createdAt: number;
+  updatedAt: number;
+  turns: ChatTurn[]; // oldest first, every answered ask
+}
+
+export type ChatSummary = Omit<Chat, 'turns'> & { turnCount: number };
+
 export interface AskService {
   localStatus(): Promise<LocalStatus>; // also drives the persistent "Rules only" badge
   enableLocal(onProgress?: (fraction: number) => void): Promise<LocalStatus>; // fraction 0 to 1; user gesture only
   retrieve(question: string): Promise<Citation[]>; // flagged memories excluded
   askLocal(question: string): Promise<AskAnswer>; // ONLY_ON_DEVICE; rejects unless localStatus() is 'ready'
-  newConversation(): void; // clears the session history ("New chat")
-  history?(): AskExchange[]; // last 3 grounded exchanges, oldest first, a copy; optional until the mock has it (004)
+  newConversation(): void; // "New chat": the next answered ask creates a new saved chat, so empty chats never exist
+  // The five below and history() are optional only until the mock has them (004, 005).
+  history?(): AskExchange[]; // the active chat's last 3 grounded exchanges, oldest first, a copy
+  listChats?(): Promise<ChatSummary[]>; // most recently updated first
+  openChat?(id: string): Promise<Chat>; // makes it the active chat; rejects if it does not exist
+  deleteChat?(id: string): Promise<void>; // only the chat, never memories or egress logs; the active one starts a new chat
+  activeChatId?(): string | null; // null for a new chat with no answer yet, and after a reload
+  turnsLeft?(): number; // at 0, a new ask rejects with an Error named 'ChatFullError' (askLocal, egress.prepare, egress.approve)
   // The cloud answer goes through EgressService, never from here (D17).
 }
 

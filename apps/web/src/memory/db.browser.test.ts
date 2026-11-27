@@ -11,13 +11,13 @@ afterEach(async () => {
 });
 
 describe('HybridDb migration', () => {
-  it('creates the four tables at version 1 on a fresh profile', async () => {
+  it('creates the five tables at version 2 on a fresh profile', async () => {
     const name = fresh();
     expect(await Dexie.exists(name)).toBe(false);
     const db = track(new HybridDb(name));
     await db.open();
-    expect(db.verno).toBe(1);
-    expect(db.tables.map((t) => t.name).sort()).toEqual(['chunks', 'egressLogs', 'entities', 'memories']);
+    expect(db.verno).toBe(2);
+    expect(db.tables.map((t) => t.name).sort()).toEqual(['chats', 'chunks', 'egressLogs', 'entities', 'memories']);
   });
 
   it('rejects a duplicate entities.value with ConstraintError', async () => {
@@ -26,7 +26,28 @@ describe('HybridDb migration', () => {
     await expect(db.entities.add({ placeholder: '[EMAIL_2]', value: 'a@example.com', category: 'email' })).rejects.toMatchObject({ name: 'ConstraintError' });
   });
 
-  it('keeps data when a later schema version is opened over a version 1 database', async () => {
+  it('upgrades a database written by version 1, keeping every row, and adds an empty chats table', async () => {
+    const name = fresh();
+    // The version 1 schema as shipped, written without HybridDb.
+    const v1 = new Dexie(name);
+    v1.version(1).stores({ memories: 'id, createdAt', entities: 'placeholder, &value', chunks: '++id, memoryId', egressLogs: 'id, timestamp' });
+    await v1.table('memories').add({ id: 'm1', createdAt: 1, rawText: 'note' });
+    await v1.table('entities').add({ placeholder: '[EMAIL_1]', value: 'a@example.com', category: 'email' });
+    await v1.table('chunks').add({ memoryId: 'm1', text: 'note' });
+    await v1.table('egressLogs').add({ id: 'log1', timestamp: 2 });
+    const before = await Promise.all(v1.tables.map(async (t) => [t.name, await t.toArray()] as const));
+    v1.close();
+
+    const db = track(new HybridDb(name));
+    await db.open();
+    expect(db.verno).toBe(2);
+    for (const [table, rows] of before) expect(await db.table(table).toArray()).toEqual(rows);
+    expect(await db.chats.count()).toBe(0);
+    await expect(db.entities.add({ placeholder: '[EMAIL_2]', value: 'a@example.com', category: 'email' })).rejects.toMatchObject({ name: 'ConstraintError' });
+    expect(await db.chunks.where('memoryId').equals('m1').count()).toBe(1);
+  });
+
+  it('keeps data when a later schema version is opened over the current database', async () => {
     const name = fresh();
     const v1 = new HybridDb(name);
     await v1.entities.add({ placeholder: '[EMAIL_1]', value: 'a@example.com', category: 'email' });
@@ -36,12 +57,12 @@ describe('HybridDb migration', () => {
     class HybridDbV2 extends HybridDb {
       constructor(n: string) {
         super(n);
-        this.version(2).stores({ memories: 'id, createdAt, type' });
+        this.version(3).stores({ memories: 'id, createdAt, type' });
       }
     }
     const v2 = track(new HybridDbV2(name));
     await v2.open();
-    expect(v2.verno).toBe(2);
+    expect(v2.verno).toBe(3);
     expect(await v2.entities.get('[EMAIL_1]')).toMatchObject({ value: 'a@example.com' });
     expect(v2.memories.schema.idxByName['type']).toBeDefined();
   });

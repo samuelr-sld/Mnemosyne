@@ -41,7 +41,7 @@ export function createNanoRun(timeoutMs = 60_000) {
 }
 
 const nano = createNanoRun();
-const ask = createAskService({ status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
+const ask = createAskService({ chats: db.chats, status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
 const egress = createEgressService({
   db,
   nano,

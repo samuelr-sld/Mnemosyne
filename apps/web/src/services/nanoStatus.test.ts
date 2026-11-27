@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 const ask = (initModel = async () => {}) =>
-  createAskService({ status: nanoStatus, initModel, retrieve: async () => [], runLocal: runLocalOnly as never });
+  createAskService({ chats: { put: async () => '' } as never, status: nanoStatus, initModel, retrieve: async () => [], runLocal: runLocalOnly as never });
 const chrome = (availability: () => Promise<string>) => vi.stubGlobal('LanguageModel', { availability });
 
 describe.each([

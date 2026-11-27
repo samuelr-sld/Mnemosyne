@@ -6,12 +6,19 @@ import { buildAskPrompt, createAskService, PROMPT_BUDGET_CHARS, type AskDeps } f
 const cite = (n: number, text = `note ${n}`): Citation => ({ memoryId: `m${n}`, chunkIndex: 0, text, score: 0.9 - n / 100 });
 const reply = (text: string): InferenceResult => ({ text, requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE', latencyMs: 5 });
 
+// Just the table calls the service makes. The real table is exercised in chats.browser.test.ts.
+const fakeChats = () => {
+  const rows = new Map<string, unknown>();
+  return { put: async (c: { id: string }) => void rows.set(c.id, structuredClone(c)) } as unknown as AskDeps['chats'];
+};
+
 function make(over: Partial<AskDeps> = {}) {
   const runLocal = vi.fn(async (_prompt: string) => reply(' The adviser wants a risk table. '));
   // Stands in for Chrome: downloadable until a download finishes.
   let chrome: LocalStatus = 'needs_download';
   const initModel = over.initModel ?? (async (onProgress?: (fraction: number) => void) => onProgress?.(1));
   const deps: AskDeps = {
+    chats: fakeChats(),
     status: async () => chrome,
     retrieve: async () => [cite(1), cite(2)],
     runLocal,
