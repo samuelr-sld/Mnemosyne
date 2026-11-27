@@ -69,10 +69,31 @@ export function buildAskPrompt(
   return { prompt: head + body + tail, used };
 }
 
-export function createAskService({ retrieve, runLocal, initModel, status }: AskDeps): AskService {
+// The chat as it stood when a request started. record() does nothing once "New chat" was pressed after that.
+export interface ChatSnapshot {
+  earlier: AskExchange[];
+  record: (exchange: AskExchange) => void;
+}
+
+export function createAskService({ retrieve, runLocal, initModel, status }: AskDeps): AskService & Required<Pick<AskService, 'history'>> & { chat: () => ChatSnapshot } {
   let enabling = false;
   let history: AskExchange[] = []; // in memory only: a reload is a new chat
-  let chat = 0; // bumped by "New chat", so an answer still in flight is not carried into the next one
+  let generation = 0; // bumped by "New chat", so an answer still in flight is not carried into the next one
+
+  const copy = () => history.map((t) => ({ ...t, citationIds: [...t.citationIds] }));
+  // One conversation for both paths. A cloud answer to a question already in the chat is "Improve with cloud": it takes that
+  // turn's place. shortcut: matched by question text, so a new cloud ask repeating a question verbatim also replaces it.
+  function chat(): ChatSnapshot {
+    const startedIn = generation;
+    return {
+      earlier: copy(),
+      record(exchange) {
+        if (startedIn !== generation) return;
+        const at = exchange.source === 'IN_CLOUD' ? history.map((t) => t.question).lastIndexOf(exchange.question) : -1;
+        history = (at < 0 ? [...history, exchange] : history.with(at, exchange)).slice(-HISTORY_TURNS);
+      },
+    };
+  }
 
   // Chrome decides. The one thing added: while our own download is running and Chrome does not call the model ready yet,
   // say 'downloading' (Chrome may still answer 'downloadable' just after the click). The pipeline skips Nano in both.
@@ -98,10 +119,9 @@ export function createAskService({ retrieve, runLocal, initModel, status }: AskD
     retrieve: (question) => retrieve(question),
 
     async askLocal(question): Promise<AskAnswer> {
-      const startedIn = chat; // before any await
+      const { earlier, record } = chat(); // before any await
       const s = await localStatus();
       if (s !== 'ready') throw new Error(`On-device model is not ready (status: ${s}).`);
-      const earlier = history.slice();
       let citations = await retrieve(question);
       // A follow-up ("what does it say?") has no topic of its own, so the plain question finds nothing. Retry once with the previous
       // question prepended, at a stricter floor so an unrelated new question does not drag the last note back in. History holds
@@ -113,18 +133,16 @@ export function createAskService({ retrieve, runLocal, initModel, status }: AskD
       const answer = inference.text.trim();
       // An exchange with no notes behind it is not carried: its "could not find" answer would prime the next ask to refuse too.
       // Stored in full: the gate sanitizes the whole text, and a secret cut in half would slip past the rules.
-      if (used.length && startedIn === chat) {
-        const citationIds = [...new Set(used.map((c) => c.memoryId))];
-        history = [...history, { question, answer, citationIds }].slice(-HISTORY_TURNS);
-      }
+      if (used.length) record({ question, answer, citationIds: [...new Set(used.map((c) => c.memoryId))], source: 'ON_DEVICE' });
       return { answer, citations: used, inference };
     },
 
     newConversation() {
       history = [];
-      chat++;
+      generation++;
     },
 
-    history: () => history.map((t) => ({ ...t, citationIds: [...t.citationIds] })),
+    history: copy,
+    chat,
   };
 }

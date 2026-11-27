@@ -98,13 +98,59 @@ describe('askLocal', () => {
     const kept = ask.history!();
     expect(kept.map((t) => t.question.slice(0, 2))).toEqual(['q2', 'q3', 'q4']);
     expect(kept[2].question).toHaveLength(503);
-    expect(kept[0]).toMatchObject({ answer: 'The adviser wants a risk table.', citationIds: ['m1', 'm2'] });
+    expect(kept[0]).toMatchObject({ answer: 'The adviser wants a risk table.', citationIds: ['m1', 'm2'], source: 'ON_DEVICE' });
     await ask.askLocal('q5');
     const prompt = runLocal.mock.calls[4][0];
     expect(prompt).not.toContain('Q: q1');
     expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: q4'));
     expect(prompt).not.toContain('x'.repeat(200)); // short in the local prompt
     ask.newConversation();
+    expect(ask.history!()).toEqual([]);
+  });
+
+  const cloud = (question: string, answer = 'from the cloud') => ({ question, answer, citationIds: ['m9'], source: 'IN_CLOUD' as const });
+  const shape = (ask: { history?: () => { question: string; source: string }[] }) => ask.history!().map((t) => `${t.question}:${t.source}`);
+
+  it('replaces the improved turn in place instead of adding a second one', async () => {
+    const { ask } = await enabled();
+    await ask.askLocal('one');
+    await ask.askLocal('two');
+    ask.chat().record(cloud('one'));
+    expect(shape(ask)).toEqual(['one:IN_CLOUD', 'two:ON_DEVICE']);
+    ask.chat().record(cloud('one', 'improved again'));
+    expect(ask.history!().map((t) => t.answer)).toEqual(['improved again', 'The adviser wants a risk table.']);
+  });
+
+  it('trims a mixed history to 3 and to the prompt budget', async () => {
+    const { ask, runLocal } = await enabled();
+    await ask.askLocal('q1');
+    ask.chat().record(cloud('q2', 'c'.repeat(60_000)));
+    await ask.askLocal('q3');
+    ask.chat().record(cloud('q4', 'd'.repeat(60_000)));
+    expect(shape(ask)).toEqual(['q2:IN_CLOUD', 'q3:ON_DEVICE', 'q4:IN_CLOUD']);
+    await ask.askLocal('q5');
+    const prompt = runLocal.mock.calls.at(-1)![0];
+    expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS / 4); // long cloud answers are cut to the per-turn cap
+    expect(prompt).not.toContain('Q: q1');
+    expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: q3'));
+    expect(prompt.indexOf('Q: q3')).toBeLessThan(prompt.indexOf('Q: q4'));
+    // a note that leaves room for the newest turn only
+    const newestOnly = buildAskPrompt('q', [cite(1, '')], ask.history!().slice(-1)).prompt.length;
+    const tight = buildAskPrompt('q', [cite(1, 'x'.repeat(PROMPT_BUDGET_CHARS - newestOnly - 5))], ask.history!());
+    expect(tight.prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(tight.used).toHaveLength(1);
+    expect(tight.prompt).not.toContain('Q: q3'); // oldest dropped
+    expect(tight.prompt).toContain('Q: q5');
+  });
+
+  it('newConversation clears both kinds and drops a cloud answer still in flight', async () => {
+    const { ask } = await enabled();
+    await ask.askLocal('local');
+    ask.chat().record(cloud('cloud'));
+    const inFlight = ask.chat();
+    ask.newConversation();
+    expect(ask.history!()).toEqual([]);
+    inFlight.record(cloud('late'));
     expect(ask.history!()).toEqual([]);
   });
 

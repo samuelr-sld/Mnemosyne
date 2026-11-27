@@ -15,7 +15,7 @@ export const labelFor = (category: string): string => LABEL[category] ?? categor
 // shortcut: bare forms with spaces ("Api Key 1") are not matched, they collide with prose; upgrade if models do this.
 const KNOWN = [...new Set(Object.values(LABEL))].join('|');
 const placeholderRe = () =>
-  new RegExp(String.raw`\`?(?:\[\s*([A-Za-z][A-Za-z_ ]*?)[_ ]\s*(\d+)\s*\]|\b(${KNOWN})_(\d+)\b)\`?`, 'gi');
+  new RegExp(String.raw`\`?(?:\[\s*([A-Za-z][A-Za-z_ ]*?)[_ ]\s*(\d+)\s*\]|\b(GATE_[A-Z]+|${KNOWN})_(\d+)\b)\`?`, 'gi');
 export const placeholderMatches = (text: string) =>
   [...text.matchAll(placeholderRe())].map((m) => {
     const label = (m[1] ?? m[3]!).toUpperCase().replace(/ +/g, '_');
