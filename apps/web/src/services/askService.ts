@@ -47,6 +47,10 @@ const SYSTEM_NONE =
   'A search of your notes found nothing relevant to the question below. Say in one sentence that you could not find ' +
   'anything about it in your notes, speaking to the person asking as "you". Do not guess and do not use outside knowledge.';
 
+// Goes inside the newest turn's "Q:" line: Nano once took the turn before it for the previous question. It is not a line of
+// its own because the gate drawer reads every line between "Q:" and "A:" as part of a turn.
+export const latestMark = (i: number, turns: number) => (i === turns - 1 ? '(most recent) ' : '');
+
 const oneLine = (s: string, max: number) => {
   const t = s.replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
@@ -61,7 +65,7 @@ export function buildAskPrompt(
   history: Pick<AskExchange, 'question' | 'answer'>[] = [],
 ): { prompt: string; used: Citation[] } {
   const tail = `\nQuestion: ${question.length > QUESTION_MAX ? question.slice(0, QUESTION_MAX) : question}`;
-  const turns = history.map((t) => `\nQ: ${oneLine(t.question, TURN_Q_MAX)}\nA: ${oneLine(t.answer, TURN_A_MAX)}`);
+  const turns = history.map((t, i) => `\nQ: ${latestMark(i, history.length)}${oneLine(t.question, TURN_Q_MAX)}\nA: ${oneLine(t.answer, TURN_A_MAX)}`);
   if (!citations.length) {
     // The per-turn and question caps keep this far inside the budget.
     const prompt = turns.length ? `${SYSTEM_CHAT}\n\nEarlier in this chat:${turns.join('')}\n${tail}` : `${SYSTEM_NONE}\n${tail}`;

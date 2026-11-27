@@ -13,7 +13,7 @@ import type {
 } from '@hybrid/contracts';
 import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
-import type { ChatSnapshot } from './askService';
+import { latestMark, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
 
@@ -159,7 +159,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       if (turns.length) {
         questionDefs.push(...(await softDefs(turns.map((t) => `${t.question}\n\n${t.answer}`).join('\n\n'))));
         const lines: string[] = [];
-        for (const t of turns) lines.push(`Q: ${await redactRules(t.question)}\nA: ${await redactRules(t.answer)}`);
+        for (const [i, t] of turns.entries()) lines.push(`Q: ${latestMark(i, turns.length)}${await redactRules(t.question)}\nA: ${await redactRules(t.answer)}`);
         question = `Earlier in this chat:\n${lines.join('\n\n')}\n\nCurrent question:\n${question}`;
       }
       const notes = memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`);
