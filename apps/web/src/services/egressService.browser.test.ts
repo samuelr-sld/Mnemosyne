@@ -3,6 +3,7 @@ import type { InferenceResult } from '@hybrid/contracts';
 import { HybridDb } from '../memory/db';
 import { ingest } from '../memory/ingest';
 import { createEgressService } from './egressService';
+import { rehydrate } from './rehydrate';
 
 // Real Chrome IndexedDB (pnpm test:browser). Nano and the cloud are functions we control.
 const db = new HybridDb(`test-${crypto.randomUUID()}`);
@@ -148,6 +149,57 @@ describe('EgressService.edit and approve', () => {
     const p2 = await ready(online, { purpose: 'cloud_ask', prompt: 'q', memoryIds: [] });
     await expect(online.approve(p2.draftId)).rejects.toThrow('cloud down');
     expect(await db.egressLogs.count()).toBe(1);
+  });
+
+  describe('chat history (contract change 004)', () => {
+    const name = 'Maria Santos';
+    const turn = (question: string, answer: string) => ({ question, answer, citationIds: [] as string[] });
+    const seesName = async (p: string) =>
+      JSON.stringify({ entities: p.includes(name) ? [{ text: name, category: 'person_name' }] : [] });
+
+    it('adds history oldest first, hard tier redacted, new soft tier listed in the drawer', async () => {
+      const history = () => [turn('who owns it?', `${name} owns it, mail ${email}`), turn('key?', `OPENAI_API_KEY=${key}`)];
+      const p = await ready(service({ history, nano: seesName }), { purpose: 'cloud_ask', prompt: 'and now?', memoryIds: [] });
+      expect(p.payload).not.toContain(email);
+      expect(p.payload).not.toContain(key);
+      expect(p.payload.indexOf('who owns it?')).toBeLessThan(p.payload.indexOf('key?'));
+      expect(p.payload).toContain('Current question:\nand now?');
+      expect(p.suggestions).toContainEqual(expect.objectContaining({ category: 'person_name', original: name, redacted: false }));
+    });
+
+    it('keeps a name redacted in turn 1 redacted in turn 3, even when Nano misses it, and restores it locally', async () => {
+      const turns: ReturnType<typeof turn>[] = [];
+      const first = service({ history: () => turns, nano: seesName });
+      const p1 = await ready(first, { purpose: 'cloud_ask', prompt: `What does ${name} own?`, memoryIds: [] });
+      await first.edit(p1.draftId, p1.payload.replaceAll(name, '[GATE_PERSON_1]')); // the drawer's Accept
+      await first.approve(p1.draftId);
+      turns.push(turn(`What does ${name} own?`, `${name} owns the deploy.`), turn('when?', 'Friday.'));
+
+      let sent = '';
+      const third = service({
+        history: () => turns,
+        runCloud: async (payload) => {
+          sent = payload;
+          return { ...cloudReply, text: 'Ask [PERSON_1].' };
+        },
+        rehydrate: (t) => rehydrate(db, t),
+      });
+      const p3 = await ready(third, { purpose: 'cloud_ask', prompt: 'Is maria santos free?', memoryIds: [] });
+      const out = await third.approve(p3.draftId);
+      expect(sent.toLowerCase()).not.toContain('maria santos');
+      expect(sent.match(/\[PERSON_1\]/g)).toHaveLength(3);
+      expect(out.answer.text).toBe(`Ask ${name}.`);
+    });
+
+    it('leaves out the improved turn and everything after it, and adds none to synthesis', async () => {
+      const history = () => [turn('one', 'a1'), turn('two', 'a2'), turn('three', 'a3')];
+      const p = await ready(service({ history }), { purpose: 'cloud_ask', prompt: 'two', memoryIds: [] });
+      expect(p.payload).toContain('Q: one');
+      expect(p.payload).not.toContain('a2');
+      expect(p.payload).not.toContain('a3');
+      const s = await ready(service({ history }), { purpose: 'synthesis', prompt: 'merge', memoryIds: [] });
+      expect(s.payload).toBe('merge');
+    });
   });
 
   it('forgets a cancelled draft', async () => {

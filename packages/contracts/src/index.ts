@@ -196,12 +196,20 @@ export interface AskAnswer {
   inference: InferenceResult; // the Trace panel reads this
 }
 
+// One earlier exchange of this chat (contract change 004). Raw local text: it leaves only through the gate.
+export interface AskExchange {
+  question: string;
+  answer: string;
+  citationIds: string[]; // memory ids of the notes behind the answer, deduplicated, best first
+}
+
 export interface AskService {
   localStatus(): Promise<LocalStatus>; // also drives the persistent "Rules only" badge
   enableLocal(onProgress?: (fraction: number) => void): Promise<LocalStatus>; // fraction 0 to 1; user gesture only
   retrieve(question: string): Promise<Citation[]>; // flagged memories excluded
   askLocal(question: string): Promise<AskAnswer>; // ONLY_ON_DEVICE; rejects unless localStatus() is 'ready'
-  newConversation(): void; // clears the carried two-line summary of the prior exchange ("New chat")
+  newConversation(): void; // clears the session history ("New chat")
+  history?(): AskExchange[]; // last 3 grounded local exchanges, oldest first; optional until the mock has it (004)
   // The cloud answer goes through EgressService, never from here (D17).
 }
 
