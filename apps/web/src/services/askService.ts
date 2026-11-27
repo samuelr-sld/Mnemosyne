@@ -1,4 +1,5 @@
-import type { AskAnswer, AskExchange, AskService, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
+import type { AskAnswer, AskExchange, AskService, Chat, ChatTurn, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
+import type { HybridDb } from '../memory/db';
 import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
 
 // Real AskService, local path (card P1-BE-08, spec 4.4 step 1, routing table 8 row "Ask (default)").
@@ -10,6 +11,7 @@ export interface AskDeps {
   runLocal: (prompt: string) => Promise<InferenceResult>; // runLocalOnly
   initModel: (onProgress?: (fraction: number) => void) => Promise<void>; // initializeLocalModel; user gesture only
   status: () => Promise<LocalStatus>; // nanoStatus: the same value the capture pipeline reads
+  chats: HybridDb['chats']; // saved chats, local only
 }
 
 // Prompt budget. Spike 0 (docs/spikes/00-nano.md, Chrome 157): the context window is 9216 tokens and a 41,472 char prompt of
@@ -20,7 +22,9 @@ export const OUTPUT_RESERVE_TOKENS = 1024; // the window is shared with the answ
 export const CHARS_PER_TOKEN = 3;
 export const PROMPT_BUDGET_CHARS = (CONTEXT_WINDOW_TOKENS - OUTPUT_RESERVE_TOKENS) * CHARS_PER_TOKEN;
 const QUESTION_MAX = 2000; // spec 4.5 caps a selection sent from the extension at the same size
+export const MAX_CHAT_TURNS = 10;
 const HISTORY_TURNS = 3;
+const TITLE_MAX = 60;
 const TURN_Q_MAX = 120; // per-turn caps in the local prompt: Nano's context is small
 const TURN_A_MAX = 240;
 
@@ -69,28 +73,67 @@ export function buildAskPrompt(
   return { prompt: head + body + tail, used };
 }
 
-// The chat as it stood when a request started. record() does nothing once "New chat" was pressed after that.
+// The active chat as it stood when a request started. Switching chats (New chat, open, delete) makes it stale, and a
+// stale record() writes nothing.
 export interface ChatSnapshot {
-  earlier: AskExchange[];
-  record: (exchange: AskExchange) => void;
+  earlier: AskExchange[]; // what the model may see
+  // The same for a cloud ask of `question`: if the chat already has it ("Improve with cloud"), only turns before it.
+  before: (question: string) => AskExchange[];
+  // Throws ChatFullError unless one more turn fits. A cloud ask of a question already in the chat replaces it, so it fits.
+  assertRoom: (cloudQuestion?: string) => void;
+  record: (turn: Omit<ChatTurn, 'at'>) => Promise<void>;
 }
 
-export function createAskService({ retrieve, runLocal, initModel, status }: AskDeps): AskService & Required<Pick<AskService, 'history'>> & { chat: () => ChatSnapshot } {
-  let enabling = false;
-  let history: AskExchange[] = []; // in memory only: a reload is a new chat
-  let generation = 0; // bumped by "New chat", so an answer still in flight is not carried into the next one
+// The model's view: only answers with notes behind them (a "could not find" answer would prime the next ask to refuse),
+// and none built on a flagged memory.
+const carried = (turns: ChatTurn[]): AskExchange[] =>
+  turns
+    .filter((t) => t.citationIds.length && !t.flagged)
+    .slice(-HISTORY_TURNS)
+    .map(({ question, answer, citationIds, source }) => ({ question, answer, citationIds: [...citationIds], source }));
 
-  const copy = () => history.map((t) => ({ ...t, citationIds: [...t.citationIds] }));
-  // One conversation for both paths. A cloud answer to a question already in the chat is "Improve with cloud": it takes that
-  // turn's place. shortcut: matched by question text, so a new cloud ask repeating a question verbatim also replaces it.
+// shortcut: "Improve with cloud" is recognised by the question text, so a new cloud ask repeating a question verbatim also
+// replaces that turn. Pass a turn id in EgressRequest if that matters.
+const turnOf = (turns: ChatTurn[], question: string) => turns.map((t) => t.question).lastIndexOf(question);
+
+export function createAskService({ retrieve, runLocal, initModel, status, chats }: AskDeps): Required<AskService> & { chat: () => ChatSnapshot } {
+  let enabling = false;
+  // The active chat. A new object on every switch, so a request in flight can tell its chat is no longer the active one.
+  // saved stays null until the first answer. After a reload this is a new chat until openChat() is called.
+  // shortcut: this tab's copy is written back whole, so two tabs on one chat overwrite each other.
+  let session: { saved: Chat | null } = { saved: null };
+  let switches = 0; // only the latest switch may take effect, whatever order the database answers in
+  let opening: string | null = null; // the chat the latest switch is still loading
+
+  function newConversation() {
+    switches++;
+    opening = null;
+    session = { saved: null };
+  }
+
   function chat(): ChatSnapshot {
-    const startedIn = generation;
+    const mine = session;
+    const turns = () => mine.saved?.turns ?? [];
     return {
-      earlier: copy(),
-      record(exchange) {
-        if (startedIn !== generation) return;
-        const at = exchange.source === 'IN_CLOUD' ? history.map((t) => t.question).lastIndexOf(exchange.question) : -1;
-        history = (at < 0 ? [...history, exchange] : history.with(at, exchange)).slice(-HISTORY_TURNS);
+      earlier: carried(turns()),
+      before(question) {
+        const at = turnOf(turns(), question);
+        return carried(at < 0 ? turns() : turns().slice(0, at));
+      },
+      assertRoom(cloudQuestion) {
+        if (turns().length < MAX_CHAT_TURNS || (cloudQuestion !== undefined && turnOf(turns(), cloudQuestion) >= 0)) return;
+        throw Object.assign(new Error('This chat is full, start a new chat.'), { name: 'ChatFullError' });
+      },
+      async record(turn) {
+        if (mine !== session) return;
+        const now = Date.now();
+        const old = mine.saved ?? { id: crypto.randomUUID(), title: oneLine(turn.question, TITLE_MAX), createdAt: now, updatedAt: now, turns: [] };
+        const at = turn.source === 'IN_CLOUD' ? turnOf(old.turns, turn.question) : -1;
+        if (at < 0 && old.turns.length >= MAX_CHAT_TURNS) return; // two asks raced for the last slot
+        const entry = { ...turn, at: at < 0 ? now : old.turns[at].at };
+        mine.saved = { ...old, updatedAt: now, turns: at < 0 ? [...old.turns, entry] : old.turns.with(at, entry) };
+        // A failed write must not lose the answer the user is waiting for: it stays in this tab's chat.
+        await chats.put(mine.saved).catch((e: Error) => console.warn('chat not saved: ' + e.name));
       },
     };
   }
@@ -119,30 +162,58 @@ export function createAskService({ retrieve, runLocal, initModel, status }: AskD
     retrieve: (question) => retrieve(question),
 
     async askLocal(question): Promise<AskAnswer> {
-      const { earlier, record } = chat(); // before any await
+      const { earlier, assertRoom, record } = chat(); // before any await
+      assertRoom();
       const s = await localStatus();
       if (s !== 'ready') throw new Error(`On-device model is not ready (status: ${s}).`);
       let citations = await retrieve(question);
       // A follow-up ("what does it say?") has no topic of its own, so the plain question finds nothing. Retry once with the previous
-      // question prepended, at a stricter floor so an unrelated new question does not drag the last note back in. History holds
-      // only answers that had notes behind them, and "New chat" clears it.
+      // question prepended, at a stricter floor so an unrelated new question does not drag the last note back in. `earlier`
+      // holds only answers that had notes behind them, from the active chat.
       const last = earlier.at(-1);
       if (!citations.length && last) citations = await retrieve(`${oneLine(last.question, TURN_Q_MAX)} ${question}`, FOLLOWUP_THRESHOLD);
       const { prompt, used } = buildAskPrompt(question, citations, earlier);
       const inference = await runLocal(prompt);
       const answer = inference.text.trim();
-      // An exchange with no notes behind it is not carried: its "could not find" answer would prime the next ask to refuse too.
       // Stored in full: the gate sanitizes the whole text, and a secret cut in half would slip past the rules.
-      if (used.length) record({ question, answer, citationIds: [...new Set(used.map((c) => c.memoryId))], source: 'ON_DEVICE' });
+      await record({ question, answer, citationIds: [...new Set(used.map((c) => c.memoryId))], source: 'ON_DEVICE' });
       return { answer, citations: used, inference };
     },
 
-    newConversation() {
-      history = [];
-      generation++;
+    newConversation,
+
+    history: () => carried(session.saved?.turns ?? []),
+    activeChatId: () => session.saved?.id ?? null,
+    turnsLeft: () => MAX_CHAT_TURNS - (session.saved?.turns.length ?? 0),
+
+    async listChats() {
+      const rows = await chats.orderBy('updatedAt').reverse().toArray();
+      return rows.map(({ turns, ...rest }) => ({ ...rest, turnCount: turns.length }));
     },
 
-    history: copy,
+    async openChat(id) {
+      // Re-opening the active chat (a view remounting) must not drop its answer in flight.
+      if (session.saved?.id === id) {
+        switches++;
+        opening = null;
+        return structuredClone(session.saved);
+      }
+      const mine = ++switches;
+      opening = id;
+      const row = await chats.get(id);
+      if (!row) throw new Error('Unknown chat: ' + id);
+      if (mine === switches) {
+        session = { saved: row };
+        opening = null;
+      }
+      return structuredClone(row);
+    },
+
+    async deleteChat(id) {
+      if (session.saved?.id === id || opening === id) newConversation(); // first, so nothing in flight writes it back
+      await chats.delete(id);
+    },
+
     chat,
   };
 }

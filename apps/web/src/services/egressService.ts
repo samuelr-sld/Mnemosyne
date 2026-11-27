@@ -1,5 +1,4 @@
 import type {
-  AskExchange,
   EgressLog,
   EgressPrepared,
   EgressPreview,
@@ -43,14 +42,6 @@ interface Def {
   placeholder?: string;
 }
 const PRE_REDACT = new Set(['account_id']);
-
-// The turns before `prompt`. "Improve with cloud" asks an earlier question again, so it and anything after it are left out.
-// shortcut: matched by question text; improving a turn no longer in history also sends the later turns (still gated). Pass
-// a turn id in EgressRequest if that matters.
-function turnsBefore(turns: AskExchange[], prompt: string): AskExchange[] {
-  const at = turns.map((t) => t.question).lastIndexOf(prompt);
-  return at < 0 ? turns : turns.slice(0, at);
-}
 
 interface Draft {
   req: EgressRequest;
@@ -142,6 +133,9 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
 
   return {
     async prepare(req: EgressRequest): Promise<EgressPrepared> {
+      // The chat is fixed here, before any await: a "New chat" pressed while the gate opens must not adopt this question.
+      const conversation = req.purpose === 'cloud_ask' ? chat?.() : undefined;
+      conversation?.assertRoom(req.prompt);
       warm?.();
       const rows = await db.memories.bulkGet(req.memoryIds);
       const missing = req.memoryIds.filter((_, i) => !rows[i]);
@@ -154,8 +148,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       // The question and every earlier turn are treated alike: rules redact (hard tier), Nano findings go to the drawer.
       // Each field is redacted on its own so a "Q:" prefix cannot hide a line-anchored rule match; Nano gets one pass over
       // the whole history to keep the gate quick.
-      const conversation = req.purpose === 'cloud_ask' ? chat?.() : undefined;
-      const turns = turnsBefore(conversation?.earlier ?? [], req.prompt);
+      const turns = conversation?.before(req.prompt) ?? [];
       const questionDefs = await softDefs(req.prompt);
       let question = await redactRules(req.prompt);
       if (turns.length) {
@@ -235,6 +228,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       const d = draftOf(draftId);
       if (d.unresolved.length) throw new Error('Cannot approve while unresolved findings remain.');
       if (!isOnline()) throw new Error('Offline: cloud calls are unavailable.');
+      d.chat?.assertRoom(d.req.prompt); // the chat may have filled while the drawer was open: refuse before anything is sent
       const p = await preview(draftId, d);
       const log: EgressLog = {
         id: crypto.randomUUID(),
@@ -264,11 +258,15 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       await db.egressLogs.update(log.id, { inferenceSource: result.inferenceSource });
       drafts.delete(draftId);
       const answer = await rehydrate(result.text, d.gate);
-      // Same rule as on-device: only an answer with notes behind it is carried. An answer built on a flagged memory is not,
-      // or its content would reach the local prompt and later sends without a new acknowledgement (D12).
-      if (d.req.memoryIds.length && !d.flagged) {
-        d.chat?.record({ question: d.req.prompt, answer: answer.text, citationIds: [...new Set(d.req.memoryIds)], source: 'IN_CLOUD' });
-      }
+      // Saved restored. An answer built on a flagged memory is marked, so its content never reaches the local prompt or a
+      // later send without a new acknowledgement (D12).
+      await d.chat?.record({
+        question: d.req.prompt,
+        answer: answer.text,
+        citationIds: [...new Set(d.req.memoryIds)],
+        source: 'IN_CLOUD',
+        ...(d.flagged && { flagged: true }),
+      });
       return { log, result, answer };
     },
 
