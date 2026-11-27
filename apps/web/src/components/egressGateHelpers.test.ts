@@ -8,6 +8,7 @@ import {
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
+  parseEarlierChatFromPayload,
   redactFindingsInText,
   redactTextRange,
   rehydrateGatePlaceholders,
@@ -544,5 +545,135 @@ describe('Egress Gate soft-tier suggestions', () => {
       new Map([['[GATE_PERSON_1]', 'name_with_affiliation']])
     );
     expect(overridden).toEqual({ name_with_affiliation: 1 });
+  });
+});
+
+describe('multi-turn Ask payload history parsing and mock EgressService integration', () => {
+  beforeEach(() => {
+    resetMockScenarios();
+  });
+
+  it('parses Earlier in this chat turns from outbound payloads and preserves unformatted edits', () => {
+    expect(parseEarlierChatFromPayload('Plain prompt\n\nNote 1:\nhello')).toEqual({
+      earlierTurns: [],
+      rawHistoryBlock: null,
+    });
+
+    const multiTurnPayload = [
+      'Earlier in this chat:',
+      'Q: Who owns staging?',
+      'A: [PERSON_1] owns staging.',
+      'Q: What port is used?',
+      'A: Port 8080.',
+      '',
+      'Current question:',
+      'What about retries?',
+      '',
+      'Note 1:',
+      'Retry budget is 3.',
+    ].join('\n');
+
+    expect(parseEarlierChatFromPayload(multiTurnPayload)).toEqual({
+      earlierTurns: [
+        { question: 'Who owns staging?', answer: '[PERSON_1] owns staging.' },
+        { question: 'What port is used?', answer: 'Port 8080.' },
+      ],
+      rawHistoryBlock:
+        'Q: Who owns staging?\nA: [PERSON_1] owns staging.\nQ: What port is used?\nA: Port 8080.',
+    });
+
+    const editedRaw = 'Earlier in this chat:\nCustom edited context\n\nCurrent question:\nFollow-up?';
+    expect(parseEarlierChatFromPayload(editedRaw)).toEqual({
+      earlierTurns: [],
+      rawHistoryBlock: 'Custom edited context',
+    });
+  });
+
+  it('includes earlier turns for cloud_ask, truncates at the improved turn, and excludes synthesis', async () => {
+    const services = createMockServices();
+    await services.ask.askLocal('Turn one question?');
+    await services.ask.askLocal('Turn two question?');
+
+    // New cloud follow-up includes both earlier turns.
+    const followUp = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn three follow-up?',
+      memoryIds: ['mem-1'],
+    });
+    expect(followUp.status).toBe('ready');
+    if (followUp.status === 'ready') {
+      const parsed = parseEarlierChatFromPayload(followUp.preview.payload);
+      expect(parsed.earlierTurns.map((t) => t.question)).toEqual([
+        'Turn one question?',
+        'Turn two question?',
+      ]);
+      expect(followUp.preview.payload).toContain('Current question:\nTurn three follow-up?');
+      services.egress.cancel(followUp.preview.draftId);
+    }
+
+    // "Improve with cloud" on turn 2 sends only turn 1 as earlier history.
+    const improveTurn2 = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn two question?',
+      memoryIds: ['mem-1'],
+    });
+    expect(improveTurn2.status).toBe('ready');
+    if (improveTurn2.status === 'ready') {
+      const parsed = parseEarlierChatFromPayload(improveTurn2.preview.payload);
+      expect(parsed.earlierTurns.map((t) => t.question)).toEqual(['Turn one question?']);
+      expect(improveTurn2.preview.payload).toContain('Current question:\nTurn two question?');
+      services.egress.cancel(improveTurn2.preview.draftId);
+    }
+
+    // "Improve with cloud" on turn 1 sends no earlier history.
+    const improveTurn1 = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn one question?',
+      memoryIds: ['mem-1'],
+    });
+    expect(improveTurn1.status).toBe('ready');
+    if (improveTurn1.status === 'ready') {
+      expect(parseEarlierChatFromPayload(improveTurn1.preview.payload).rawHistoryBlock).toBeNull();
+      services.egress.cancel(improveTurn1.preview.draftId);
+    }
+
+    // Synthesis never includes chat history.
+    const synth = await services.egress.prepare({
+      purpose: 'synthesis',
+      prompt: 'Summarize notes',
+      memoryIds: ['mem-1'],
+    });
+    expect(synth.status).toBe('ready');
+    if (synth.status === 'ready') {
+      expect(parseEarlierChatFromPayload(synth.preview.payload).rawHistoryBlock).toBeNull();
+      services.egress.cancel(synth.preview.draftId);
+    }
+
+    // Approved cloud_ask with notes is recorded and included in subsequent cloud_ask payloads.
+    const cloudTurn = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn three cloud question?',
+      memoryIds: ['mem-1'],
+    });
+    expect(cloudTurn.status).toBe('ready');
+    if (cloudTurn.status === 'ready') {
+      await services.egress.approve(cloudTurn.preview.draftId);
+    }
+
+    const afterCloud = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn four follow-up?',
+      memoryIds: ['mem-1'],
+    });
+    expect(afterCloud.status).toBe('ready');
+    if (afterCloud.status === 'ready') {
+      const parsed = parseEarlierChatFromPayload(afterCloud.preview.payload);
+      expect(parsed.earlierTurns.map((t) => t.question)).toEqual([
+        'Turn one question?',
+        'Turn two question?',
+        'Turn three cloud question?',
+      ]);
+      services.egress.cancel(afterCloud.preview.draftId);
+    }
   });
 });

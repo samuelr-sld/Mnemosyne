@@ -15,6 +15,7 @@ import {
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
+  parseEarlierChatFromPayload,
   redactFindingsInText,
   redactTextRange,
   rehydrateGatePlaceholders,
@@ -43,6 +44,21 @@ function purposeBadgeLabel(purpose?: EgressRequest['purpose']): string {
     return 'Cloud Synthesis';
   }
   return 'Cloud Egress';
+}
+
+function renderSegmentedPlaceholders(text: string) {
+  return segmentPayloadPlaceholders(text).map((seg, idx) =>
+    seg.isPlaceholder ? (
+      <span
+        key={idx}
+        className="rounded bg-emerald-500/20 px-1 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40"
+      >
+        {seg.text}
+      </span>
+    ) : (
+      <span key={idx}>{seg.text}</span>
+    )
+  );
 }
 
 export function EgressGatePreview({
@@ -157,6 +173,11 @@ export function EgressGatePreview({
 
   const payloadSegments = useMemo(
     () => segmentPayloadPlaceholders(preview.payload),
+    [preview.payload]
+  );
+
+  const payloadHistory = useMemo(
+    () => parseEarlierChatFromPayload(preview.payload),
     [preview.payload]
   );
 
@@ -447,9 +468,9 @@ export function EgressGatePreview({
               </div>
 
               <p className="text-purple-200/90">
-                Review Nano soft-tier spans in the outbound payload. Account IDs are pre-redacted
-                and can be dismissed to restore the original text; names and addresses remain
-                unredacted unless you accept.
+                Review Nano soft-tier spans in the outbound payload. Account IDs and previously
+                redacted registry entities are pre-redacted and can be dismissed to restore the
+                original text; new names and addresses remain unredacted unless you accept.
               </p>
 
               {gateState.needsRescan && (
@@ -574,6 +595,53 @@ export function EgressGatePreview({
             </section>
           )}
 
+          {payloadHistory.rawHistoryBlock !== null && (
+            <section
+              aria-label="Earlier chat turns in outbound payload"
+              className="space-y-2 rounded-lg border border-sky-500/35 bg-sky-950/20 p-3.5 text-xs text-sky-100"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-sky-200">Earlier chat turns being sent</div>
+                <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-200">
+                  {payloadHistory.earlierTurns.length > 0
+                    ? payloadHistory.earlierTurns.length +
+                      ' turn' +
+                      (payloadHistory.earlierTurns.length === 1 ? '' : 's')
+                    : 'Included'}
+                </span>
+              </div>
+              <p className="text-sky-200/90">
+                Included automatically in the outbound payload below. Review or redact any details
+                in the inline editor before approving.
+              </p>
+              {payloadHistory.earlierTurns.length > 0 ? (
+                <ol className="space-y-2">
+                  {payloadHistory.earlierTurns.map((turn, idx) => (
+                    <li
+                      key={idx}
+                      className="space-y-1 rounded border border-sky-500/30 bg-slate-950/90 p-2.5 font-mono text-[11px] text-slate-200"
+                    >
+                      <div className="whitespace-pre-wrap">
+                        <span className="font-semibold text-sky-300">Q: </span>
+                        {renderSegmentedPlaceholders(turn.question)}
+                      </div>
+                      {turn.answer && (
+                        <div className="whitespace-pre-wrap text-slate-300">
+                          <span className="font-semibold text-emerald-300">A: </span>
+                          {renderSegmentedPlaceholders(turn.answer)}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded border border-sky-500/30 bg-slate-950/90 p-2.5 font-mono text-[11px] text-slate-200">
+                  {renderSegmentedPlaceholders(payloadHistory.rawHistoryBlock)}
+                </pre>
+              )}
+            </section>
+          )}
+
           <section aria-label="Exact outbound payload" className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-200">
@@ -594,7 +662,7 @@ export function EgressGatePreview({
               )}
             </div>
 
-            <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200">
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200">
               {payloadSegments.length === 0
                 ? '(empty payload)'
                 : payloadSegments.map((seg, idx) =>

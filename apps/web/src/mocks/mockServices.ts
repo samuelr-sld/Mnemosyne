@@ -32,6 +32,13 @@ import { mockSanitized } from '@hybrid/shield/testing';
 import { getMockScenarios, updateMockScenarios } from './scenarios';
 import { createInitialSeedRecords, type SeedMemoryRecord } from './seedData';
 
+export interface MockAskExchange {
+  question: string;
+  answer: string;
+  citationIds: string[];
+  source: 'ON_DEVICE' | 'IN_CLOUD';
+}
+
 interface MockSuggestionDef {
   value: string;
   category: string;
@@ -41,7 +48,10 @@ interface MockSuggestionDef {
 interface MockDraft {
   draftId: string;
   purpose: 'cloud_ask' | 'synthesis';
+  prompt: string;
   memoryIds: string[];
+  hasAcknowledgedFlagged: boolean;
+  epoch: number;
   currentText: string;
   redactedCount: number;
   categoryCounts: Record<string, number>;
@@ -239,7 +249,21 @@ export function createMockServices(): Services {
   const drafts = new Map<string, MockDraft>();
   let nextDraftSeq = 1;
   let nextMemorySeq = records.length + 1;
-  let priorConversationSummary = '';
+  const MAX_ASK_HISTORY = 3;
+  let askHistory: MockAskExchange[] = [];
+  let conversationEpoch = 0;
+
+  function recordAskExchange(entry: MockAskExchange, epoch: number): void {
+    if (epoch !== conversationEpoch || entry.citationIds.length === 0) {
+      return;
+    }
+    const existingIdx = askHistory.findIndex((item) => item.question === entry.question);
+    if (existingIdx >= 0) {
+      askHistory = askHistory.map((item, idx) => (idx === existingIdx ? entry : item));
+      return;
+    }
+    askHistory = [...askHistory, entry].slice(-MAX_ASK_HISTORY);
+  }
 
   function notifyMemory(): void {
     for (const listener of memoryListeners) {
@@ -451,7 +475,7 @@ export function createMockServices(): Services {
     },
   };
 
-  const ask: AskService = {
+  const askImpl = {
     async localStatus(): Promise<LocalStatus> {
       return getMockScenarios().localStatus;
     },
@@ -505,10 +529,12 @@ export function createMockServices(): Services {
       if (status !== 'ready') {
         throw new Error('On-device model is not ready (status: ' + status + ').');
       }
-      const citations = await ask.retrieve(question);
-      const contextNotice = priorConversationSummary
-        ? 'Continuing from prior exchange (' + priorConversationSummary + '): '
-        : '';
+      const epoch = conversationEpoch;
+      const citations = await askImpl.retrieve(question);
+      const contextNotice =
+        askHistory.length > 0
+          ? 'Continuing from prior exchange (' + askHistory.length + ' earlier): '
+          : '';
       const answer =
         contextNotice +
         'On-device mock answer for "' +
@@ -516,7 +542,21 @@ export function createMockServices(): Services {
         '" grounded in ' +
         citations.length +
         ' local chunk(s). Raw text stayed on-device.';
-      priorConversationSummary = 'Asked about ' + question.slice(0, 48);
+
+      if (epoch === conversationEpoch && citations.length > 0) {
+        const seenIds = new Set<string>();
+        const citationIds: string[] = [];
+        for (const c of citations) {
+          if (!seenIds.has(c.memoryId)) {
+            seenIds.add(c.memoryId);
+            citationIds.push(c.memoryId);
+          }
+        }
+        recordAskExchange(
+          { question, answer, citationIds, source: 'ON_DEVICE' },
+          epoch
+        );
+      }
 
       return {
         answer,
@@ -531,18 +571,32 @@ export function createMockServices(): Services {
     },
 
     newConversation(): void {
-      priorConversationSummary = '';
+      conversationEpoch += 1;
+      askHistory = [];
+    },
+
+    history(): MockAskExchange[] {
+      return askHistory.map((item) => ({
+        question: item.question,
+        answer: item.answer,
+        citationIds: [...item.citationIds],
+        source: item.source,
+      }));
     },
   };
+  const ask: AskService = askImpl;
 
   const egress: EgressService = {
     async prepare(req: EgressRequest): Promise<EgressPrepared> {
+      const epoch = conversationEpoch;
       const flaggedMemoryIds = findUnacknowledgedFlagged(req.memoryIds, req.acknowledgedFlagged);
       if (flaggedMemoryIds.length > 0) {
         return { status: 'blocked', flaggedMemoryIds };
       }
 
       const selected = records.filter((r) => req.memoryIds.includes(r.id));
+      const hasAcknowledgedFlagged =
+        (req.acknowledgedFlagged?.length ?? 0) > 0 || selected.some((m) => m.injectionFlag);
       const rulesOnlyMemoryIds = selected
         .filter((r) => r.protection === 'rules_only')
         .map((r) => r.id);
@@ -550,6 +604,43 @@ export function createMockServices(): Services {
       const promptScrub = redactMockText(req.prompt);
       const categoryCounts: Record<string, number> = { ...promptScrub.categoryCounts };
       let redactedCount = promptScrub.detections.length;
+      const historyPlaceholders: string[] = [];
+
+      const matchIdx =
+        req.purpose === 'cloud_ask'
+          ? askHistory.findIndex((item) => item.question === req.prompt)
+          : -1;
+      const earlierTurns =
+        req.purpose === 'cloud_ask'
+          ? matchIdx >= 0
+            ? askHistory.slice(0, matchIdx)
+            : askHistory
+          : [];
+
+      let historySection = '';
+      if (earlierTurns.length > 0) {
+        const lines: string[] = [];
+        for (const turn of earlierTurns) {
+          const qScrub = redactMockText(turn.question);
+          const aScrub = redactMockText(turn.answer);
+          for (const [cat, count] of Object.entries(qScrub.categoryCounts)) {
+            categoryCounts[cat] = (categoryCounts[cat] ?? 0) + count;
+          }
+          for (const [cat, count] of Object.entries(aScrub.categoryCounts)) {
+            categoryCounts[cat] = (categoryCounts[cat] ?? 0) + count;
+          }
+          redactedCount += qScrub.detections.length + aScrub.detections.length;
+          for (const d of qScrub.detections) {
+            historyPlaceholders.push(d.placeholder);
+          }
+          for (const d of aScrub.detections) {
+            historyPlaceholders.push(d.placeholder);
+          }
+          lines.push('Q: ' + qScrub.sanitizedString);
+          lines.push('A: ' + aScrub.sanitizedString);
+        }
+        historySection = 'Earlier in this chat:\n' + lines.join('\n');
+      }
 
       for (const mem of selected) {
         for (const d of mem.detections) {
@@ -558,8 +649,14 @@ export function createMockServices(): Services {
         }
       }
 
+      const promptSection =
+        historySection !== ''
+          ? 'Current question:\n' + promptScrub.sanitizedString
+          : promptScrub.sanitizedString;
+
       const assembledText = [
-        promptScrub.sanitizedString,
+        historySection,
+        promptSection,
         ...selected.map((m) => '[' + m.id + '] ' + m.sanitizedText),
       ]
         .filter(Boolean)
@@ -583,11 +680,11 @@ export function createMockServices(): Services {
         }
       }
 
-      const usedPlaceholders = new Set<string>(
-        [...promptScrub.detections, ...selected.flatMap((m) => m.detections)].map(
-          (d) => d.placeholder
-        )
-      );
+      const usedPlaceholders = new Set<string>([
+        ...historyPlaceholders,
+        ...promptScrub.detections.map((d) => d.placeholder),
+        ...selected.flatMap((m) => m.detections.map((d) => d.placeholder)),
+      ]);
       let finalAssembled = assembledText;
       for (const def of defs) {
         if (def.category !== 'account_id') {
@@ -629,7 +726,10 @@ export function createMockServices(): Services {
       drafts.set(draftId, {
         draftId,
         purpose: req.purpose,
+        prompt: req.prompt,
         memoryIds: [...req.memoryIds],
+        hasAcknowledgedFlagged,
+        epoch,
         currentText: finalAssembled,
         redactedCount,
         categoryCounts,
@@ -729,6 +829,30 @@ export function createMockServices(): Services {
       const categories = Object.keys(draft.categoryCounts);
       const payload = mockSanitized(draft.currentText);
       drafts.delete(draftId);
+
+      if (
+        draft.purpose === 'cloud_ask' &&
+        !draft.hasAcknowledgedFlagged &&
+        draft.memoryIds.length > 0
+      ) {
+        const seenIds = new Set<string>();
+        const citationIds: string[] = [];
+        for (const id of draft.memoryIds) {
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            citationIds.push(id);
+          }
+        }
+        recordAskExchange(
+          {
+            question: draft.prompt,
+            answer: baseAnswer,
+            citationIds,
+            source: 'IN_CLOUD',
+          },
+          draft.epoch
+        );
+      }
 
       return {
         log: {

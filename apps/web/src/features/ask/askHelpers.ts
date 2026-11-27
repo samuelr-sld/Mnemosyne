@@ -1,4 +1,4 @@
-import type { Citation, LocalStatus, MemoryItem } from '@hybrid/contracts';
+import type { AskService, Citation, InferenceResult, LocalStatus, MemoryItem } from '@hybrid/contracts';
 
 export const CLOUD_DEFAULT_STORAGE_KEY = 'hybrid.ask.cloudByDefault';
 
@@ -182,4 +182,108 @@ export function uniqueCitedMemoryIds(citations: readonly Citation[]): string[] {
 
 export function normalizeAskQuestion(raw: string): string {
   return raw.trim();
+}
+
+export interface AskExchangeSnapshot {
+  question: string;
+  answer: string;
+  citationIds: string[];
+  source?: 'ON_DEVICE' | 'IN_CLOUD';
+}
+
+/**
+ * Safely reads the BE-maintained multi-turn Ask history (up to 3 grounded exchanges).
+ * Uses an optional check so FE stays compatible across PR #77/#78 merge boundaries.
+ */
+export function readAskHistory(ask: AskService): AskExchangeSnapshot[] {
+  const withHistory = ask as AskService & { history?: () => AskExchangeSnapshot[] };
+  if (typeof withHistory.history !== 'function') {
+    return [];
+  }
+  return withHistory.history().map((item) => ({
+    question: item.question,
+    answer: item.answer,
+    citationIds: [...item.citationIds],
+    source: item.source ?? 'ON_DEVICE',
+  }));
+}
+
+export interface AskTurnTraceBadge {
+  label: 'ON_DEVICE' | 'IN_CLOUD' | 'ON_DEVICE -> IN_CLOUD';
+  tone: 'local' | 'cloud' | 'hybrid';
+  latencySummary: string | null;
+}
+
+function formatLatencyLabel(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) {
+    return '0 ms';
+  }
+  return Math.round(ms) + ' ms';
+}
+
+export function getTurnTraceBadge(input: {
+  localInference: InferenceResult | null;
+  cloudInference: InferenceResult | null;
+  restoredSource?: 'ON_DEVICE' | 'IN_CLOUD' | null;
+  restoredFromHistory?: boolean;
+}): AskTurnTraceBadge | null {
+  const {
+    localInference,
+    cloudInference,
+    restoredSource = null,
+    restoredFromHistory = false,
+  } = input;
+  if (localInference && cloudInference) {
+    return {
+      label: 'ON_DEVICE -> IN_CLOUD',
+      tone: 'hybrid',
+      latencySummary:
+        formatLatencyLabel(localInference.latencyMs) +
+        ' -> ' +
+        formatLatencyLabel(cloudInference.latencyMs),
+    };
+  }
+  if (cloudInference) {
+    return {
+      label: cloudInference.inferenceSource ?? 'IN_CLOUD',
+      tone: 'cloud',
+      latencySummary: formatLatencyLabel(cloudInference.latencyMs),
+    };
+  }
+  if (localInference) {
+    return {
+      label: localInference.inferenceSource ?? 'ON_DEVICE',
+      tone: 'local',
+      latencySummary: formatLatencyLabel(localInference.latencyMs),
+    };
+  }
+  const historySource = restoredSource ?? (restoredFromHistory ? 'ON_DEVICE' : null);
+  if (historySource) {
+    return {
+      label: historySource,
+      tone: historySource === 'IN_CLOUD' ? 'cloud' : 'local',
+      latencySummary: null,
+    };
+  }
+  return null;
+}
+
+export function buildAnswerAnnouncement(input: {
+  turnNumber: number;
+  source: 'ON_DEVICE' | 'IN_CLOUD';
+  improved?: boolean;
+  citationCount: number;
+  answerText: string;
+}): string {
+  const { previewText } = truncateChunkText(input.answerText.replace(/\s+/g, ' ').trim(), 180);
+  if (input.improved) {
+    return 'Turn ' + input.turnNumber + ' improved in cloud (IN_CLOUD). ' + previewText;
+  }
+  const citePart =
+    input.citationCount === 1
+      ? '1 cited chunk'
+      : input.citationCount + ' cited chunks';
+  const where =
+    input.source === 'IN_CLOUD' ? 'in cloud (IN_CLOUD)' : 'on device (ON_DEVICE)';
+  return 'Turn ' + input.turnNumber + ' answered ' + where + ', ' + citePart + '. ' + previewText;
 }
