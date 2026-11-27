@@ -55,6 +55,11 @@ interface Draft {
   flagged: boolean; // an acknowledged flagged memory is attached
 }
 
+// Added to a cloud_ask that has earlier turns and no notes. It goes last: the drawer expects the history block first.
+const CHAT_ONLY =
+  'No notes are attached. Answer from the earlier chat above, speaking to the person asking as "you". If it does not ' +
+  'contain the answer either, say plainly that neither your notes nor this chat have it.';
+
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
 const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
 const valueIn = (text: string) => (f: Finding) => collapse(text.slice(f.start, f.end));
@@ -157,7 +162,8 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         for (const t of turns) lines.push(`Q: ${await redactRules(t.question)}\nA: ${await redactRules(t.answer)}`);
         question = `Earlier in this chat:\n${lines.join('\n\n')}\n\nCurrent question:\n${question}`;
       }
-      const assembled = [question, ...memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`)].join('\n\n');
+      const notes = memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`);
+      const assembled = [question, ...notes, ...(turns.length && !notes.length ? [CHAT_ONLY] : [])].join('\n\n');
       // Soft-tier values to review: Nano findings on the question plus each memory's pending suggestions (deduplicated).
       const defs: Def[] = [];
       for (const d of [...questionDefs, ...memories.flatMap((m) => (m.suggestions ?? []).filter((s) => s.status === 'pending').map((s) => ({ value: s.value, category: s.category })))]) {
