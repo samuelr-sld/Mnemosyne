@@ -131,6 +131,17 @@ describe('MemoryService', () => {
     expect(await svc.get(first.id)).toBeUndefined();
   });
 
+  it('keeps a title the user typed instead of the Nano title', async () => {
+    const nano = async (p: string) => (p.startsWith('Give a short title') ? JSON.stringify({ title: 'Nano title', tags: ['a'], summary: 's' }) : nanoReply());
+    const svc = createMemoryService({ db, nano });
+    const typed = await svc.add({ type: 'note', title: 'Vendor meeting', text: 'met the vendor' });
+    const untitled = await svc.add({ type: 'note', text: 'met the vendor again' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await svc.get(typed.id))?.title).toBe('Vendor meeting');
+    expect((await svc.get(typed.id))?.summary).toBe('s');
+    expect((await svc.get(untitled.id))?.title).toBe('Nano title');
+  });
+
   it('keeps detection offsets out of add, list and get, and serves them from detections(id)', async () => {
     const svc = createMemoryService({ db, nano: async () => nanoReply() });
     const added = await svc.add({ type: 'note', text: `mail ${email} now` });

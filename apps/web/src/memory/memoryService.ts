@@ -78,7 +78,9 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
       const provenance = { channel: 'app' as const, capturedAt: Date.now() };
       // Notes and code are used as typed; links are saved as given and never fetched (CORS, spec 4.2); files go through parsers.ts.
       const { text, title } = 'file' in input ? await parseFile(input) : input.type === 'link' ? parseLink(input) : input;
-      return store({ type: input.type, title, text, provenance }, onProgress);
+      // A title the user typed is kept; a file name or a first line is only a stand-in for Nano's title.
+      const typed = !('file' in input) && !!input.title?.trim();
+      return store({ type: input.type, title, text, provenance }, onProgress, undefined, typed);
     },
     // Contract change 006: rewrites the tags and summary of every stored memory; titles are left alone. One at a time,
     // because Nano runs on the main thread.
