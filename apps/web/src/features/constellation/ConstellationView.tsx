@@ -327,6 +327,7 @@ export function ConstellationView({
                 Cited in last Ask: {summary.highlightedCount}
               </span>
             ) : (
+              summary.nodeCount > 0 &&
               onNavigate && (
                 <button
                   type="button"
@@ -404,14 +405,18 @@ export function ConstellationView({
       )}
 
       {isLoading && !data ? (
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
-          Building Memory Constellation...
+        <div
+          role="status"
+          className="rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400"
+        >
+          Building Memory Constellation from local embeddings...
         </div>
       ) : data && data.nodes.length === 0 ? (
         <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs">
-          <p className="text-sm font-medium text-slate-200">No memories in Constellation yet</p>
-          <p className="text-slate-400">
-            Capture notes, code, files, links, or extension clips to map your local memory graph.
+          <p className="text-sm font-medium text-slate-200">No memories to map yet</p>
+          <p className="mx-auto max-w-xl text-slate-400">
+            Capture at least two notes, code snippets, files, or links locally to see how your
+            memories cluster by semantic similarity. Node labels always use sanitized titles only.
           </p>
           {onNavigate && (
             <button
@@ -419,7 +424,7 @@ export function ConstellationView({
               onClick={() => onNavigate('capture')}
               className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
             >
-              Open Capture
+              Capture a memory
             </button>
           )}
         </div>
@@ -469,11 +474,17 @@ export function ConstellationView({
                 </Suspense>
               </div>
 
-              {summary.isolatedCount > 0 && (
+              {summary.nodeCount === 1 ? (
                 <p className="text-[11px] text-slate-400">
-                  {summary.isolatedCount} node{summary.isolatedCount === 1 ? ' has' : 's have'} no
-                  vector links yet (unembedded or BM25 fallback active).
+                  Capture one more memory to see semantic similarity links between notes.
                 </p>
+              ) : (
+                summary.isolatedCount > 0 && (
+                  <p className="text-[11px] text-slate-400">
+                    {summary.isolatedCount} node{summary.isolatedCount === 1 ? ' has' : 's have'} no
+                    vector links yet (unembedded or BM25 fallback active).
+                  </p>
+                )
               )}
             </div>
 
@@ -537,7 +548,9 @@ export function ConstellationView({
                     </div>
                     {selectedNeighbors.length === 0 ? (
                       <p className="text-[11px] text-slate-400">
-                        No vector links yet (unembedded or BM25 fallback).
+                        {summary.nodeCount === 1
+                          ? 'Capture one more memory to see semantic similarity links.'
+                          : 'No vector links yet (unembedded or BM25 fallback).'}
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">

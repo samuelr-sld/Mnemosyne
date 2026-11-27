@@ -238,7 +238,7 @@ export function SynthesizeView({
         setStatusNote(
           'Egress blocked: memory ' +
             prepared.flaggedMemoryIds.join(', ') +
-            ' has injectionFlag === true and requires acknowledgement.'
+            ' is flagged and requires acknowledgement.'
         );
         return;
       }
@@ -428,22 +428,31 @@ export function SynthesizeView({
 
         {isOffline && (
           <div className="mt-4 rounded border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
-            Browser is offline. Cloud synthesis is disabled (spec Table 8), while Safe Copy remains
-            available locally.
+            Browser is offline. Cloud synthesis is disabled, while Safe Copy remains available
+            locally.
           </div>
         )}
 
         <div className="mt-4">
           {isLoadingMemories ? (
-            <p className="text-xs text-slate-400">Loading Vault memories...</p>
+            <div
+              role="status"
+              className="rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400"
+            >
+              Loading local Vault memories...
+            </div>
           ) : memories.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
-              <span>No memories in Vault yet. Capture notes, code, files, or links first.</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300">
+              <span>
+                No memories in your Vault yet. Capture notes, code, files, or links first, then
+                return here to synthesize them through the Egress Gate or export a redacted Safe
+                Copy.
+              </span>
               {onNavigate && (
                 <button
                   type="button"
                   onClick={() => onNavigate('capture')}
-                  className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700"
+                  className="shrink-0 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
                 >
                   Open Capture
                 </button>
@@ -488,7 +497,7 @@ export function SynthesizeView({
                       </span>
                       {item.injectionFlag && (
                         <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-rose-300">
-                          injectionFlag
+                          Flagged
                         </span>
                       )}
                     </span>
@@ -519,7 +528,7 @@ export function SynthesizeView({
               onClick={() => void handlePrepare()}
               className="rounded-md bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Prepare Egress Gate
+              {isBusy ? 'Preparing...' : 'Prepare Egress Gate'}
             </button>
             <button
               type="button"
@@ -532,9 +541,11 @@ export function SynthesizeView({
           </div>
 
           <span className="text-[11px] text-slate-400">
-            {actions.synthesizeDisabledReason
-              ? actions.synthesizeDisabledReason
-              : formatSelectedMemoriesCount(selectionSummary.selectedCount)}
+            {!isLoadingMemories && memories.length === 0
+              ? 'Capture a memory first to use Synthesize or Safe Copy.'
+              : actions.synthesizeDisabledReason
+                ? actions.synthesizeDisabledReason
+                : formatSelectedMemoriesCount(selectionSummary.selectedCount)}
           </span>
         </div>
       </div>
@@ -640,10 +651,10 @@ export function SynthesizeView({
           className="space-y-3 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-100"
         >
           <div className="font-semibold text-rose-200">
-            Blocking acknowledgement required (Invariant 5 / G6)
+            Flagged memory acknowledgement required
           </div>
           <p className="text-rose-200/90">
-            Flagged memories with <span className="font-mono">injectionFlag === true</span>:{' '}
+            Flagged memories requiring acknowledgement:{' '}
             <span className="font-mono">
               {flaggedIds
                 .map((id) => {
@@ -711,16 +722,25 @@ export function SynthesizeView({
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200"
         >
           <span>{statusNote}</span>
-          {actions.canSafeCopy && !statusNote.startsWith('Safe Copy') && (
+          <div className="flex shrink-0 gap-2">
+            {actions.canSafeCopy && !statusNote.startsWith('Safe Copy') && (
+              <button
+                type="button"
+                disabled={isBusy || reviewingSuggestionKey !== null}
+                onClick={() => void handleSafeCopyClick()}
+                className="rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+              >
+                Use Safe Copy locally
+              </button>
+            )}
             <button
               type="button"
-              disabled={isBusy || reviewingSuggestionKey !== null}
-              onClick={() => void handleSafeCopyClick()}
-              className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+              onClick={() => setStatusNote(null)}
+              className="rounded border border-amber-400/40 bg-amber-950/60 px-2.5 py-1 text-xs text-amber-100 hover:bg-amber-900/50"
             >
-              Use Safe Copy locally
+              Dismiss
             </button>
-          )}
+          </div>
         </div>
       )}
 

@@ -87,7 +87,10 @@ export function ChatListPanel({
         <p className="text-[11px] text-slate-400">Stored locally in IndexedDB only.</p>
 
         {isLoading && chats.length === 0 ? (
-          <p className="rounded border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
+          <p
+            role="status"
+            className="rounded border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400"
+          >
             Loading saved chats...
           </p>
         ) : chats.length === 0 ? (

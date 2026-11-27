@@ -357,6 +357,15 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
           </p>
         </div>
 
+        {onDeviceAI?.status === null && (
+          <div
+            role="status"
+            className="rounded border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-300"
+          >
+            Checking on-device Gemini Nano availability...
+          </div>
+        )}
+
         {onDeviceAI?.status === 'ready' && statusCopy && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
             <span>
@@ -769,9 +778,23 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-200"
+          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-200"
         >
-          <strong>Capture error:</strong> {errorMessage}
+          <div className="space-y-1">
+            <p>
+              <strong>Capture error:</strong> {errorMessage}
+            </p>
+            <p className="text-rose-200/80">
+              Nothing was sent to the cloud. Fix the issue above or try capturing again.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="shrink-0 rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-800/50"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -803,7 +826,7 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
               </span>
               {savedItem.injectionFlag && (
                 <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 font-medium text-rose-300">
-                  injectionFlag
+                  Flagged
                 </span>
               )}
               {(onInspectMemory || onNavigate) && (
@@ -815,6 +838,15 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
                   className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
                 >
                   Open in Vault
+                </button>
+              )}
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ask')}
+                  className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
+                >
+                  Ask about your notes
                 </button>
               )}
             </div>
