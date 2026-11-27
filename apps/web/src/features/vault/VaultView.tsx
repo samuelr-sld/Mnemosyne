@@ -354,21 +354,42 @@ export function VaultView({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs text-rose-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs text-rose-200"
         >
-          {errorMessage}
+          <span>{errorMessage}</span>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => void loadVault()}
+              className="rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-800/50"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => setErrorMessage(null)}
+              className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
       {isLoadingList ? (
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
-          Loading local memories...
+        <div
+          role="status"
+          className="rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400"
+        >
+          Loading local memories from IndexedDB...
         </div>
       ) : items.length === 0 ? (
         <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-8 text-center text-xs">
           <p className="text-sm font-medium text-slate-200">No memories stored yet</p>
-          <p className="text-slate-400">
-            Capture notes, code, files, or links locally to inspect Shield redactions here.
+          <p className="mx-auto max-w-xl text-slate-400">
+            Capture a note, code snippet, PDF, text file, or link first. Each item is scrubbed
+            on-device and saved in IndexedDB so you can inspect the raw vs sanitized diff and
+            review soft-tier suggestions here.
           </p>
           {onNavigate && (
             <button
@@ -376,7 +397,7 @@ export function VaultView({
               onClick={() => onNavigate('capture')}
               className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
             >
-              Open Capture
+              Capture your first memory
             </button>
           )}
         </div>
@@ -444,7 +465,7 @@ export function VaultView({
                           <span>{item.provenance.channel}</span>
                           {item.injectionFlag && (
                             <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-rose-300">
-                              injectionFlag
+                              Flagged
                             </span>
                           )}
                         </div>
@@ -501,7 +522,7 @@ export function VaultView({
 
                     {selectedItem.injectionFlag && (
                       <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 font-medium text-rose-300">
-                        injectionFlag
+                        Flagged
                       </span>
                     )}
 
@@ -571,7 +592,7 @@ export function VaultView({
                         </div>
                         <p className="mt-0.5 text-rose-200/90">
                           This memory contains an instruction-override phrase and is excluded from
-                          Ask until you review the raw content and clear the flag (D12).
+                          Ask until you review the raw content and clear the flag.
                         </p>
                       </div>
                       {reviewingFlagId !== selectedItem.id && (

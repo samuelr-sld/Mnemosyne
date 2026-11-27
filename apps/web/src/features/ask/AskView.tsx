@@ -731,6 +731,25 @@ export function AskView({
                 </div>
               )}
 
+              {hasLoadedMemories &&
+                memorySummary.totalCount > 0 &&
+                memorySummary.eligibleCount === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-rose-500/40 bg-rose-950/25 px-3 py-2 text-xs text-rose-200">
+                    <span>
+                      All stored memories are currently flagged and excluded from Ask retrieval.
+                      Review and clear flags in Vault to include them, or ask a question directly
+                      through the Egress Gate.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('vault')}
+                      className="shrink-0 rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 text-xs font-medium text-rose-100 hover:bg-rose-800/50"
+                    >
+                      Open Vault
+                    </button>
+                  </div>
+                )}
+
               {memorySummary.eligibleCount > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="text-[11px] text-slate-400">Try:</span>
@@ -1014,7 +1033,20 @@ export function AskView({
           role="alert"
           className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200"
         >
-          <p>{errorMsg}</p>
+          <div className="flex items-start justify-between gap-2">
+            <p>{errorMsg}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setLastLocalError(null);
+                setLastCloudErrorQuestion(null);
+              }}
+              className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50"
+            >
+              Dismiss
+            </button>
+          </div>
           {onDeviceAI.status === 'ready' && lastLocalError && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button
@@ -1091,11 +1123,11 @@ export function AskView({
           className="space-y-3 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-100"
         >
           <div className="font-semibold text-rose-200">
-            Blocking acknowledgement required (Invariant 5 / G6)
+            Flagged memory acknowledgement required
           </div>
           <p className="text-rose-200/90">
-            Flagged memories with <span className="font-mono">injectionFlag === true</span> cannot
-            enter the Egress Gate without explicit acknowledgement:{' '}
+            Flagged memories that look like prompt-injection attempts cannot enter the Egress Gate
+            without explicit acknowledgement:{' '}
             <span className="font-mono">
               {blockedCloudAsk.flaggedMemoryIds
                 .map((id) => {
@@ -1174,32 +1206,38 @@ export function AskView({
             Question
           </label>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-            <span>
-              {memorySummary.eligibleCount} eligible local memor
-              {memorySummary.eligibleCount === 1 ? 'y' : 'ies'}
-            </span>
-            {memorySummary.flaggedCount > 0 && (
+            {!hasLoadedMemories ? (
+              <span role="status">Loading local memories...</span>
+            ) : (
               <>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('vault')}
-                  className="text-rose-300 hover:underline"
-                >
-                  {memorySummary.flaggedCount} flagged excluded
-                </button>
-              </>
-            )}
-            {memorySummary.totalCount === 0 && (
-              <>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('capture')}
-                  className="text-sky-300 hover:underline"
-                >
-                  Capture a memory
-                </button>
+                <span>
+                  {memorySummary.eligibleCount} eligible local memor
+                  {memorySummary.eligibleCount === 1 ? 'y' : 'ies'}
+                </span>
+                {memorySummary.flaggedCount > 0 && (
+                  <>
+                    <span>|</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('vault')}
+                      className="text-rose-300 hover:underline"
+                    >
+                      {memorySummary.flaggedCount} flagged excluded
+                    </button>
+                  </>
+                )}
+                {memorySummary.totalCount === 0 && (
+                  <>
+                    <span>|</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('capture')}
+                      className="text-sky-300 hover:underline"
+                    >
+                      Capture a memory
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
