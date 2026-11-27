@@ -184,11 +184,124 @@ export function normalizeAskQuestion(raw: string): string {
   return raw.trim();
 }
 
+export const MAX_CHAT_TURNS = 10;
+
 export interface AskExchangeSnapshot {
   question: string;
   answer: string;
   citationIds: string[];
   source?: 'ON_DEVICE' | 'IN_CLOUD';
+}
+
+export interface SavedChatTurn extends AskExchangeSnapshot {
+  source: 'ON_DEVICE' | 'IN_CLOUD';
+  at: number;
+  flagged?: boolean;
+}
+
+export interface SavedChat {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  turns: SavedChatTurn[];
+}
+
+export interface SavedChatSummary {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  turnCount: number;
+}
+
+export type AskServiceWithSavedChats = AskService & {
+  listChats?: () => Promise<SavedChatSummary[]>;
+  openChat?: (id: string) => Promise<SavedChat>;
+  deleteChat?: (id: string) => Promise<void>;
+  activeChatId?: () => string | null;
+  turnsLeft?: () => number;
+};
+
+export function isChatFullError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'ChatFullError';
+}
+
+export function sortChatSummariesNewestFirst(
+  chats: readonly SavedChatSummary[]
+): SavedChatSummary[] {
+  return [...chats].sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
+}
+
+export function readActiveChatId(ask: AskService): string | null {
+  const ext = ask as AskServiceWithSavedChats;
+  return typeof ext.activeChatId === 'function' ? ext.activeChatId() : null;
+}
+
+export function readAskTurnsLeft(ask: AskService, fallbackTurnCount: number): number {
+  const ext = ask as AskServiceWithSavedChats;
+  if (typeof ext.turnsLeft === 'function') {
+    return Math.max(0, Math.min(MAX_CHAT_TURNS, ext.turnsLeft()));
+  }
+  return Math.max(0, MAX_CHAT_TURNS - fallbackTurnCount);
+}
+
+export async function listSavedChats(ask: AskService): Promise<SavedChatSummary[]> {
+  const ext = ask as AskServiceWithSavedChats;
+  if (typeof ext.listChats !== 'function') {
+    return [];
+  }
+  const items = await ext.listChats();
+  return sortChatSummariesNewestFirst(items);
+}
+
+export async function openSavedChat(ask: AskService, id: string): Promise<SavedChat | null> {
+  const ext = ask as AskServiceWithSavedChats;
+  if (typeof ext.openChat !== 'function') {
+    return null;
+  }
+  const chat = await ext.openChat(id);
+  return {
+    ...chat,
+    turns: chat.turns.map((turn) => ({
+      ...turn,
+      citationIds: [...turn.citationIds],
+    })),
+  };
+}
+
+export async function deleteSavedChat(ask: AskService, id: string): Promise<void> {
+  const ext = ask as AskServiceWithSavedChats;
+  if (typeof ext.deleteChat !== 'function') {
+    return;
+  }
+  await ext.deleteChat(id);
+}
+
+export function formatChatUpdatedAt(timestamp: number, now = Date.now()): string {
+  if (!Number.isFinite(timestamp)) {
+    return '';
+  }
+  const diffMs = Math.max(0, now - timestamp);
+  const diffMin = Math.floor(diffMs / 60_000);
+  if (diffMin < 1) {
+    return 'Just now';
+  }
+  if (diffMin < 60) {
+    return diffMin + 'm ago';
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return diffHours + 'h ago';
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) {
+    return 'Yesterday';
+  }
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 /**
