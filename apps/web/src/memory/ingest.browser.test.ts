@@ -140,3 +140,64 @@ describe('MemoryService', () => {
     expect((await svc.detections(added.id))[0]).toMatchObject({ category: 'email', start: 5, end: 5 + email.length });
   });
 });
+
+describe('summaries and tags (CP3 B5)', () => {
+  const text = `Maria Lopez owns the release. Ask Maria at ${email}.`;
+  // The entity pass reports the full name only. The describing call is the worst case: it repeats its input and adds the name.
+  const leaky = (seen: string[]) => async (prompt: string, schema: object) => {
+    if ('entities' in (schema as { properties: object }).properties) return nanoReply('Maria Lopez');
+    const note = prompt.slice(prompt.indexOf('\n\n') + 2);
+    seen.push(note);
+    return JSON.stringify({ title: 'Release owner Maria', summary: `${note} Maria Lopez.`, tags: ['#maria', 'maria-lopez', 'LOPEZ', 'release'] });
+  };
+  const described = (svc: ReturnType<typeof createMemoryService>, id: string) =>
+    expect.poll(async () => (await svc.get(id))!.summary).not.toBe('').then(() => svc.get(id));
+
+  it('a capture naming Maria Lopez has no "Maria" in what the model sees, the summary, the tags or the Nano title', async () => {
+    const seen: string[] = [];
+    const svc = createMemoryService({ db, nano: leaky(seen) });
+    const added = await svc.add({ type: 'note', text });
+    const m = (await described(svc, added.id))!;
+    expect(seen[0]).toContain('someone owns the release. Ask someone at [EMAIL_1].');
+    expect(JSON.stringify([seen, m.summary, m.tags, m.title])).not.toMatch(/maria|lopez/i);
+    expect(m.tags).toEqual(['release']);
+    expect(m.sanitizedText).toContain('Maria Lopez'); // the suggestion itself is untouched: the user still decides
+  });
+
+  it('rules-only never asks the model to describe, and the fallback quotes no text', async () => {
+    let calls = 0;
+    const svc = createMemoryService({ db, nano: async () => (calls++, 'not json') });
+    const added = await svc.add({ type: 'note', text });
+    const m = (await described(svc, added.id))!;
+    expect(added.protection).toBe('rules_only');
+    expect(calls).toBe(1); // the entity pass only
+    expect(m).toMatchObject({ summary: 'A note of 9 words. Redacted: 1 email.', tags: ['note', 'email'] });
+  });
+
+  it('gives the same fallback when Nano is unavailable, or the describing call is malformed or refused', async () => {
+    const entityOnly = (describe: () => Promise<string>) => async (_p: string, schema: object) =>
+      'entities' in (schema as { properties: object }).properties ? nanoReply('Maria Lopez') : describe();
+    const models = [
+      async () => { throw new Error('unavailable'); },
+      entityOnly(async () => 'I cannot help with that.'),
+      entityOnly(async () => 'null'),
+      entityOnly(async () => { throw new Error('refused'); }),
+    ];
+    for (const nano of models) {
+      const svc = createMemoryService({ db, nano });
+      const added = await svc.add({ type: 'note', text });
+      expect(await described(svc, added.id)).toMatchObject({ summary: 'A note of 9 words. Redacted: 1 email.', tags: ['note', 'email'] });
+    }
+  });
+
+  it('regenerateSummaries rewrites old fields and keeps titles', async () => {
+    const svc = createMemoryService({ db, nano: leaky([]) });
+    const added = await svc.add({ type: 'note', text });
+    await described(svc, added.id);
+    await db.memories.update(added.id, { title: 'My title', summary: 'Maria Lopez ships', tags: ['#maria'] });
+    expect(await svc.regenerateSummaries()).toBe(1);
+    const m = (await svc.get(added.id))!;
+    expect(JSON.stringify([m.summary, m.tags])).not.toMatch(/maria/i);
+    expect(m.title).toBe('My title');
+  });
+});

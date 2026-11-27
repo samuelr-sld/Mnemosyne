@@ -176,6 +176,9 @@ export interface MemoryService {
   clearInjectionFlag(id: string): Promise<void>;
   remove(id: string): Promise<void>; // deletes the memory and its chunks; registry entries stay so placeholders remain stable
   subscribe(listener: () => void): Unsubscribe; // fires after any change, including background jobs
+  // Contract change 006: rewrites every memory's tags and summary (not its title); resolves with how many were rewritten.
+  // Optional only until the mock has it.
+  regenerateSummaries?(): Promise<number>;
 }
 
 // ---- AskService --------------------------------------------------------------------------------
