@@ -1,4 +1,91 @@
-import type { Detection, MemoryItem, Suggestion } from '@hybrid/contracts';
+import type { Detection, LocalStatus, MemoryItem, MemoryService, Suggestion } from '@hybrid/contracts';
+
+export type MemoryServiceWithRegenerate = MemoryService & {
+  regenerateSummaries?: () => Promise<number>;
+};
+
+export interface RegenerateSummariesState {
+  visible: boolean;
+  enabled: boolean;
+  disabledReason: string | null;
+}
+
+export function hasRegenerateSummaries(memory: MemoryService): boolean {
+  return typeof (memory as MemoryServiceWithRegenerate).regenerateSummaries === 'function';
+}
+
+export function getRegenerateSummariesState(input: {
+  hasMethod: boolean;
+  nanoStatus: LocalStatus | null;
+  memoryCount: number;
+  isLoading: boolean;
+  isRegenerating: boolean;
+}): RegenerateSummariesState {
+  if (!input.hasMethod) {
+    return { visible: false, enabled: false, disabledReason: null };
+  }
+  if (input.isRegenerating) {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Regenerating tags and summaries on-device...',
+    };
+  }
+  if (input.nanoStatus === null) {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Checking on-device Gemini Nano availability...',
+    };
+  }
+  if (input.nanoStatus === 'needs_download') {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason:
+        'Disabled until on-device Gemini Nano is enabled (otherwise only fallback summaries would be written).',
+    };
+  }
+  if (input.nanoStatus === 'downloading') {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Disabled while on-device Gemini Nano is downloading.',
+    };
+  }
+  if (input.nanoStatus === 'unavailable') {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Disabled: on-device Gemini Nano is unavailable on this device.',
+    };
+  }
+  if (input.isLoading) {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Loading local memories...',
+    };
+  }
+  if (input.memoryCount === 0) {
+    return {
+      visible: true,
+      enabled: false,
+      disabledReason: 'Capture a memory first to regenerate summaries.',
+    };
+  }
+  return { visible: true, enabled: true, disabledReason: null };
+}
+
+export function formatRegenerateConfirmCopy(memoryCount: number): string {
+  const noun = memoryCount === 1 ? 'memory' : 'memories';
+  return 'Rewrites tags and summaries of all ' + memoryCount + ' ' + noun + '; titles are kept.';
+}
+
+export function formatRegenerateResultCopy(updatedCount: number): string {
+  const noun = updatedCount === 1 ? 'memory' : 'memories';
+  return 'Updated ' + updatedCount + ' ' + noun;
+}
 
 export type VaultFilter = 'all' | 'full' | 'rules_only' | 'flagged';
 

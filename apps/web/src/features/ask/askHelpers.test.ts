@@ -10,7 +10,9 @@ import {
   formatChatUpdatedAt,
   formatCitationScore,
   getTurnTraceBadge,
+  hasPriorGroundedTurn,
   isChatFullError,
+  isChatOnlyCloudPayload,
   listSavedChats,
   MAX_CHAT_TURNS,
   openSavedChat,
@@ -257,6 +259,47 @@ describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
         answerText: 'Improved cloud answer.',
       })
     ).toBe('Turn 1 improved in cloud (IN_CLOUD). Improved cloud answer.');
+
+    expect(
+      buildAnswerAnnouncement({
+        turnNumber: 3,
+        source: 'ON_DEVICE',
+        citationCount: 0,
+        answeredFromChat: true,
+        answerText: 'Your first question asked about worker config.',
+      })
+    ).toBe(
+      'Turn 3 answered on device (ON_DEVICE), answered from this chat (no notes cited). Your first question asked about worker config.'
+    );
+
+    expect(
+      buildAnswerAnnouncement({
+        turnNumber: 4,
+        source: 'ON_DEVICE',
+        citationCount: 0,
+        answeredFromChat: false,
+        answerText: 'Nothing found in your notes.',
+      })
+    ).toBe('Turn 4 answered on device (ON_DEVICE), 0 cited chunks. Nothing found in your notes.');
+  });
+
+  it('detects chat-only 0-citation turns from grounded history and cloud payload headers', () => {
+    const turns = [
+      { citationCount: 0, flagged: false },
+      { citationCount: 2, flagged: true },
+      { citationCount: 0, flagged: false },
+      { citationCount: 1, flagged: false },
+      { citationCount: 0, flagged: false },
+    ];
+
+    expect(hasPriorGroundedTurn(turns, 0)).toBe(false);
+    expect(hasPriorGroundedTurn(turns, 2)).toBe(false);
+    expect(hasPriorGroundedTurn(turns, 3)).toBe(false);
+    expect(hasPriorGroundedTurn(turns, 4)).toBe(true);
+
+    expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 0)).toBe(true);
+    expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 1)).toBe(false);
+    expect(isChatOnlyCloudPayload('What is my worker port?', 0)).toBe(false);
   });
 
   it('records up to 3 grounded ON_DEVICE/IN_CLOUD turns oldest-first, replaces on Improve, and clears via newConversation', async () => {

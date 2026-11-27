@@ -8,6 +8,10 @@ import {
   countVaultCategories,
   extractSuggestionText,
   filterMemories,
+  formatRegenerateConfirmCopy,
+  formatRegenerateResultCopy,
+  getRegenerateSummariesState,
+  hasRegenerateSummaries,
   partitionSuggestions,
   sortSuggestions,
 } from './vaultDiff';
@@ -304,5 +308,77 @@ describe('Vault soft-tier suggestion helpers and mock MemoryService review flow'
     expect(afterDismissMem?.sanitizedText).toContain('123 Rizal Ave, Makati City');
     expect(afterDismissSugs[1].status).toBe('dismissed');
     unsub();
+  });
+});
+
+describe('Vault Regenerate summaries gating and copy helpers', () => {
+  it('hides action when regenerateSummaries is absent (mock mode) and enables only when Nano is ready with memories', () => {
+    const mockServices = createMockServices();
+    expect(hasRegenerateSummaries(mockServices.memory)).toBe(false);
+    expect(
+      hasRegenerateSummaries({
+        ...mockServices.memory,
+        regenerateSummaries: async () => 2,
+      } as typeof mockServices.memory & { regenerateSummaries: () => Promise<number> })
+    ).toBe(true);
+
+    expect(
+      getRegenerateSummariesState({
+        hasMethod: false,
+        nanoStatus: 'ready',
+        memoryCount: 4,
+        isLoading: false,
+        isRegenerating: false,
+      })
+    ).toEqual({ visible: false, enabled: false, disabledReason: null });
+
+    expect(
+      getRegenerateSummariesState({
+        hasMethod: true,
+        nanoStatus: 'needs_download',
+        memoryCount: 4,
+        isLoading: false,
+        isRegenerating: false,
+      }).enabled
+    ).toBe(false);
+
+    expect(
+      getRegenerateSummariesState({
+        hasMethod: true,
+        nanoStatus: 'unavailable',
+        memoryCount: 4,
+        isLoading: false,
+        isRegenerating: false,
+      }).disabledReason
+    ).toContain('unavailable');
+
+    expect(
+      getRegenerateSummariesState({
+        hasMethod: true,
+        nanoStatus: 'ready',
+        memoryCount: 0,
+        isLoading: false,
+        isRegenerating: false,
+      }).enabled
+    ).toBe(false);
+
+    expect(
+      getRegenerateSummariesState({
+        hasMethod: true,
+        nanoStatus: 'ready',
+        memoryCount: 5,
+        isLoading: false,
+        isRegenerating: false,
+      })
+    ).toEqual({ visible: true, enabled: true, disabledReason: null });
+
+    expect(formatRegenerateConfirmCopy(1)).toBe(
+      'Rewrites tags and summaries of all 1 memory; titles are kept.'
+    );
+    expect(formatRegenerateConfirmCopy(5)).toBe(
+      'Rewrites tags and summaries of all 5 memories; titles are kept.'
+    );
+    expect(formatRegenerateResultCopy(1)).toBe('Updated 1 memory');
+    expect(formatRegenerateResultCopy(5)).toBe('Updated 5 memories');
   });
 });

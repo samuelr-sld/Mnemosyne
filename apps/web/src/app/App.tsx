@@ -269,6 +269,7 @@ export function App() {
               refreshKey={refreshKey}
               initialSelectedId={vaultSelectedMemoryId}
               onConsumeInitialSelection={() => setVaultSelectedMemoryId(null)}
+              onDeviceAI={onDeviceAI}
               onNavigate={navigate}
             />
           )}

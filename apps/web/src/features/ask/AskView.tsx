@@ -24,12 +24,15 @@ import {
   buildAnswerAnnouncement,
   deleteSavedChat,
   getTurnTraceBadge,
+  hasPriorGroundedTurn,
   isChatFullError,
+  isChatOnlyCloudPayload,
   listSavedChats,
   MAX_CHAT_TURNS,
   normalizeAskQuestion,
   openSavedChat,
   readActiveChatId,
+  readAskHistory,
   readAskTurnsLeft,
   readCloudByDefaultPref,
   resolveAskRoute,
@@ -64,11 +67,17 @@ interface AskTurn {
   restoredCitationIds: string[];
   restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
   restoredFlagged?: boolean;
+  hasFlaggedMemory?: boolean;
+  answeredFromChat?: boolean;
   cloudCitations: Citation[];
   cloudResult: EgressResult | null;
 }
 
 function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
+  const meta = chat.turns.map((item) => ({
+    citationCount: item.citationIds.length,
+    flagged: item.flagged,
+  }));
   return chat.turns.map((item, idx) => ({
     id: chat.id + '-turn-' + (idx + 1) + '-' + item.at,
     turnNumber: idx + 1,
@@ -79,6 +88,8 @@ function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
     restoredCitationIds: [...item.citationIds],
     restoredSource: item.source,
     restoredFlagged: item.flagged,
+    hasFlaggedMemory: item.flagged,
+    answeredFromChat: item.citationIds.length === 0 && hasPriorGroundedTurn(meta, idx),
     cloudCitations: [],
     cloudResult: null,
   }));
@@ -89,6 +100,7 @@ interface CloudGateState {
   turnId: string | null;
   question: string;
   citations: Citation[];
+  hasFlaggedMemory?: boolean;
   preview: EgressPreview;
 }
 
@@ -394,10 +406,25 @@ export function AskView({
     setIsAskingLocal(true);
 
     try {
+      const hadPriorHistory =
+        typeof (ask as { history?: unknown }).history === 'function'
+          ? readAskHistory(ask).length > 0
+          : hasPriorGroundedTurn(
+              turns.map((item) => ({
+                citationCount: item.localAnswer
+                  ? item.localAnswer.citations.length
+                  : item.cloudCitations.length > 0
+                    ? item.cloudCitations.length
+                    : item.restoredCitationIds.length,
+                flagged: item.restoredFlagged || item.hasFlaggedMemory,
+              })),
+              turns.length
+            );
       const res = await ask.askLocal(trimmed);
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
       }
+      const answeredFromChat = res.citations.length === 0 && hadPriorHistory;
       const turnNumber = nextTurnNumberRef.current++;
       const newTurn: AskTurn = {
         id: 'turn-' + turnNumber + '-' + Date.now(),
@@ -408,6 +435,7 @@ export function AskView({
         restoredAnswerText: null,
         restoredCitationIds: [],
         restoredSource: null,
+        answeredFromChat,
         cloudCitations: [],
         cloudResult: null,
       };
@@ -420,6 +448,7 @@ export function AskView({
           turnNumber,
           source: res.inference.inferenceSource ?? 'ON_DEVICE',
           citationCount: res.citations.length,
+          answeredFromChat,
           answerText: res.answer,
         })
       );
@@ -512,6 +541,7 @@ export function AskView({
         turnId: null,
         question: trimmed,
         citations,
+        hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
         preview: prepared.preview,
       });
     } catch (err) {
@@ -583,6 +613,7 @@ export function AskView({
         turnId: turn.id,
         question: turn.question,
         citations,
+        hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
         preview: prepared.preview,
       });
     } catch (err) {
@@ -862,6 +893,7 @@ export function AskView({
                     <CitedChunksList
                       citations={turn.localAnswer.citations}
                       memoryById={memoryById}
+                      answeredFromChat={turn.answeredFromChat}
                       onNavigate={onNavigate}
                       onInspectMemory={onInspectMemory}
                     />
@@ -932,6 +964,12 @@ export function AskView({
                         </ul>
                       </div>
                     )}
+
+                    {turn.restoredCitationIds.length === 0 && turn.answeredFromChat && (
+                      <div className="rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+                        Answered from this chat (no notes cited)
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -951,6 +989,15 @@ export function AskView({
                     onInspectMemory={onInspectMemory}
                   />
                 )}
+
+                {turn.localAnswer === null &&
+                  turn.restoredAnswerText === null &&
+                  turn.cloudCitations.length === 0 &&
+                  turn.answeredFromChat && (
+                    <div className="rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+                      Answered from this chat (no notes cited)
+                    </div>
+                  )}
 
                 {turn.cloudResult ? (
                   <TracePanel
@@ -1406,6 +1453,10 @@ export function AskView({
             onLastAskCitationsChange?.(uniqueCitedMemoryIds(approvedGate.citations));
 
             if (approvedGate.mode === 'new_turn') {
+              const answeredFromChat = isChatOnlyCloudPayload(
+                res.log.payload,
+                approvedGate.citations.length
+              );
               const turnNumber = nextTurnNumberRef.current++;
               const newTurn: AskTurn = {
                 id: 'turn-' + turnNumber + '-' + Date.now(),
@@ -1416,6 +1467,8 @@ export function AskView({
                 restoredAnswerText: null,
                 restoredCitationIds: [],
                 restoredSource: null,
+                hasFlaggedMemory: approvedGate.hasFlaggedMemory,
+                answeredFromChat,
                 cloudCitations: approvedGate.citations,
                 cloudResult: res,
               };
@@ -1427,6 +1480,7 @@ export function AskView({
                   turnNumber,
                   source: res.result.inferenceSource ?? 'IN_CLOUD',
                   citationCount: approvedGate.citations.length,
+                  answeredFromChat,
                   answerText: res.answer.text,
                 })
               );
@@ -1436,9 +1490,23 @@ export function AskView({
 
             const targetTurn = turns.find((item) => item.id === approvedGate.turnId);
             setTurns((prev) =>
-              prev.map((item) =>
-                item.id === approvedGate.turnId ? { ...item, cloudResult: res } : item
-              )
+              prev.map((item) => {
+                if (item.id !== approvedGate.turnId) {
+                  return item;
+                }
+                const turnCitedCount =
+                  (item.localAnswer?.citations.length ?? item.cloudCitations.length) ||
+                  item.restoredCitationIds.length;
+                return {
+                  ...item,
+                  cloudResult: res,
+                  hasFlaggedMemory: item.hasFlaggedMemory || approvedGate.hasFlaggedMemory,
+                  answeredFromChat:
+                    turnCitedCount === 0
+                      ? item.answeredFromChat || isChatOnlyCloudPayload(res.log.payload, 0)
+                      : false,
+                };
+              })
             );
             setActiveChatId(readActiveChatId(ask));
             void refreshChats();
