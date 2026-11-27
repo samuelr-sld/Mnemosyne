@@ -9,14 +9,12 @@ import type { AppRoute } from '../../app/router';
 interface OnDeviceAIPanelProps {
   ai: OnDeviceAIState;
   isOffline: boolean;
-  onNewChat: () => void;
   onNavigate: (route: AppRoute) => void;
 }
 
 export function OnDeviceAIPanel({
   ai,
   isOffline,
-  onNewChat,
   onNavigate,
 }: OnDeviceAIPanelProps) {
   const percent = ai.downloadFraction !== null ? formatDownloadPercent(ai.downloadFraction) : null;
@@ -93,13 +91,6 @@ export function OnDeviceAIPanel({
                 Refresh status
               </button>
             ))}
-          <button
-            type="button"
-            onClick={onNewChat}
-            className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-          >
-            New chat
-          </button>
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import type {
   AskAnswer,
+  AskExchange,
   AskService,
   CaptureInput,
   CaptureProgress,
@@ -32,11 +33,41 @@ import { mockSanitized } from '@hybrid/shield/testing';
 import { getMockScenarios, updateMockScenarios } from './scenarios';
 import { createInitialSeedRecords, type SeedMemoryRecord } from './seedData';
 
-export interface MockAskExchange {
-  question: string;
-  answer: string;
-  citationIds: string[];
-  source: 'ON_DEVICE' | 'IN_CLOUD';
+export type MockAskExchange = AskExchange;
+
+export interface MockChatTurn extends AskExchange {
+  at: number;
+  flagged?: boolean;
+}
+
+export interface MockChat {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  turns: MockChatTurn[];
+}
+
+export interface MockChatSummary {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  turnCount: number;
+}
+
+function createChatFullError(): Error {
+  const err = new Error('This chat is full, start a new chat.');
+  err.name = 'ChatFullError';
+  return err;
+}
+
+function makeChatTitle(question: string): string {
+  const singleLine = question.replace(/\s+/g, ' ').trim();
+  if (!singleLine) {
+    return 'Untitled chat';
+  }
+  return singleLine.slice(0, 60);
 }
 
 interface MockSuggestionDef {
@@ -249,20 +280,85 @@ export function createMockServices(): Services {
   const drafts = new Map<string, MockDraft>();
   let nextDraftSeq = 1;
   let nextMemorySeq = records.length + 1;
+  const MAX_CHAT_TURNS = 10;
   const MAX_ASK_HISTORY = 3;
-  let askHistory: MockAskExchange[] = [];
+  const chats = new Map<string, MockChat>();
+  let activeId: string | null = null;
+  let nextChatSeq = 1;
   let conversationEpoch = 0;
+  let lastClock = 0;
 
-  function recordAskExchange(entry: MockAskExchange, epoch: number): void {
-    if (epoch !== conversationEpoch || entry.citationIds.length === 0) {
+  function nextTick(): number {
+    const now = Date.now();
+    lastClock = now > lastClock ? now : lastClock + 1;
+    return lastClock;
+  }
+
+  function getActiveChat(): MockChat | null {
+    return activeId ? (chats.get(activeId) ?? null) : null;
+  }
+
+  function getActiveHistory(): AskExchange[] {
+    const chat = getActiveChat();
+    if (!chat) {
+      return [];
+    }
+    return chat.turns
+      .filter((t) => t.citationIds.length > 0 && !t.flagged)
+      .slice(-MAX_ASK_HISTORY)
+      .map((t) => ({
+        question: t.question,
+        answer: t.answer,
+        citationIds: [...t.citationIds],
+        source: t.source,
+      }));
+  }
+
+  function saveTurn(
+    entry: Omit<MockChatTurn, 'at'>,
+    epoch: number,
+    allowReplace: boolean
+  ): void {
+    if (epoch !== conversationEpoch) {
       return;
     }
-    const existingIdx = askHistory.findIndex((item) => item.question === entry.question);
-    if (existingIdx >= 0) {
-      askHistory = askHistory.map((item, idx) => (idx === existingIdx ? entry : item));
+    const now = nextTick();
+    let chat = getActiveChat();
+    if (!chat) {
+      const id = 'chat-' + nextChatSeq++;
+      chat = {
+        id,
+        title: makeChatTitle(entry.question),
+        createdAt: now,
+        updatedAt: now,
+        turns: [],
+      };
+      chats.set(id, chat);
+      activeId = id;
+    }
+
+    if (allowReplace) {
+      const existingIdx = chat.turns.findIndex((t) => t.question === entry.question);
+      if (existingIdx >= 0) {
+        chat.turns[existingIdx] = {
+          ...entry,
+          citationIds: [...entry.citationIds],
+          at: chat.turns[existingIdx].at,
+        };
+        chat.updatedAt = now;
+        return;
+      }
+    }
+
+    if (chat.turns.length >= MAX_CHAT_TURNS) {
       return;
     }
-    askHistory = [...askHistory, entry].slice(-MAX_ASK_HISTORY);
+    chat.turns.push({
+      ...entry,
+      citationIds: [...entry.citationIds],
+      at: now,
+    });
+    chat.updatedAt = now;
   }
 
   function notifyMemory(): void {
@@ -529,11 +625,15 @@ export function createMockServices(): Services {
       if (status !== 'ready') {
         throw new Error('On-device model is not ready (status: ' + status + ').');
       }
+      if ((getActiveChat()?.turns.length ?? 0) >= MAX_CHAT_TURNS) {
+        throw createChatFullError();
+      }
       const epoch = conversationEpoch;
+      const priorHistory = getActiveHistory();
       const citations = await askImpl.retrieve(question);
       const contextNotice =
-        askHistory.length > 0
-          ? 'Continuing from prior exchange (' + askHistory.length + ' earlier): '
+        priorHistory.length > 0
+          ? 'Continuing from prior exchange (' + priorHistory.length + ' earlier): '
           : '';
       const answer =
         contextNotice +
@@ -543,7 +643,10 @@ export function createMockServices(): Services {
         citations.length +
         ' local chunk(s). Raw text stayed on-device.';
 
-      if (epoch === conversationEpoch && citations.length > 0) {
+      if (epoch === conversationEpoch) {
+        if ((getActiveChat()?.turns.length ?? 0) >= MAX_CHAT_TURNS) {
+          throw createChatFullError();
+        }
         const seenIds = new Set<string>();
         const citationIds: string[] = [];
         for (const c of citations) {
@@ -552,10 +655,7 @@ export function createMockServices(): Services {
             citationIds.push(c.memoryId);
           }
         }
-        recordAskExchange(
-          { question, answer, citationIds, source: 'ON_DEVICE' },
-          epoch
-        );
+        saveTurn({ question, answer, citationIds, source: 'ON_DEVICE' }, epoch, false);
       }
 
       return {
@@ -572,16 +672,60 @@ export function createMockServices(): Services {
 
     newConversation(): void {
       conversationEpoch += 1;
-      askHistory = [];
+      activeId = null;
     },
 
     history(): MockAskExchange[] {
-      return askHistory.map((item) => ({
-        question: item.question,
-        answer: item.answer,
-        citationIds: [...item.citationIds],
-        source: item.source,
-      }));
+      return getActiveHistory();
+    },
+
+    async listChats(): Promise<MockChatSummary[]> {
+      return [...chats.values()]
+        .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
+        .map((c) => ({
+          id: c.id,
+          title: c.title,
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+          turnCount: c.turns.length,
+        }));
+    },
+
+    async openChat(id: string): Promise<MockChat> {
+      const chat = chats.get(id);
+      if (!chat) {
+        throw new Error('Unknown chat: ' + id);
+      }
+      if (id !== activeId) {
+        conversationEpoch += 1;
+        activeId = id;
+      }
+      return {
+        id: chat.id,
+        title: chat.title,
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+        turns: chat.turns.map((t) => ({
+          ...t,
+          citationIds: [...t.citationIds],
+        })),
+      };
+    },
+
+    async deleteChat(id: string): Promise<void> {
+      chats.delete(id);
+      if (activeId === id) {
+        conversationEpoch += 1;
+        activeId = null;
+      }
+    },
+
+    activeChatId(): string | null {
+      return activeId;
+    },
+
+    turnsLeft(): number {
+      return Math.max(0, MAX_CHAT_TURNS - (getActiveChat()?.turns.length ?? 0));
     },
   };
   const ask: AskService = askImpl;
@@ -589,6 +733,14 @@ export function createMockServices(): Services {
   const egress: EgressService = {
     async prepare(req: EgressRequest): Promise<EgressPrepared> {
       const epoch = conversationEpoch;
+      const activeChat = getActiveChat();
+      if (req.purpose === 'cloud_ask' && activeChat && activeChat.turns.length >= MAX_CHAT_TURNS) {
+        const isImprove = activeChat.turns.some((t) => t.question === req.prompt);
+        if (!isImprove) {
+          throw createChatFullError();
+        }
+      }
+
       const flaggedMemoryIds = findUnacknowledgedFlagged(req.memoryIds, req.acknowledgedFlagged);
       if (flaggedMemoryIds.length > 0) {
         return { status: 'blocked', flaggedMemoryIds };
@@ -606,15 +758,16 @@ export function createMockServices(): Services {
       let redactedCount = promptScrub.detections.length;
       const historyPlaceholders: string[] = [];
 
+      const activeHistory = req.purpose === 'cloud_ask' ? getActiveHistory() : [];
       const matchIdx =
         req.purpose === 'cloud_ask'
-          ? askHistory.findIndex((item) => item.question === req.prompt)
+          ? activeHistory.findIndex((item) => item.question === req.prompt)
           : -1;
       const earlierTurns =
         req.purpose === 'cloud_ask'
           ? matchIdx >= 0
-            ? askHistory.slice(0, matchIdx)
-            : askHistory
+            ? activeHistory.slice(0, matchIdx)
+            : activeHistory
           : [];
 
       let historySection = '';
@@ -796,6 +949,16 @@ export function createMockServices(): Services {
         throw new Error('Unknown egress draftId: ' + draftId);
       }
 
+      if (draft.purpose === 'cloud_ask' && draft.epoch === conversationEpoch) {
+        const activeChat = getActiveChat();
+        if (activeChat && activeChat.turns.length >= MAX_CHAT_TURNS) {
+          const isImprove = activeChat.turns.some((t) => t.question === draft.prompt);
+          if (!isImprove) {
+            throw createChatFullError();
+          }
+        }
+      }
+
       const scenarios = getMockScenarios();
       if (scenarios.simulateOffline) {
         throw new Error('Offline: cloud calls are disabled.');
@@ -830,11 +993,7 @@ export function createMockServices(): Services {
       const payload = mockSanitized(draft.currentText);
       drafts.delete(draftId);
 
-      if (
-        draft.purpose === 'cloud_ask' &&
-        !draft.hasAcknowledgedFlagged &&
-        draft.memoryIds.length > 0
-      ) {
+      if (draft.purpose === 'cloud_ask') {
         const seenIds = new Set<string>();
         const citationIds: string[] = [];
         for (const id of draft.memoryIds) {
@@ -843,14 +1002,16 @@ export function createMockServices(): Services {
             citationIds.push(id);
           }
         }
-        recordAskExchange(
+        saveTurn(
           {
             question: draft.prompt,
             answer: baseAnswer,
             citationIds,
             source: 'IN_CLOUD',
+            ...(draft.hasAcknowledgedFlagged ? { flagged: true } : {}),
           },
-          draft.epoch
+          draft.epoch,
+          true
         );
       }
 

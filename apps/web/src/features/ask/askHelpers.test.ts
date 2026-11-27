@@ -5,12 +5,21 @@ import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
   buildAnswerAnnouncement,
   CLOUD_DEFAULT_STORAGE_KEY,
+  deleteSavedChat,
   enrichCitations,
+  formatChatUpdatedAt,
   formatCitationScore,
   getTurnTraceBadge,
+  isChatFullError,
+  listSavedChats,
+  MAX_CHAT_TURNS,
+  openSavedChat,
+  readActiveChatId,
   readAskHistory,
+  readAskTurnsLeft,
   readCloudByDefaultPref,
   resolveAskRoute,
+  sortChatSummariesNewestFirst,
   summarizeAskMemories,
   truncateChunkText,
   uniqueCitedMemoryIds,
@@ -359,5 +368,157 @@ describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
     const zeroCitations = await services.ask.askLocal('Anything left?');
     expect(zeroCitations.citations).toEqual([]);
     expect(readAskHistory(services.ask)).toEqual([]);
+  });
+});
+
+describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)', () => {
+  beforeEach(() => {
+    resetMockScenarios();
+  });
+
+  it('formats updatedAt labels, detects ChatFullError, and sorts summaries newest first', () => {
+    const now = Date.UTC(2026, 10, 27, 12, 0, 0);
+    expect(formatChatUpdatedAt(now - 20_000, now)).toBe('Just now');
+    expect(formatChatUpdatedAt(now - 5 * 60_000, now)).toBe('5m ago');
+    expect(formatChatUpdatedAt(now - 3 * 3_600_000, now)).toBe('3h ago');
+    expect(formatChatUpdatedAt(now - 26 * 3_600_000, now)).toBe('Yesterday');
+
+    const fullErr = new Error('This chat is full, start a new chat.');
+    fullErr.name = 'ChatFullError';
+    expect(isChatFullError(fullErr)).toBe(true);
+    expect(isChatFullError(new Error('Other'))).toBe(false);
+
+    const sorted = sortChatSummariesNewestFirst([
+      { id: 'c1', title: 'Old', createdAt: 10, updatedAt: 100, turnCount: 1 },
+      { id: 'c2', title: 'New', createdAt: 20, updatedAt: 300, turnCount: 2 },
+      { id: 'c3', title: 'Mid', createdAt: 15, updatedAt: 200, turnCount: 1 },
+    ]);
+    expect(sorted.map((c) => c.id)).toEqual(['c2', 'c3', 'c1']);
+  });
+
+  it('creates, lists, opens, deletes saved chats, enforces 10-turn limit, and allows Improve on full chats', async () => {
+    const services = createMockServices();
+    expect(readActiveChatId(services.ask)).toBeNull();
+    expect(readAskTurnsLeft(services.ask, 0)).toBe(MAX_CHAT_TURNS);
+    expect(await listSavedChats(services.ask)).toEqual([]);
+
+    // First answered ask creates a chat with a single-line 60-char title.
+    const longQ =
+      '  What is the   deployment schedule and\nescalation contact for production worker nodes?  ';
+    await services.ask.askLocal(longQ);
+    const firstChatId = readActiveChatId(services.ask);
+    expect(firstChatId).not.toBeNull();
+    expect(readAskTurnsLeft(services.ask, 1)).toBe(9);
+
+    let list = await listSavedChats(services.ask);
+    expect(list).toHaveLength(1);
+    expect(list[0].title.length).toBeLessThanOrEqual(60);
+    expect(list[0].title).not.toContain('\n');
+    expect(list[0].turnCount).toBe(1);
+
+    // Flagged cloud turn is saved in chat turns with flagged:true, excluded from history().
+    const flaggedPrep = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Flagged note check?',
+      memoryIds: ['mem-3'],
+      acknowledgedFlagged: ['mem-3'],
+    });
+    expect(flaggedPrep.status).toBe('ready');
+    if (flaggedPrep.status === 'ready') {
+      await services.egress.approve(flaggedPrep.preview.draftId);
+    }
+    const reopenedFirst = await openSavedChat(services.ask, firstChatId!);
+    expect(reopenedFirst?.turns).toHaveLength(2);
+    expect(reopenedFirst?.turns[1].flagged).toBe(true);
+    expect(readAskHistory(services.ask).map((h) => h.question)).toEqual([longQ]);
+
+    // Improve replaces matching turn in place keeping original timestamp.
+    const originalAt = reopenedFirst!.turns[0].at;
+    const improveFirst = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: longQ,
+      memoryIds: ['mem-1'],
+    });
+    expect(improveFirst.status).toBe('ready');
+    if (improveFirst.status === 'ready') {
+      await services.egress.approve(improveFirst.preview.draftId);
+    }
+    const afterImprove = await openSavedChat(services.ask, firstChatId!);
+    expect(afterImprove?.turns).toHaveLength(2);
+    expect(afterImprove?.turns[0].source).toBe('IN_CLOUD');
+    expect(afterImprove?.turns[0].at).toBe(originalAt);
+
+    // Start a second chat and fill it to 10 turns (with a no-notes turn included).
+    services.ask.newConversation();
+    expect(readActiveChatId(services.ask)).toBeNull();
+    expect(readAskTurnsLeft(services.ask, 0)).toBe(10);
+
+    // Add 10 turns: 9 normal + 1 no-notes cloud ask.
+    const noNotes = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn 1 no notes',
+      memoryIds: [],
+    });
+    if (noNotes.status === 'ready') {
+      await services.egress.approve(noNotes.preview.draftId);
+    }
+    const secondChatId = readActiveChatId(services.ask)!;
+    expect(secondChatId).not.toBeNull();
+    expect(secondChatId).not.toBe(firstChatId);
+
+    // Prepare a gate while 9 turns remain, then fill up to 10 before approving.
+    for (let i = 2; i <= 9; i++) {
+      await services.ask.askLocal('Turn ' + i + ' question?');
+    }
+    expect(readAskTurnsLeft(services.ask, 9)).toBe(1);
+
+    const raceGate = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Race turn 11?',
+      memoryIds: ['mem-1'],
+    });
+    await services.ask.askLocal('Turn 10 question?');
+    expect(readAskTurnsLeft(services.ask, 10)).toBe(0);
+
+    // Full chat rejects askLocal, new egress.prepare, and the pre-full race approve with ChatFullError.
+    await expect(services.ask.askLocal('Turn 11 local?')).rejects.toMatchObject({
+      name: 'ChatFullError',
+    });
+    await expect(
+      services.egress.prepare({
+        purpose: 'cloud_ask',
+        prompt: 'Turn 11 cloud?',
+        memoryIds: ['mem-1'],
+      })
+    ).rejects.toMatchObject({ name: 'ChatFullError' });
+    if (raceGate.status === 'ready') {
+      await expect(services.egress.approve(raceGate.preview.draftId)).rejects.toMatchObject({
+        name: 'ChatFullError',
+      });
+    }
+
+    // Improve with cloud on an existing turn still works on a full 10-turn chat.
+    const improveFull = await services.egress.prepare({
+      purpose: 'cloud_ask',
+      prompt: 'Turn 10 question?',
+      memoryIds: ['mem-1'],
+    });
+    expect(improveFull.status).toBe('ready');
+    if (improveFull.status === 'ready') {
+      await services.egress.approve(improveFull.preview.draftId);
+    }
+    const secondFull = await openSavedChat(services.ask, secondChatId);
+    expect(secondFull?.turns).toHaveLength(10);
+    expect(secondFull?.turns[9].source).toBe('IN_CLOUD');
+
+    // listChats orders newest updated first; unknown openChat rejects; delete active clears activeChatId.
+    list = await listSavedChats(services.ask);
+    expect(list.map((c) => c.id)).toEqual([secondChatId, firstChatId]);
+    await expect(openSavedChat(services.ask, 'chat-does-not-exist')).rejects.toThrow(/Unknown chat/);
+
+    await deleteSavedChat(services.ask, secondChatId);
+    expect(readActiveChatId(services.ask)).toBeNull();
+    expect(readAskTurnsLeft(services.ask, 0)).toBe(10);
+    expect((await listSavedChats(services.ask)).map((c) => c.id)).toEqual([firstChatId]);
   });
 });

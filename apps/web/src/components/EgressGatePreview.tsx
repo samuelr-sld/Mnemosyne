@@ -9,6 +9,7 @@ import type {
 import { PRIVACY_CLAIM } from '../app/branding';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
+import { SafeMarkdown } from './SafeMarkdown';
 import {
   allocateGatePlaceholder,
   applyEgressSuggestionAction,
@@ -20,7 +21,6 @@ import {
   redactTextRange,
   rehydrateGatePlaceholders,
   segmentPayloadPlaceholders,
-  segmentRehydratedText,
   segmentTextWithFindings,
   suggestionDismissKey,
 } from './egressGateHelpers';
@@ -827,8 +827,6 @@ export function EgressResultView({
   previousInference = null,
   citationCount,
 }: EgressResultViewProps) {
-  const answerSegments = segmentRehydratedText(result.answer);
-
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-emerald-500/40 bg-slate-900/80 p-4 text-xs">
@@ -838,24 +836,11 @@ export function EgressResultView({
             log {result.log.id} | {result.log.redactedCount} redacted
           </span>
         </div>
-        <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
-          {answerSegments.map((seg, idx) =>
-            seg.unknownPlaceholder ? (
-              <mark
-                key={idx}
-                title="Unknown placeholder: absent from local entity registry (G5)"
-                className="mx-0.5 inline-flex items-baseline gap-1 rounded border border-amber-400/60 bg-amber-500/20 px-1 py-0.5 font-mono text-xs text-amber-200"
-              >
-                {seg.text}
-                <span className="font-sans text-[10px] font-semibold uppercase text-amber-300">
-                  unknown
-                </span>
-              </mark>
-            ) : (
-              <span key={idx}>{seg.text}</span>
-            )
-          )}
-        </p>
+        <SafeMarkdown
+          text={result.answer.text}
+          unknownPlaceholders={result.answer.unknownPlaceholders}
+          className="mt-2 space-y-2 text-sm text-slate-100"
+        />
         {result.answer.unknownPlaceholders.length > 0 && (
           <div className="mt-3 rounded border border-amber-500/40 bg-amber-950/30 p-2.5 text-amber-200">
             Unknown placeholder(s) returned by model and kept un-hydrated locally (G5):{' '}

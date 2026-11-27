@@ -17,20 +17,30 @@ import type {
 import type { OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
+import { SafeMarkdown } from '../../components/SafeMarkdown';
 import { EgressGatePreview, EgressResultView } from '../../components/EgressGatePreview';
 import { TracePanel } from '../trace/TracePanel';
 import {
   buildAnswerAnnouncement,
+  deleteSavedChat,
   getTurnTraceBadge,
+  isChatFullError,
+  listSavedChats,
+  MAX_CHAT_TURNS,
   normalizeAskQuestion,
-  readAskHistory,
+  openSavedChat,
+  readActiveChatId,
+  readAskTurnsLeft,
   readCloudByDefaultPref,
   resolveAskRoute,
   STARTER_QUESTIONS,
   summarizeAskMemories,
   uniqueCitedMemoryIds,
   writeCloudByDefaultPref,
+  type SavedChat,
+  type SavedChatSummary,
 } from './askHelpers';
+import { ChatListPanel } from './ChatListPanel';
 import { CitedChunksList } from './CitedChunksList';
 import { OnDeviceAIPanel } from './OnDeviceAIPanel';
 
@@ -53,8 +63,25 @@ interface AskTurn {
   restoredAnswerText: string | null;
   restoredCitationIds: string[];
   restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
+  restoredFlagged?: boolean;
   cloudCitations: Citation[];
   cloudResult: EgressResult | null;
+}
+
+function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
+  return chat.turns.map((item, idx) => ({
+    id: chat.id + '-turn-' + (idx + 1) + '-' + item.at,
+    turnNumber: idx + 1,
+    question: item.question,
+    askedAt: item.at,
+    localAnswer: null,
+    restoredAnswerText: item.answer,
+    restoredCitationIds: [...item.citationIds],
+    restoredSource: item.source,
+    restoredFlagged: item.flagged,
+    cloudCitations: [],
+    cloudResult: null,
+  }));
 }
 
 interface CloudGateState {
@@ -92,20 +119,10 @@ export function AskView({
   const [question, setQuestion] = useState(() => initialAskQuery || '');
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [hasLoadedMemories, setHasLoadedMemories] = useState(false);
-  const [turns, setTurns] = useState<AskTurn[]>(() =>
-    readAskHistory(ask).map((item, idx) => ({
-      id: 'history-' + (idx + 1),
-      turnNumber: idx + 1,
-      question: item.question,
-      askedAt: null,
-      localAnswer: null,
-      restoredAnswerText: item.answer,
-      restoredCitationIds: item.citationIds,
-      restoredSource: item.source ?? 'ON_DEVICE',
-      cloudCitations: [],
-      cloudResult: null,
-    }))
-  );
+  const [turns, setTurns] = useState<AskTurn[]>([]);
+  const [chats, setChats] = useState<SavedChatSummary[]>([]);
+  const [isLoadingChats, setIsLoadingChats] = useState(true);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => readActiveChatId(ask));
   const [cloudByDefault, setCloudByDefault] = useState<boolean>(() => readCloudByDefaultPref());
   const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
   const [blockedCloudAsk, setBlockedCloudAsk] = useState<BlockedCloudAskState | null>(null);
@@ -121,7 +138,9 @@ export function AskView({
   const mountedRef = useRef(true);
   const memorySeqRef = useRef(0);
   const askSeqRef = useRef(0);
-  const nextTurnNumberRef = useRef(turns.length + 1);
+  const chatListSeqRef = useRef(0);
+  const chatOpSeqRef = useRef(0);
+  const nextTurnNumberRef = useRef(1);
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -132,6 +151,46 @@ export function AskView({
       mountedRef.current = false;
     };
   }, []);
+
+  const refreshChats = useCallback(async () => {
+    const seq = ++chatListSeqRef.current;
+    try {
+      const next = await listSavedChats(ask);
+      if (!mountedRef.current || seq !== chatListSeqRef.current) {
+        return;
+      }
+      setChats(next);
+      setActiveChatId(readActiveChatId(ask));
+    } catch {
+      // Keep Ask usable if saved-chat listing fails.
+    } finally {
+      if (mountedRef.current && seq === chatListSeqRef.current) {
+        setIsLoadingChats(false);
+      }
+    }
+  }, [ask]);
+
+  useEffect(() => {
+    void refreshChats();
+    const currentId = readActiveChatId(ask);
+    if (!currentId) {
+      return;
+    }
+    const opSeq = ++chatOpSeqRef.current;
+    void openSavedChat(ask, currentId)
+      .then((chat) => {
+        if (!mountedRef.current || opSeq !== chatOpSeqRef.current || !chat) {
+          return;
+        }
+        const mapped = mapSavedChatToTurns(chat);
+        nextTurnNumberRef.current = mapped.length + 1;
+        setTurns(mapped);
+        setActiveChatId(chat.id);
+      })
+      .catch(() => {
+        // Ignore stale active chat restore errors on mount.
+      });
+  }, [ask, refreshChats]);
 
   const latestTurn = turns.length > 0 ? turns[turns.length - 1] : null;
   const latestCloudLogId = latestTurn?.cloudResult?.log.id ?? null;
@@ -205,6 +264,9 @@ export function AskView({
   });
 
   const isBusy = isAskingLocal || isPreparingCloud;
+  const turnsRemaining = readAskTurnsLeft(ask, turns.length);
+  const usedTurns = Math.min(MAX_CHAT_TURNS, Math.max(0, MAX_CHAT_TURNS - turnsRemaining));
+  const isChatFull = turnsRemaining === 0;
 
   function closeActiveCloudGate() {
     setCloudGate((prev) => {
@@ -220,13 +282,7 @@ export function AskView({
     writeCloudByDefaultPref(checked);
   }
 
-  function handleNewChat() {
-    askSeqRef.current++;
-    nextTurnNumberRef.current = 1;
-    closeActiveCloudGate();
-    ask.newConversation();
-    setTurns([]);
-    onLastAskCitationsChange?.([]);
+  function clearPendingAndAlertState() {
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
     setIsAskingLocal(false);
@@ -235,12 +291,94 @@ export function AskView({
     setLastLocalError(null);
     setLastCloudErrorQuestion(null);
     setErrorMsg(null);
-    setLiveAnnouncement('Conversation cleared. Started a new chat.');
+  }
+
+  function handleNewChat() {
+    askSeqRef.current++;
+    chatOpSeqRef.current++;
+    nextTurnNumberRef.current = 1;
+    closeActiveCloudGate();
+    ask.newConversation();
+    setTurns([]);
+    setActiveChatId(null);
+    onLastAskCitationsChange?.([]);
+    clearPendingAndAlertState();
+    void refreshChats();
+    setLiveAnnouncement('Started a new chat.');
     questionInputRef.current?.focus();
+  }
+
+  async function handleOpenChat(id: string) {
+    const opSeq = ++chatOpSeqRef.current;
+    askSeqRef.current++;
+    closeActiveCloudGate();
+    clearPendingAndAlertState();
+
+    try {
+      const chat = await openSavedChat(ask, id);
+      if (!mountedRef.current || opSeq !== chatOpSeqRef.current || !chat) {
+        return;
+      }
+      const mapped = mapSavedChatToTurns(chat);
+      nextTurnNumberRef.current = mapped.length + 1;
+      setTurns(mapped);
+      setActiveChatId(chat.id);
+      const lastCitations = mapped[mapped.length - 1]?.restoredCitationIds ?? [];
+      onLastAskCitationsChange?.(lastCitations);
+      void refreshChats();
+      setLiveAnnouncement(
+        'Opened chat ' +
+          (chat.title || 'Untitled chat') +
+          ', ' +
+          mapped.length +
+          ' of ' +
+          MAX_CHAT_TURNS +
+          ' turns.'
+      );
+    } catch (err) {
+      if (!mountedRef.current || opSeq !== chatOpSeqRef.current) {
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to open saved chat.');
+    }
+  }
+
+  async function handleDeleteChat(id: string) {
+    const opSeq = ++chatOpSeqRef.current;
+    const wasActive = id === activeChatId || id === readActiveChatId(ask);
+    if (wasActive) {
+      askSeqRef.current++;
+      nextTurnNumberRef.current = 1;
+      closeActiveCloudGate();
+      setTurns([]);
+      setActiveChatId(null);
+      onLastAskCitationsChange?.([]);
+      clearPendingAndAlertState();
+    }
+
+    try {
+      await deleteSavedChat(ask, id);
+      if (!mountedRef.current || opSeq !== chatOpSeqRef.current) {
+        return;
+      }
+      await refreshChats();
+      setLiveAnnouncement(
+        wasActive ? 'Deleted active chat. Started a new chat.' : 'Deleted saved chat.'
+      );
+    } catch (err) {
+      if (!mountedRef.current || opSeq !== chatOpSeqRef.current) {
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete saved chat.');
+    }
   }
 
   async function runLocalAsk(questionOverride?: string) {
     if (isBusy) {
+      return;
+    }
+    if (isChatFull) {
+      setErrorMsg('This chat is full. Start a new chat.');
       return;
     }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
@@ -251,11 +389,7 @@ export function AskView({
 
     const seq = ++askSeqRef.current;
     closeActiveCloudGate();
-    setErrorMsg(null);
-    setLastLocalError(null);
-    setLastCloudErrorQuestion(null);
-    setBlockedCloudAsk(null);
-    setCloudFlagAckChecked(false);
+    clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setIsAskingLocal(true);
 
@@ -278,6 +412,8 @@ export function AskView({
         cloudResult: null,
       };
       setTurns((prev) => [...prev, newTurn]);
+      setActiveChatId(readActiveChatId(ask));
+      void refreshChats();
       onLastAskCitationsChange?.(uniqueCitedMemoryIds(res.citations));
       setLiveAnnouncement(
         buildAnswerAnnouncement({
@@ -292,9 +428,15 @@ export function AskView({
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
       }
-      const message = err instanceof Error ? err.message : 'Local Ask failed.';
-      setErrorMsg(message);
-      setLastLocalError({ question: trimmed, message });
+      if (isChatFullError(err)) {
+        setErrorMsg('This chat is full. Start a new chat.');
+        setLastLocalError(null);
+        void refreshChats();
+      } else {
+        const message = err instanceof Error ? err.message : 'Local Ask failed.';
+        setErrorMsg(message);
+        setLastLocalError({ question: trimmed, message });
+      }
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
         setIsAskingLocal(false);
@@ -312,6 +454,10 @@ export function AskView({
     if (isBusy) {
       return;
     }
+    if (isChatFull) {
+      setErrorMsg('This chat is full. Start a new chat.');
+      return;
+    }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
     if (!trimmed) {
       setErrorMsg('Enter a question before asking.');
@@ -320,10 +466,7 @@ export function AskView({
 
     const seq = ++askSeqRef.current;
     closeActiveCloudGate();
-    setErrorMsg(null);
-    setLastCloudErrorQuestion(null);
-    setBlockedCloudAsk(null);
-    setCloudFlagAckChecked(false);
+    clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setIsPreparingCloud(true);
 
@@ -375,8 +518,14 @@ export function AskView({
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
       }
-      setLastCloudErrorQuestion(trimmed);
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to prepare Cloud Ask gate.');
+      if (isChatFullError(err)) {
+        setErrorMsg('This chat is full. Start a new chat.');
+        setLastCloudErrorQuestion(null);
+        void refreshChats();
+      } else {
+        setLastCloudErrorQuestion(trimmed);
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to prepare Cloud Ask gate.');
+      }
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
         setIsPreparingCloud(false);
@@ -395,15 +544,15 @@ export function AskView({
     }
     const seq = ++askSeqRef.current;
     const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
-    const fallbackMemoryIds =
+    const rawFallbackIds =
       citations.length > 0 ? uniqueCitedMemoryIds(citations) : turn.restoredCitationIds;
+    const fallbackMemoryIds = hasLoadedMemories
+      ? rawFallbackIds.filter((id) => memoryById.has(id))
+      : rawFallbackIds;
     const memoryIds = memoryIdsOverride ?? fallbackMemoryIds;
 
     closeActiveCloudGate();
-    setErrorMsg(null);
-    setLastCloudErrorQuestion(null);
-    setBlockedCloudAsk(null);
-    setCloudFlagAckChecked(false);
+    clearPendingAndAlertState();
     setIsPreparingCloud(true);
 
     try {
@@ -449,7 +598,7 @@ export function AskView({
   }
 
   function submitCurrentQuestion() {
-    if (isBusy || routeTarget === 'checking') {
+    if (isBusy || isChatFull || routeTarget === 'checking') {
       return;
     }
     if (routeTarget === 'local' || routeTarget === 'local_fallback') {
@@ -521,38 +670,40 @@ export function AskView({
         {liveAnnouncement}
       </div>
 
-      <OnDeviceAIPanel
-        ai={onDeviceAI}
-        isOffline={isOffline}
-        onNewChat={handleNewChat}
-        onNavigate={onNavigate}
-      />
+      <OnDeviceAIPanel ai={onDeviceAI} isOffline={isOffline} onNavigate={onNavigate} />
 
-      <section
-        aria-label="Conversation thread"
-        className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <h3 className="text-sm font-semibold text-slate-100">Conversation</h3>
-            <span className="text-[11px] text-slate-400">
-              {turns.length === 0
-                ? 'Carries up to the last 3 grounded exchanges'
-                : turns.length +
-                  ' turn' +
-                  (turns.length === 1 ? '' : 's') +
-                  ' | Carries up to the last 3 grounded exchanges'}
-            </span>
-          </div>
-          <button
-            type="button"
-            aria-label="New chat, clear conversation thread"
-            onClick={handleNewChat}
-            className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+        <ChatListPanel
+          chats={chats}
+          activeChatId={activeChatId}
+          isLoading={isLoadingChats}
+          onNewChat={handleNewChat}
+          onSelectChat={(id) => void handleOpenChat(id)}
+          onDeleteChat={(id) => void handleDeleteChat(id)}
+        />
+
+        <div className="min-w-0 space-y-4">
+          <section
+            aria-label="Conversation thread"
+            className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4"
           >
-            New chat
-          </button>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h3 className="text-sm font-semibold text-slate-100">Conversation</h3>
+                <span
+                  className={
+                    isChatFull
+                      ? 'rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-300'
+                      : 'rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300'
+                  }
+                >
+                  {usedTurns} of {MAX_CHAT_TURNS} turns
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Model reads last 3 grounded exchanges
+              </span>
+            </div>
 
         <div
           ref={threadScrollRef}
@@ -701,14 +852,22 @@ export function AskView({
                 {!turn.localAnswer && turn.restoredAnswerText !== null && (
                   <div className="space-y-3">
                     <div>
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                        {turn.restoredSource === 'IN_CLOUD'
-                          ? 'Cloud Answer (Session History)'
-                          : 'On-Device Answer'}
-                      </h4>
-                      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
-                        {turn.restoredAnswerText}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          {turn.restoredSource === 'IN_CLOUD'
+                            ? 'Cloud Answer (Saved Chat)'
+                            : 'On-Device Answer'}
+                        </h4>
+                        {turn.restoredFlagged && (
+                          <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-300">
+                            Acknowledged flagged
+                          </span>
+                        )}
+                      </div>
+                      <SafeMarkdown
+                        text={turn.restoredAnswerText}
+                        className="mt-2 space-y-2 text-sm text-slate-100"
+                      />
                     </div>
 
                     {turn.restoredCitationIds.length > 0 && (
@@ -729,23 +888,25 @@ export function AskView({
                                     [{idx + 1}]
                                   </span>
                                   <span className="font-medium text-slate-100">
-                                    {mem?.title ?? memId}
+                                    {mem ? mem.title : 'Deleted memory'}
                                   </span>
                                   <span className="font-mono text-[11px] text-slate-400">
                                     {memId}
                                   </span>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onInspectMemory
-                                      ? onInspectMemory(memId)
-                                      : onNavigate('vault')
-                                  }
-                                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
-                                >
-                                  Inspect in Vault
-                                </button>
+                                {mem && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onInspectMemory
+                                        ? onInspectMemory(memId)
+                                        : onNavigate('vault')
+                                    }
+                                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
+                                  >
+                                    Inspect in Vault
+                                  </button>
+                                )}
                               </li>
                             );
                           })}
@@ -988,6 +1149,22 @@ export function AskView({
         </section>
       )}
 
+      {isChatFull && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-200"
+        >
+          <span>This chat is full. Start a new chat</span>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+          >
+            Start a new chat
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
@@ -1032,11 +1209,15 @@ export function AskView({
           id="ask-question-input"
           ref={questionInputRef}
           rows={2}
-          disabled={isBusy}
+          disabled={isBusy || isChatFull}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={handleQuestionKeyDown}
-          placeholder="Ask a question about your local memories..."
+          placeholder={
+            isChatFull
+              ? 'This chat is full. Start a new chat to keep asking.'
+              : 'Ask a question about your local memories...'
+          }
           className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
         />
 
@@ -1072,7 +1253,7 @@ export function AskView({
               <>
                 <button
                   type="submit"
-                  disabled={isBusy}
+                  disabled={isBusy || isChatFull}
                   className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   {isAskingLocal
@@ -1093,7 +1274,7 @@ export function AskView({
               <>
                 <button
                   type="submit"
-                  disabled={isBusy}
+                  disabled={isBusy || isChatFull}
                   className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                 >
                   {isPreparingCloud ? 'Preparing Egress Gate...' : 'Ask with cloud'}
@@ -1201,6 +1382,8 @@ export function AskView({
                 cloudResult: res,
               };
               setTurns((prev) => [...prev, newTurn]);
+              setActiveChatId(readActiveChatId(ask));
+              void refreshChats();
               setLiveAnnouncement(
                 buildAnswerAnnouncement({
                   turnNumber,
@@ -1219,6 +1402,8 @@ export function AskView({
                 item.id === approvedGate.turnId ? { ...item, cloudResult: res } : item
               )
             );
+            setActiveChatId(readActiveChatId(ask));
+            void refreshChats();
             setLiveAnnouncement(
               buildAnswerAnnouncement({
                 turnNumber: targetTurn?.turnNumber ?? turns.length,
@@ -1232,6 +1417,8 @@ export function AskView({
           onCancel={() => setCloudGate(null)}
         />
       )}
+        </div>
+      </div>
     </div>
   );
 }
