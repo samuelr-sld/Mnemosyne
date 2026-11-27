@@ -3,6 +3,7 @@ import { mintSanitized, redact } from '@hybrid/shield';
 import type { StoredMemory } from './db';
 import { ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
 import { parseFile, parseLink } from './parsers';
+import { fallbackSummary, hideValues } from './summary';
 
 // Real MemoryService over Dexie (P1-BE-06). Parsers live in parsers.ts (P1-BE-03).
 
@@ -14,7 +15,7 @@ const TITLE_SCHEMA = {
 const TITLE_BUDGET_CHARS = 3000; // ~750 tokens at 4 chars/token, far below the 9216-token window
 
 // addCaptured is outside the contract: only the inbox uses it, because CaptureInput has no provenance or extension types.
-export type RealMemoryService = MemoryService & {
+export type RealMemoryService = Required<MemoryService> & {
   addCaptured(input: IngestInput, committed: () => Promise<void>): Promise<MemoryItem>;
 };
 
@@ -26,33 +27,45 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
 
   // Background job: title, tags and summary from the SANITIZED text, on device only. Routing table 8 allows a cloud
   // fallback here, but invariant 5 says cloud-bound text needs the Egress gate, so this never reaches the cloud.
-  // Pending soft suggestions are still visible in that text, so these local-only fields can repeat a name: docs/known-limits.md.
-  async function titleJob(id: string, sanitized: string, keepTitle = false) {
-    try {
-      const parsed = JSON.parse(await nano(
-        'Give a short title (max 8 words), up to 5 lowercase tags and a one sentence summary of this note. ' +
-        `Keep any [PLACEHOLDER] tokens as they are.\n\n${sanitized.slice(0, TITLE_BUDGET_CHARS)}`,
-        TITLE_SCHEMA,
-      )) as { title?: unknown; tags?: unknown; summary?: unknown };
-      const patch: Partial<MemoryItem> = {};
-      if (!keepTitle && typeof parsed.title === 'string' && parsed.title.trim()) patch.title = parsed.title.trim().slice(0, 80);
-      if (Array.isArray(parsed.tags)) patch.tags = parsed.tags.filter((t): t is string => typeof t === 'string').slice(0, 5);
-      if (typeof parsed.summary === 'string') patch.summary = parsed.summary.trim();
-      await db.memories.update(id, patch);
-      notify();
-    } catch {
-      // Nano unavailable or bad output: the first-line title stays.
+  // Soft values are hidden first (see summary.ts). A rules-only memory never reaches the model: its names are unknown.
+  async function describeMemory(id: string, keepTitle: boolean): Promise<boolean> {
+    const row = await db.memories.get(id);
+    if (!row) return false;
+    const patch: Partial<MemoryItem> = fallbackSummary(row.type, row.sanitizedText);
+    if (row.protection === 'full') {
+      try {
+        // Dismissed suggestions stay: the user said they are not private. The registry covers values accepted elsewhere.
+        const hidden = [...(row.suggestions ?? []).filter((s) => s.status !== 'dismissed'), ...(await db.entities.toArray())];
+        const parsed = JSON.parse(await nano(
+          'Give a short title (max 8 words), up to 5 lowercase tags and a one sentence summary of this note. ' +
+          `Keep any [PLACEHOLDER] tokens as they are.\n\n${hideValues(row.sanitizedText, hidden).slice(0, TITLE_BUDGET_CHARS)}`,
+          TITLE_SCHEMA,
+        )) as { title?: unknown; tags?: unknown; summary?: unknown } | null;
+        if (!keepTitle && typeof parsed?.title === 'string' && parsed.title.trim()) patch.title = hideValues(parsed.title.trim(), hidden).slice(0, 80);
+        if (typeof parsed?.summary === 'string' && parsed.summary.trim()) patch.summary = hideValues(parsed.summary.trim(), hidden);
+        if (Array.isArray(parsed?.tags)) {
+          // A tag that held a hidden value is dropped, not reworded.
+          patch.tags = parsed.tags.filter((t): t is string => typeof t === 'string' && hideValues(t, hidden) === t).slice(0, 5);
+        }
+      } catch {
+        // Nano unavailable or bad output: the fallback and the first-line title stay.
+      }
     }
+    await db.memories.update(id, patch);
+    notify();
+    return true;
   }
+  const describeLater = (id: string, keepTitle: boolean) =>
+    void describeMemory(id, keepTitle).catch((e: Error) => console.warn('summary not saved: ' + e.name));
 
-  // Ingests, runs committed() (the inbox ack) once the memory is in Dexie, then tells subscribers and starts the title job.
+  // Ingests, runs committed() (the inbox ack) once the memory is in Dexie, then tells subscribers and starts the summary job.
   async function store(input: IngestInput, onProgress?: (p: CaptureProgress) => void, committed?: () => Promise<void>, keepTitle?: boolean) {
-    const { memory, nano: n } = await ingest({ db, nano, embed }, input, onProgress);
+    const { memory } = await ingest({ db, nano, embed }, input, onProgress);
     try {
       await committed?.();
     } finally {
       notify();
-      if (n.available) void titleJob(memory.id, memory.sanitizedText, keepTitle);
+      describeLater(memory.id, !!keepTitle);
     }
     return toItem(memory);
   }
@@ -66,6 +79,13 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
       // Notes and code are used as typed; links are saved as given and never fetched (CORS, spec 4.2); files go through parsers.ts.
       const { text, title } = 'file' in input ? await parseFile(input) : input.type === 'link' ? parseLink(input) : input;
       return store({ type: input.type, title, text, provenance }, onProgress);
+    },
+    // Contract change 006: rewrites the tags and summary of every stored memory; titles are left alone. One at a time,
+    // because Nano runs on the main thread.
+    async regenerateSummaries() {
+      let done = 0;
+      for (const id of await db.memories.toCollection().primaryKeys()) if (await describeMemory(id, true)) done++;
+      return done;
     },
     async list() {
       return (await db.memories.orderBy('createdAt').reverse().toArray()).map(toItem);
