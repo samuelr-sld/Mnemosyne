@@ -20,7 +20,10 @@ import { useServices } from '../../app/services';
 import { EgressGatePreview, EgressResultView } from '../../components/EgressGatePreview';
 import { TracePanel } from '../trace/TracePanel';
 import {
+  buildAnswerAnnouncement,
+  getTurnTraceBadge,
   normalizeAskQuestion,
+  readAskHistory,
   readCloudByDefaultPref,
   resolveAskRoute,
   STARTER_QUESTIONS,
@@ -45,8 +48,11 @@ interface AskTurn {
   id: string;
   turnNumber: number;
   question: string;
-  askedAt: number;
+  askedAt: number | null;
   localAnswer: AskAnswer | null;
+  restoredAnswerText: string | null;
+  restoredCitationIds: string[];
+  restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
   cloudCitations: Citation[];
   cloudResult: EgressResult | null;
 }
@@ -86,7 +92,20 @@ export function AskView({
   const [question, setQuestion] = useState(() => initialAskQuery || '');
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [hasLoadedMemories, setHasLoadedMemories] = useState(false);
-  const [turns, setTurns] = useState<AskTurn[]>([]);
+  const [turns, setTurns] = useState<AskTurn[]>(() =>
+    readAskHistory(ask).map((item, idx) => ({
+      id: 'history-' + (idx + 1),
+      turnNumber: idx + 1,
+      question: item.question,
+      askedAt: null,
+      localAnswer: null,
+      restoredAnswerText: item.answer,
+      restoredCitationIds: item.citationIds,
+      restoredSource: item.source ?? 'ON_DEVICE',
+      cloudCitations: [],
+      cloudResult: null,
+    }))
+  );
   const [cloudByDefault, setCloudByDefault] = useState<boolean>(() => readCloudByDefaultPref());
   const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
   const [blockedCloudAsk, setBlockedCloudAsk] = useState<BlockedCloudAskState | null>(null);
@@ -97,11 +116,15 @@ export function AskView({
   const [lastLocalError, setLastLocalError] = useState<LocalAskErrorState | null>(null);
   const [lastCloudErrorQuestion, setLastCloudErrorQuestion] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
   const mountedRef = useRef(true);
   const memorySeqRef = useRef(0);
   const askSeqRef = useRef(0);
-  const nextTurnNumberRef = useRef(1);
+  const nextTurnNumberRef = useRef(turns.length + 1);
+  const threadScrollRef = useRef<HTMLDivElement | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -109,6 +132,28 @@ export function AskView({
       mountedRef.current = false;
     };
   }, []);
+
+  const latestTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+  const latestCloudLogId = latestTurn?.cloudResult?.log.id ?? null;
+
+  useEffect(() => {
+    if (turns.length === 0 && !pendingQuestion) {
+      return;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const endEl = threadEndRef.current;
+    if (endEl && typeof endEl.scrollIntoView === 'function') {
+      endEl.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth',
+        block: 'end',
+      });
+    } else if (threadScrollRef.current) {
+      threadScrollRef.current.scrollTop = threadScrollRef.current.scrollHeight;
+    }
+  }, [turns.length, latestCloudLogId, pendingQuestion]);
 
   const loadMemories = useCallback(async () => {
     const seq = ++memorySeqRef.current;
@@ -190,6 +235,8 @@ export function AskView({
     setLastLocalError(null);
     setLastCloudErrorQuestion(null);
     setErrorMsg(null);
+    setLiveAnnouncement('Conversation cleared. Started a new chat.');
+    questionInputRef.current?.focus();
   }
 
   async function runLocalAsk(questionOverride?: string) {
@@ -224,11 +271,22 @@ export function AskView({
         question: trimmed,
         askedAt: Date.now(),
         localAnswer: res,
+        restoredAnswerText: null,
+        restoredCitationIds: [],
+        restoredSource: null,
         cloudCitations: [],
         cloudResult: null,
       };
-      setTurns((prev) => [newTurn, ...prev]);
+      setTurns((prev) => [...prev, newTurn]);
       onLastAskCitationsChange?.(uniqueCitedMemoryIds(res.citations));
+      setLiveAnnouncement(
+        buildAnswerAnnouncement({
+          turnNumber,
+          source: res.inference.inferenceSource ?? 'ON_DEVICE',
+          citationCount: res.citations.length,
+          answerText: res.answer,
+        })
+      );
       setQuestion('');
     } catch (err) {
       if (!mountedRef.current || seq !== askSeqRef.current) {
@@ -337,7 +395,9 @@ export function AskView({
     }
     const seq = ++askSeqRef.current;
     const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
-    const memoryIds = memoryIdsOverride ?? uniqueCitedMemoryIds(citations);
+    const fallbackMemoryIds =
+      citations.length > 0 ? uniqueCitedMemoryIds(citations) : turn.restoredCitationIds;
+    const memoryIds = memoryIdsOverride ?? fallbackMemoryIds;
 
     closeActiveCloudGate();
     setErrorMsg(null);
@@ -457,6 +517,10 @@ export function AskView({
 
   return (
     <div className="space-y-6">
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {liveAnnouncement}
+      </div>
+
       <OnDeviceAIPanel
         ai={onDeviceAI}
         isOffline={isOffline}
@@ -464,218 +528,325 @@ export function AskView({
         onNavigate={onNavigate}
       />
 
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
+      <section
+        aria-label="Conversation thread"
+        className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-slate-300">Question</span>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-            <span>
-              {memorySummary.eligibleCount} eligible local memor
-              {memorySummary.eligibleCount === 1 ? 'y' : 'ies'}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h3 className="text-sm font-semibold text-slate-100">Conversation</h3>
+            <span className="text-[11px] text-slate-400">
+              {turns.length === 0
+                ? 'Carries up to the last 3 grounded exchanges'
+                : turns.length +
+                  ' turn' +
+                  (turns.length === 1 ? '' : 's') +
+                  ' | Carries up to the last 3 grounded exchanges'}
             </span>
-            {memorySummary.flaggedCount > 0 && (
-              <>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('vault')}
-                  className="text-rose-300 hover:underline"
-                >
-                  {memorySummary.flaggedCount} flagged excluded
-                </button>
-              </>
-            )}
-            {memorySummary.totalCount === 0 && (
-              <>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('capture')}
-                  className="text-sky-300 hover:underline"
-                >
-                  Capture a memory
-                </button>
-              </>
-            )}
           </div>
+          <button
+            type="button"
+            aria-label="New chat, clear conversation thread"
+            onClick={handleNewChat}
+            className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            New chat
+          </button>
         </div>
 
-        <label className="block text-xs">
-          <span className="sr-only">Question</span>
-          <textarea
-            rows={2}
-            disabled={isBusy}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={handleQuestionKeyDown}
-            placeholder="Ask a question about your local memories..."
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
-          />
-        </label>
+        <div
+          ref={threadScrollRef}
+          role="region"
+          aria-label="Conversation messages"
+          tabIndex={0}
+          className="max-h-[60vh] space-y-4 overflow-y-auto pr-1 focus:outline-none focus:ring-2 focus:ring-sky-500/60"
+        >
+          {turns.length === 0 && !isBusy && !lastLocalError && (
+            <div className="space-y-4">
+              {hasLoadedMemories && memorySummary.totalCount === 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+                  <span>
+                    Your local Vault is empty. Capture a note, code snippet, text file, or link
+                    first so Ask can retrieve and cite your local chunks, or ask a question directly
+                    through the Egress Gate.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('capture')}
+                    className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-slate-700"
+                  >
+                    Open Capture
+                  </button>
+                </div>
+              )}
 
-        {turns.length === 0 && !isBusy && memorySummary.eligibleCount > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] text-slate-400">Try:</span>
-            {STARTER_QUESTIONS.map((starter) => (
-              <button
-                key={starter}
-                type="button"
-                onClick={() => setQuestion(starter)}
-                className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:border-slate-600 hover:bg-slate-800"
-              >
-                {starter}
-              </button>
-            ))}
-          </div>
-        )}
+              {memorySummary.eligibleCount > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-[11px] text-slate-400">Try:</span>
+                  {STARTER_QUESTIONS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => {
+                        setQuestion(starter);
+                        questionInputRef.current?.focus();
+                      }}
+                      className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:border-slate-600 hover:bg-slate-800"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-        {hasLoadedMemories &&
-          turns.length === 0 &&
-          !isBusy &&
-          memorySummary.totalCount === 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
-              <span>
-                Your local Vault is empty. Capture a note, code snippet, text file, or link first so
-                Ask can retrieve and cite your local chunks, or ask a question directly through the
-                Egress Gate.
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigate('capture')}
-                className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-slate-700"
-              >
-                Open Capture
-              </button>
+              <TracePanel inference={null} status="idle" isOffline={isOffline} />
             </div>
           )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs">
-          <label className="flex items-center gap-2 text-slate-200">
-            <input
-              type="checkbox"
-              checked={cloudByDefault}
-              disabled={isBusy}
-              onChange={(e) => handleToggleCloudDefault(e.target.checked)}
-            />
-            <span>Use cloud answers by default</span>
-          </label>
-          <span className="text-[11px] text-slate-400">
-            Off by default (Nano-first). Cloud answers always scrub locally and open the Egress
-            Gate, falling back to Nano when offline.
-          </span>
-        </div>
+          {turns.map((turn) => {
+            const citedCount = turn.localAnswer
+              ? turn.localAnswer.citations.length
+              : turn.cloudCitations.length > 0
+                ? turn.cloudCitations.length
+                : turn.restoredCitationIds.length;
+            const traceBadge = getTurnTraceBadge({
+              localInference: turn.localAnswer?.inference ?? null,
+              cloudInference: turn.cloudResult?.result ?? null,
+              restoredSource: turn.restoredSource,
+            });
+            const badgeClass =
+              traceBadge?.tone === 'hybrid'
+                ? 'rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-sky-200'
+                : traceBadge?.tone === 'cloud'
+                  ? 'rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-sky-300'
+                  : 'rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300';
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {routeTarget === 'checking' && (
-              <button
-                type="button"
-                disabled
-                className="rounded-md border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-300 opacity-60"
+            return (
+              <article
+                key={turn.id}
+                aria-label={'Ask turn ' + turn.turnNumber}
+                className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
               >
-                Checking on-device AI...
-              </button>
-            )}
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                        Turn #{turn.turnNumber}
+                      </span>
+                      {turn.askedAt !== null && (
+                        <span>{new Date(turn.askedAt).toLocaleTimeString()}</span>
+                      )}
+                      {traceBadge && (
+                        <span
+                          aria-label={'Trace source: ' + traceBadge.label}
+                          className={badgeClass}
+                        >
+                          {traceBadge.label}
+                          {traceBadge.latencySummary ? ' | ' + traceBadge.latencySummary : ''}
+                        </span>
+                      )}
+                      {turn.localAnswer === null && turn.restoredAnswerText === null && (
+                        <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                          Cloud Ask (Egress gated)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-medium text-slate-100">{turn.question}</p>
+                  </div>
 
-            {(routeTarget === 'local' || routeTarget === 'local_fallback') && (
-              <>
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {isAskingLocal
-                    ? 'Asking on-device...'
-                    : routeTarget === 'local_fallback'
-                      ? 'Ask on-device (offline fallback)'
-                      : 'Ask on-device'}
-                </button>
-                {routeTarget === 'local_fallback' && (
-                  <span className="text-xs text-amber-300">
-                    Offline: cloud-by-default is falling back to local Gemini Nano.
-                  </span>
-                )}
-              </>
-            )}
-
-            {routeTarget === 'cloud' && (
-              <>
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-                >
-                  {isPreparingCloud ? 'Preparing Egress Gate...' : 'Ask with cloud'}
-                </button>
-
-                {onDeviceAI.status === 'needs_download' && (
-                  <button
-                    type="button"
-                    disabled={onDeviceAI.isEnabling || isBusy}
-                    onClick={() => void onDeviceAI.enableLocal()}
-                    className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-                  >
-                    Enable on-device AI
-                  </button>
-                )}
-
-                {onDeviceAI.status === 'unavailable' && (
-                  <span className="text-xs text-slate-400">
-                    Local Ask is unavailable on this device. Your question and retrieved chunks are
-                    scrubbed locally and opened in the Egress Gate before anything leaves.
-                  </span>
-                )}
-
-                {onDeviceAI.status === 'downloading' && (
-                  <span className="text-xs text-slate-400">
-                    On-device AI is downloading. You can use Ask with cloud through the Egress Gate
-                    in the meantime.
-                  </span>
-                )}
-
-                {isOffline && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-amber-200">
-                    <span>
-                      Offline: Cloud Ask needs an internet connection, while offline Ask needs
-                      on-device Gemini Nano.
-                    </span>
-                    {onDeviceAI.status === 'needs_download' && (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {citedCount > 0 && (
                       <button
                         type="button"
-                        disabled={onDeviceAI.isEnabling || isBusy}
-                        onClick={() => void onDeviceAI.enableLocal()}
-                        className="rounded border border-amber-400/50 bg-amber-900/40 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+                        onClick={() => onNavigate('constellation')}
+                        className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
                       >
-                        Enable on-device AI
+                        View in Constellation
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => onNavigate('vault')}
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                      disabled={isBusy}
+                      onClick={() => void handleImproveWithCloud(turn)}
+                      className="rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
                     >
-                      Open Vault
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('synthesize')}
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
-                    >
-                      Safe Copy
+                      {turn.cloudResult
+                        ? 'Re-run with cloud'
+                        : turn.localAnswer ||
+                            (turn.restoredAnswerText !== null && turn.restoredSource !== 'IN_CLOUD')
+                          ? 'Improve with cloud'
+                          : 'Ask cloud again'}
                     </button>
                   </div>
-                )}
-              </>
-            )}
-          </div>
+                </div>
 
-          <span className="text-[11px] text-slate-500">
-            Enter to submit, Shift+Enter for newline
-          </span>
+                {turn.localAnswer && (
+                  <div>
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      On-Device Answer
+                    </h4>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
+                      {turn.localAnswer.answer}
+                    </p>
+
+                    <CitedChunksList
+                      citations={turn.localAnswer.citations}
+                      memoryById={memoryById}
+                      onNavigate={onNavigate}
+                      onInspectMemory={onInspectMemory}
+                    />
+                  </div>
+                )}
+
+                {!turn.localAnswer && turn.restoredAnswerText !== null && (
+                  <div className="space-y-3">
+                    <div>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        {turn.restoredSource === 'IN_CLOUD'
+                          ? 'Cloud Answer (Session History)'
+                          : 'On-Device Answer'}
+                      </h4>
+                      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
+                        {turn.restoredAnswerText}
+                      </p>
+                    </div>
+
+                    {turn.restoredCitationIds.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          Cited Memories ({turn.restoredCitationIds.length})
+                        </h4>
+                        <ul className="space-y-1.5">
+                          {turn.restoredCitationIds.map((memId, idx) => {
+                            const mem = memoryById.get(memId);
+                            return (
+                              <li
+                                key={memId}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[11px] font-semibold text-sky-300">
+                                    [{idx + 1}]
+                                  </span>
+                                  <span className="font-medium text-slate-100">
+                                    {mem?.title ?? memId}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-slate-400">
+                                    {memId}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onInspectMemory
+                                      ? onInspectMemory(memId)
+                                      : onNavigate('vault')
+                                  }
+                                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
+                                >
+                                  Inspect in Vault
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {turn.cloudResult && (
+                  <EgressResultView
+                    result={turn.cloudResult}
+                    isOffline={isOffline}
+                    showTrace={false}
+                  />
+                )}
+
+                {turn.localAnswer === null && turn.cloudCitations.length > 0 && (
+                  <CitedChunksList
+                    citations={turn.cloudCitations}
+                    memoryById={memoryById}
+                    onNavigate={onNavigate}
+                    onInspectMemory={onInspectMemory}
+                  />
+                )}
+
+                {turn.cloudResult ? (
+                  <TracePanel
+                    title={
+                      turn.localAnswer || turn.restoredAnswerText !== null
+                        ? 'Trace Strip (ON_DEVICE -> IN_CLOUD)'
+                        : 'Cloud Ask Trace'
+                    }
+                    inference={turn.cloudResult.result}
+                    previousInference={turn.localAnswer?.inference ?? null}
+                    citationCount={citedCount}
+                    redactedCount={turn.cloudResult.log.redactedCount}
+                    isOffline={isOffline}
+                  />
+                ) : (
+                  turn.localAnswer && (
+                    <TracePanel
+                      title="On-Device Trace"
+                      inference={turn.localAnswer.inference}
+                      citationCount={turn.localAnswer.citations.length}
+                      isOffline={isOffline}
+                    />
+                  )
+                )}
+              </article>
+            );
+          })}
+
+          {lastLocalError && !isBusy && (
+            <TracePanel
+              title="Failed Local Ask Trace"
+              inference={null}
+              status="error"
+              pendingMode="ONLY_ON_DEVICE"
+              errorMessage={lastLocalError.message}
+              isOffline={isOffline}
+            />
+          )}
+
+          {isBusy && pendingQuestion && (
+            <section
+              aria-label={isAskingLocal ? 'Pending on-device Ask' : 'Preparing Cloud Ask'}
+              className="space-y-4 rounded-lg border border-sky-500/40 bg-slate-900/70 p-4"
+            >
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+                  {isAskingLocal ? 'Running on-device inference' : 'Scrubbing for Egress Gate'}
+                </div>
+                <p className="mt-1 text-sm text-slate-100">{pendingQuestion}</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {isAskingLocal ? (
+                    <>
+                      Retrieving top-k local chunks and running{' '}
+                      <span className="font-mono text-slate-200">ONLY_ON_DEVICE</span> inference...
+                    </>
+                  ) : (
+                    <>
+                      Retrieving eligible local chunks, scrubbing your question locally, and
+                      preparing the Egress Gate preview...
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <TracePanel
+                inference={null}
+                status="running"
+                pendingMode={isAskingLocal ? 'ONLY_ON_DEVICE' : 'ONLY_IN_CLOUD'}
+                isOffline={isOffline}
+              />
+            </section>
+          )}
+
+          <div ref={threadEndRef} aria-hidden="true" />
         </div>
-      </form>
+      </section>
 
       {errorMsg && (
         <div
@@ -817,168 +988,183 @@ export function AskView({
         </section>
       )}
 
-      {lastLocalError && !isBusy && (
-        <TracePanel
-          title="Failed Local Ask Trace"
-          inference={null}
-          status="error"
-          pendingMode="ONLY_ON_DEVICE"
-          errorMessage={lastLocalError.message}
-          isOffline={isOffline}
-        />
-      )}
-
-      {isBusy && pendingQuestion && (
-        <section
-          aria-label={isAskingLocal ? 'Pending on-device Ask' : 'Preparing Cloud Ask'}
-          className="space-y-4 rounded-lg border border-sky-500/40 bg-slate-900/70 p-4"
-        >
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-300">
-              {isAskingLocal ? 'Running on-device inference' : 'Scrubbing for Egress Gate'}
-            </div>
-            <p className="mt-1 text-sm text-slate-100">{pendingQuestion}</p>
-            <p className="mt-1 text-xs text-slate-400">
-              {isAskingLocal ? (
-                <>
-                  Retrieving top-k local chunks and running{' '}
-                  <span className="font-mono text-slate-200">ONLY_ON_DEVICE</span> inference...
-                </>
-              ) : (
-                <>
-                  Retrieving eligible local chunks, scrubbing your question locally, and preparing
-                  the Egress Gate preview...
-                </>
-              )}
-            </p>
-          </div>
-
-          <TracePanel
-            inference={null}
-            status="running"
-            pendingMode={isAskingLocal ? 'ONLY_ON_DEVICE' : 'ONLY_IN_CLOUD'}
-            isOffline={isOffline}
-          />
-        </section>
-      )}
-
-      {turns.map((turn) => {
-        const citedCount = turn.localAnswer
-          ? turn.localAnswer.citations.length
-          : turn.cloudCitations.length;
-
-        return (
-          <article
-            key={turn.id}
-            aria-label={'Ask turn ' + turn.turnNumber}
-            className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
-                  <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-                    Turn #{turn.turnNumber}
-                  </span>
-                  <span>{new Date(turn.askedAt).toLocaleTimeString()}</span>
-                  {turn.localAnswer === null && (
-                    <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
-                      Cloud Ask (Egress gated)
-                    </span>
-                  )}
-                </div>
-                <p className="text-sm font-medium text-slate-100">{turn.question}</p>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap gap-2">
-                {citedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('constellation')}
-                    className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
-                  >
-                    View in Constellation
-                  </button>
-                )}
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <label htmlFor="ask-question-input" className="font-medium text-slate-300">
+            Question
+          </label>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span>
+              {memorySummary.eligibleCount} eligible local memor
+              {memorySummary.eligibleCount === 1 ? 'y' : 'ies'}
+            </span>
+            {memorySummary.flaggedCount > 0 && (
+              <>
+                <span>|</span>
                 <button
                   type="button"
-                  disabled={isBusy}
-                  onClick={() => void handleImproveWithCloud(turn)}
-                  className="rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
+                  onClick={() => onNavigate('vault')}
+                  className="text-rose-300 hover:underline"
                 >
-                  {turn.cloudResult
-                    ? 'Re-run with cloud'
-                    : turn.localAnswer
-                      ? 'Improve with cloud'
-                      : 'Ask cloud again'}
+                  {memorySummary.flaggedCount} flagged excluded
                 </button>
-              </div>
-            </div>
+              </>
+            )}
+            {memorySummary.totalCount === 0 && (
+              <>
+                <span>|</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('capture')}
+                  className="text-sky-300 hover:underline"
+                >
+                  Capture a memory
+                </button>
+              </>
+            )}
+          </div>
+        </div>
 
-            {turn.localAnswer && (
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  On-Device Answer
-                </h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-100">
-                  {turn.localAnswer.answer}
-                </p>
+        <textarea
+          id="ask-question-input"
+          ref={questionInputRef}
+          rows={2}
+          disabled={isBusy}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={handleQuestionKeyDown}
+          placeholder="Ask a question about your local memories..."
+          className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
+        />
 
-                <CitedChunksList
-                  citations={turn.localAnswer.citations}
-                  memoryById={memoryById}
-                  onNavigate={onNavigate}
-                  onInspectMemory={onInspectMemory}
-                />
-              </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs">
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={cloudByDefault}
+              disabled={isBusy}
+              onChange={(e) => handleToggleCloudDefault(e.target.checked)}
+            />
+            <span>Use cloud answers by default</span>
+          </label>
+          <span className="text-[11px] text-slate-400">
+            Off by default (Nano-first). Cloud answers always scrub locally and open the Egress
+            Gate, falling back to Nano when offline.
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {routeTarget === 'checking' && (
+              <button
+                type="button"
+                disabled
+                className="rounded-md border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-300 opacity-60"
+              >
+                Checking on-device AI...
+              </button>
             )}
 
-            {turn.cloudResult && (
-              <EgressResultView
-                result={turn.cloudResult}
-                isOffline={isOffline}
-                showTrace={false}
-              />
+            {(routeTarget === 'local' || routeTarget === 'local_fallback') && (
+              <>
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {isAskingLocal
+                    ? 'Asking on-device...'
+                    : routeTarget === 'local_fallback'
+                      ? 'Ask on-device (offline fallback)'
+                      : 'Ask on-device'}
+                </button>
+                {routeTarget === 'local_fallback' && (
+                  <span className="text-xs text-amber-300">
+                    Offline: cloud-by-default is falling back to local Gemini Nano.
+                  </span>
+                )}
+              </>
             )}
 
-            {turn.localAnswer === null && turn.cloudCitations.length > 0 && (
-              <CitedChunksList
-                citations={turn.cloudCitations}
-                memoryById={memoryById}
-                onNavigate={onNavigate}
-                onInspectMemory={onInspectMemory}
-              />
-            )}
+            {routeTarget === 'cloud' && (
+              <>
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                >
+                  {isPreparingCloud ? 'Preparing Egress Gate...' : 'Ask with cloud'}
+                </button>
 
-            {turn.cloudResult ? (
-              <TracePanel
-                title={
-                  turn.localAnswer
-                    ? 'Trace Strip (ON_DEVICE -> IN_CLOUD)'
-                    : 'Cloud Ask Trace'
-                }
-                inference={turn.cloudResult.result}
-                previousInference={turn.localAnswer?.inference ?? null}
-                citationCount={citedCount}
-                redactedCount={turn.cloudResult.log.redactedCount}
-                isOffline={isOffline}
-              />
-            ) : (
-              turn.localAnswer && (
-                <TracePanel
-                  title="On-Device Trace"
-                  inference={turn.localAnswer.inference}
-                  citationCount={turn.localAnswer.citations.length}
-                  isOffline={isOffline}
-                />
-              )
-            )}
-          </article>
-        );
-      })}
+                {onDeviceAI.status === 'needs_download' && (
+                  <button
+                    type="button"
+                    disabled={onDeviceAI.isEnabling || isBusy}
+                    onClick={() => void onDeviceAI.enableLocal()}
+                    className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Enable on-device AI
+                  </button>
+                )}
 
-      {turns.length === 0 && !isBusy && !lastLocalError && (
-        <TracePanel inference={null} status="idle" isOffline={isOffline} />
-      )}
+                {onDeviceAI.status === 'unavailable' && (
+                  <span className="text-xs text-slate-400">
+                    Local Ask is unavailable on this device. Your question and retrieved chunks are
+                    scrubbed locally and opened in the Egress Gate before anything leaves.
+                  </span>
+                )}
+
+                {onDeviceAI.status === 'downloading' && (
+                  <span className="text-xs text-slate-400">
+                    On-device AI is downloading. You can use Ask with cloud through the Egress Gate
+                    in the meantime.
+                  </span>
+                )}
+
+                {isOffline && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-amber-200">
+                    <span>
+                      Offline: Cloud Ask needs an internet connection, while offline Ask needs
+                      on-device Gemini Nano.
+                    </span>
+                    {onDeviceAI.status === 'needs_download' && (
+                      <button
+                        type="button"
+                        disabled={onDeviceAI.isEnabling || isBusy}
+                        onClick={() => void onDeviceAI.enableLocal()}
+                        className="rounded border border-amber-400/50 bg-amber-900/40 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
+                      >
+                        Enable on-device AI
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('vault')}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                    >
+                      Open Vault
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('synthesize')}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                    >
+                      Safe Copy
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <span className="text-[11px] text-slate-500">
+            Enter to submit, Shift+Enter for newline
+          </span>
+        </div>
+      </form>
 
       {cloudGate && (
         <EgressGatePreview
@@ -1008,18 +1194,39 @@ export function AskView({
                 question: approvedGate.question,
                 askedAt: Date.now(),
                 localAnswer: null,
+                restoredAnswerText: null,
+                restoredCitationIds: [],
+                restoredSource: null,
                 cloudCitations: approvedGate.citations,
                 cloudResult: res,
               };
-              setTurns((prev) => [newTurn, ...prev]);
+              setTurns((prev) => [...prev, newTurn]);
+              setLiveAnnouncement(
+                buildAnswerAnnouncement({
+                  turnNumber,
+                  source: res.result.inferenceSource ?? 'IN_CLOUD',
+                  citationCount: approvedGate.citations.length,
+                  answerText: res.answer.text,
+                })
+              );
               setQuestion('');
               return;
             }
 
+            const targetTurn = turns.find((item) => item.id === approvedGate.turnId);
             setTurns((prev) =>
               prev.map((item) =>
                 item.id === approvedGate.turnId ? { ...item, cloudResult: res } : item
               )
+            );
+            setLiveAnnouncement(
+              buildAnswerAnnouncement({
+                turnNumber: targetTurn?.turnNumber ?? turns.length,
+                source: res.result.inferenceSource ?? 'IN_CLOUD',
+                improved: true,
+                citationCount: approvedGate.citations.length,
+                answerText: res.answer.text,
+              })
             );
           }}
           onCancel={() => setCloudGate(null)}

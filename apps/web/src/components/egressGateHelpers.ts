@@ -1,5 +1,69 @@
 import type { EgressPreview, EgressSuggestion, Finding, RehydratedText } from '@hybrid/contracts';
 
+export interface ParsedPayloadHistoryTurn {
+  question: string;
+  answer: string;
+}
+
+export interface ParsedPayloadHistory {
+  earlierTurns: ParsedPayloadHistoryTurn[];
+  rawHistoryBlock: string | null;
+}
+
+/**
+ * Extract the "Earlier in this chat:" block from an outbound Cloud Ask payload.
+ * Reads strictly from the payload string given by EgressService so the drawer
+ * never displays history that is not actually being sent.
+ */
+export function parseEarlierChatFromPayload(payload: string): ParsedPayloadHistory {
+  if (!payload) {
+    return { earlierTurns: [], rawHistoryBlock: null };
+  }
+
+  const normalized = payload.replace(/\r\n/g, '\n');
+  const headerMatch = /^\s*Earlier in this chat:\n([\s\S]*)$/.exec(normalized);
+  if (!headerMatch) {
+    return { earlierTurns: [], rawHistoryBlock: null };
+  }
+
+  const afterHeader = headerMatch[1];
+  const currentMatch = /\n{1,2}Current question:(?:\n|$)/.exec(afterHeader);
+  const rawHistoryBlock = (
+    currentMatch ? afterHeader.slice(0, currentMatch.index) : afterHeader
+  ).trim();
+
+  if (!rawHistoryBlock) {
+    return { earlierTurns: [], rawHistoryBlock: null };
+  }
+
+  const earlierTurns: ParsedPayloadHistoryTurn[] = [];
+  let current: ParsedPayloadHistoryTurn | null = null;
+  let activeField: 'q' | 'a' | null = null;
+
+  for (const line of rawHistoryBlock.split('\n')) {
+    if (/^Q:\s*/.test(line)) {
+      if (current) {
+        earlierTurns.push(current);
+      }
+      current = { question: line.replace(/^Q:\s*/, ''), answer: '' };
+      activeField = 'q';
+    } else if (/^A:\s*/.test(line) && current) {
+      current.answer = line.replace(/^A:\s*/, '');
+      activeField = 'a';
+    } else if (current && activeField === 'q') {
+      current.question = current.question ? current.question + '\n' + line : line;
+    } else if (current && activeField === 'a') {
+      current.answer = current.answer ? current.answer + '\n' + line : line;
+    }
+  }
+
+  if (current) {
+    earlierTurns.push(current);
+  }
+
+  return { earlierTurns, rawHistoryBlock };
+}
+
 export interface CategoryCount {
   category: string;
   count: number;
