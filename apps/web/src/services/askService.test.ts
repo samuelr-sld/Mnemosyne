@@ -190,6 +190,44 @@ describe('askLocal', () => {
     expect(res.inference.inferenceSource).toBe('ON_DEVICE');
   });
 
+  it('answers a question about the chat from the history when no notes match', async () => {
+    // The follow-up retry prepends the previous question; make it miss too, as it did live.
+    const miss = await enabled({ retrieve: async (q) => (q === 'what is the risk plan?' ? [cite(1)] : []) });
+    await miss.ask.askLocal('what is the risk plan?');
+    const res = await miss.ask.askLocal('Summarize everything so far.');
+    const prompt = miss.runLocal.mock.calls.at(-1)![0];
+    expect(prompt).toContain('Earlier in this chat:\nQ: what is the risk plan?\nA: The adviser wants a risk table.');
+    expect(prompt).toContain('neither your notes nor this chat have it');
+    expect(prompt).not.toContain('Notes:');
+    expect(prompt.endsWith('Question: Summarize everything so far.')).toBe(true);
+    expect(res.citations).toEqual([]);
+    // saved with empty citations, counted, and not carried into the next prompt
+    expect(miss.ask.turnsLeft!()).toBe(8);
+    expect(miss.ask.history!().map((x) => x.question)).toEqual(['what is the risk plan?']);
+    await miss.ask.askLocal('and again?');
+    expect(miss.runLocal.mock.calls.at(-1)![0]).not.toContain('Summarize everything');
+  });
+
+  it('keeps the 3-turn and budget rules for a chat-only answer', async () => {
+    const turns = [1, 2, 3].map((n) => ({ question: `turn${n}`, answer: 'b'.repeat(60_000) }));
+    const { prompt } = buildAskPrompt('q'.repeat(50_000), [], turns);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(prompt.indexOf('turn1')).toBeLessThan(prompt.indexOf('turn3'));
+    const { ask, runLocal } = await enabled({ retrieve: async (q) => (/^q\d$/.test(q) ? [cite(1)] : []) });
+    for (const q of ['q1', 'q2', 'q3', 'q4']) await ask.askLocal(q);
+    await ask.askLocal('meta');
+    expect(runLocal.mock.calls.at(-1)![0]).not.toContain('Q: q1');
+    expect(runLocal.mock.calls.at(-1)![0]).toContain('Q: q2');
+  });
+
+  it('never tells the model about "the user", in any of the three prompts', () => {
+    const turn = [{ question: 'a', answer: 'b' }];
+    for (const { prompt } of [buildAskPrompt('q', [cite(1)], turn), buildAskPrompt('q', [], turn), buildAskPrompt('q', [])]) {
+      expect(prompt).toContain('your notes');
+      expect(prompt).not.toMatch(/the user|their (own )?notes/i);
+    }
+  });
+
   it('does not show the model a refusal sentence when notes were found', async () => {
     const { ask, runLocal } = await enabled();
     await ask.askLocal('q');

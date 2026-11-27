@@ -11,7 +11,7 @@ export interface SynthesizeDeps {
   isOnline?: () => boolean;
 }
 
-const SYSTEM = 'You combine the user\'s notes into one clear answer. Keep every [PLACEHOLDER] token exactly as written. ';
+const SYSTEM = 'Combine your notes below into one clear answer, calling them "your notes". Keep every [PLACEHOLDER] token exactly as written. ';
 
 export function createSynthesizeService({ db, egress, isOnline = () => navigator.onLine }: SynthesizeDeps): SynthesizeService {
   return {
