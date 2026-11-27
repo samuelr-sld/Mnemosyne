@@ -9,7 +9,7 @@ export interface AskDeps {
   retrieve: (question: string, threshold?: number) => Promise<Citation[]>; // memory/retrieval.ts, flagged memories already excluded
   runLocal: (prompt: string) => Promise<InferenceResult>; // runLocalOnly
   initModel: (onProgress?: (fraction: number) => void) => Promise<void>; // initializeLocalModel; user gesture only
-  supported?: () => boolean; // false when this browser has no Prompt API at all
+  status: () => Promise<LocalStatus>; // nanoStatus: the same value the capture pipeline reads
 }
 
 // Prompt budget. Spike 0 (docs/spikes/00-nano.md, Chrome 157): the context window is 9216 tokens and a 41,472 char prompt of
@@ -59,53 +59,35 @@ export function buildAskPrompt(question: string, citations: Citation[], prior: P
   return { prompt: head + body + tail, used };
 }
 
-const HINT_KEY = 'hybrid.localAI.ready';
-const readHint = () => {
-  try {
-    return globalThis.localStorage?.getItem(HINT_KEY) === '1';
-  } catch {
-    return false; // storage blocked or absent: the hint only saves one click
-  }
-};
-const writeHint = () => {
-  try {
-    globalThis.localStorage?.setItem(HINT_KEY, '1');
-  } catch {
-    /* see readHint */
-  }
-};
-
-export function createAskService({ retrieve, runLocal, initModel, supported = () => 'LanguageModel' in globalThis }: AskDeps): AskService {
-  // The SDK has no availability query and initializeDeviceModel() may only run from the button, so "ready" is what this
-  // device last did: enableLocal() succeeded (remembered across reloads).
-  let ready = readHint();
-  let downloading = false;
+export function createAskService({ retrieve, runLocal, initModel, status }: AskDeps): AskService {
+  let enabling = false;
   let prior: Prior | null = null;
 
-  const status = (): LocalStatus => (!supported() ? 'unavailable' : downloading ? 'downloading' : ready ? 'ready' : 'needs_download');
+  // Chrome decides. The one thing added: while our own download is running and Chrome does not call the model ready yet,
+  // say 'downloading' (Chrome may still answer 'downloadable' just after the click). The pipeline skips Nano in both.
+  const localStatus = async (): Promise<LocalStatus> => {
+    const s = await status();
+    return enabling && s !== 'ready' ? 'downloading' : s;
+  };
 
   return {
-    async localStatus() {
-      return status();
-    },
+    localStatus,
 
     async enableLocal(onProgress) {
-      if (!supported()) return 'unavailable';
-      downloading = true;
+      if ((await status()) === 'unavailable') return 'unavailable';
+      enabling = true;
       try {
         await initModel(onProgress);
-        ready = true;
-        writeHint();
       } finally {
-        downloading = false;
+        enabling = false;
       }
-      return status();
+      return localStatus();
     },
 
     retrieve: (question) => retrieve(question),
 
     async askLocal(question): Promise<AskAnswer> {
-      const s = status();
+      const s = await localStatus();
       if (s !== 'ready') throw new Error(`On-device model is not ready (status: ${s}).`);
       let citations = await retrieve(question);
       // A follow-up ("what does it say?") has no topic of its own, so the plain question finds nothing. Retry once with the previous
@@ -113,8 +95,6 @@ export function createAskService({ retrieve, runLocal, initModel, supported = ()
       // after an answer that had notes behind it, and "New chat" clears it.
       if (!citations.length && prior) citations = await retrieve(`${prior.q} ${question}`, FOLLOWUP_THRESHOLD);
       const { prompt, used } = buildAskPrompt(question, citations, prior);
-      // shortcut: a failed call (a transient AbortError, or an evicted model) keeps the status 'ready' and the error reaches the UI;
-      // upgrade to resetting to 'needs_download' once Spike 0 shows how an evicted model fails.
       const inference = await runLocal(prompt);
       const answer = inference.text.trim();
       // An exchange with no notes behind it is not carried: its "could not find" answer would prime the next ask to refuse too.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Citation, InferenceResult } from '@hybrid/contracts';
+import type { Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
 import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
 import { buildAskPrompt, createAskService, PROMPT_BUDGET_CHARS, type AskDeps } from './askService';
 
@@ -8,12 +8,18 @@ const reply = (text: string): InferenceResult => ({ text, requestedMode: 'only_o
 
 function make(over: Partial<AskDeps> = {}) {
   const runLocal = vi.fn(async (_prompt: string) => reply(' The adviser wants a risk table. '));
+  // Stands in for Chrome: downloadable until a download finishes.
+  let chrome: LocalStatus = 'needs_download';
+  const initModel = over.initModel ?? (async (onProgress?: (fraction: number) => void) => onProgress?.(1));
   const deps: AskDeps = {
+    status: async () => chrome,
     retrieve: async () => [cite(1), cite(2)],
     runLocal,
-    initModel: async (onProgress) => onProgress?.(1),
-    supported: () => true,
     ...over,
+    initModel: async (onProgress) => {
+      await initModel(onProgress);
+      chrome = 'ready';
+    },
   };
   return { ask: createAskService(deps), runLocal };
 }
@@ -42,7 +48,7 @@ describe('localStatus and enableLocal', () => {
 
   it('is unavailable without the Prompt API, and never calls initModel', async () => {
     const initModel = vi.fn();
-    const { ask } = make({ supported: () => false, initModel });
+    const { ask } = make({ status: async () => 'unavailable', initModel });
     expect(await ask.localStatus()).toBe('unavailable');
     expect(await ask.enableLocal()).toBe('unavailable');
     expect(initModel).not.toHaveBeenCalled();
