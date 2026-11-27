@@ -164,7 +164,9 @@ describe('EgressService.edit and approve', () => {
       const p = await ready(service({ chat: chatOf(history), nano: seesName }), { purpose: 'cloud_ask', prompt: 'and now?', memoryIds: [] });
       expect(p.payload).not.toContain(email);
       expect(p.payload).not.toContain(key);
-      expect(p.payload.indexOf('who owns it?')).toBeLessThan(p.payload.indexOf('key?'));
+      expect(p.payload).toContain('Earlier in this chat:\nQ: who owns it?');
+      expect(p.payload.indexOf('who owns it?')).toBeLessThan(p.payload.indexOf('Q: (most recent) key?'));
+      expect(p.payload.match(/\(most recent\)/g)).toHaveLength(1);
       expect(p.payload).toContain('Current question:\nand now?');
       expect(p.suggestions).toContainEqual(expect.objectContaining({ category: 'person_name', original: name, redacted: false }));
     });
@@ -338,7 +340,7 @@ describe('EgressService.edit and approve', () => {
 
       // An old turn: only the turns before it go out, even though it left the model's last 3 long ago.
       const improve = await ready(egress, { purpose: 'cloud_ask', prompt: 'q5', memoryIds: [m.id] });
-      expect(improve.payload).toContain('Q: q4');
+      expect(improve.payload).toContain('Q: (most recent) q4');
       expect(improve.payload).not.toContain('q6');
       await egress.approve(improve.draftId);
       const turns = (await db.chats.get(ask.activeChatId()!))!.turns;

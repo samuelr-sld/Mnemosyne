@@ -78,7 +78,7 @@ describe('saved chats', () => {
     expect(second.ask.history().map((t) => t.question)).toEqual(['two', 'three', 'four']);
     expect(second.ask.turnsLeft()).toBe(5);
     await second.ask.askLocal('and then?');
-    expect(second.prompts[0]).toContain('Q: four');
+    expect(second.prompts[0]).toContain('Q: (most recent) four');
     expect(second.prompts[0]).not.toContain('Q: one');
     expect(second.prompts[0]).not.toContain('nothing found');
     expect(await questions(id)).toHaveLength(6);

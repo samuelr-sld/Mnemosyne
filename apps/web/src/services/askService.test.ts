@@ -93,7 +93,7 @@ describe('askLocal', () => {
     await ask.askLocal('first question');
     await ask.askLocal('second question');
     expect(runLocal.mock.calls[0][0]).not.toContain('Earlier in this chat');
-    expect(runLocal.mock.calls[1][0]).toContain('Earlier in this chat:\nQ: first question\nA: The adviser wants a risk table.');
+    expect(runLocal.mock.calls[1][0]).toContain('Earlier in this chat:\nQ: (most recent) first question\nA: The adviser wants a risk table.');
     ask.newConversation();
     await ask.askLocal('third question');
     expect(runLocal.mock.calls[2][0]).not.toContain('Earlier in this chat');
@@ -109,7 +109,7 @@ describe('askLocal', () => {
     await ask.askLocal('q5');
     const prompt = runLocal.mock.calls[4][0];
     expect(prompt).not.toContain('Q: q1');
-    expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: q4'));
+    expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: (most recent) q4'));
     expect(prompt).not.toContain('x'.repeat(200)); // short in the local prompt
     ask.newConversation();
     expect(ask.history!()).toEqual([]);
@@ -140,14 +140,14 @@ describe('askLocal', () => {
     expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS / 4); // long cloud answers are cut to the per-turn cap
     expect(prompt).not.toContain('Q: q1');
     expect(prompt.indexOf('Q: q2')).toBeLessThan(prompt.indexOf('Q: q3'));
-    expect(prompt.indexOf('Q: q3')).toBeLessThan(prompt.indexOf('Q: q4'));
+    expect(prompt.indexOf('Q: q3')).toBeLessThan(prompt.indexOf('Q: (most recent) q4'));
     // a note that leaves room for the newest turn only
     const newestOnly = buildAskPrompt('q', [cite(1, '')], ask.history!().slice(-1)).prompt.length;
     const tight = buildAskPrompt('q', [cite(1, 'x'.repeat(PROMPT_BUDGET_CHARS - newestOnly - 5))], ask.history!());
     expect(tight.prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
     expect(tight.used).toHaveLength(1);
     expect(tight.prompt).not.toContain('Q: q3'); // oldest dropped
-    expect(tight.prompt).toContain('Q: q5');
+    expect(tight.prompt).toContain('Q: (most recent) q5');
   });
 
   it('newConversation clears both kinds and drops a cloud answer still in flight', async () => {
@@ -196,7 +196,7 @@ describe('askLocal', () => {
     await miss.ask.askLocal('what is the risk plan?');
     const res = await miss.ask.askLocal('Summarize everything so far.');
     const prompt = miss.runLocal.mock.calls.at(-1)![0];
-    expect(prompt).toContain('Earlier in this chat:\nQ: what is the risk plan?\nA: The adviser wants a risk table.');
+    expect(prompt).toContain('Earlier in this chat:\nQ: (most recent) what is the risk plan?\nA: The adviser wants a risk table.');
     expect(prompt).toContain('neither your notes nor this chat have it');
     expect(prompt).not.toContain('Notes:');
     expect(prompt.endsWith('Question: Summarize everything so far.')).toBe(true);
@@ -276,6 +276,24 @@ describe('askLocal', () => {
   it('propagates a model failure without a fabricated answer', async () => {
     const { ask } = await enabled({ runLocal: async () => { throw new Error('The request was cancelled'); } });
     await expect(ask.askLocal('q')).rejects.toThrow('cancelled');
+  });
+});
+
+describe('turn order in the prompt', () => {
+  const turn = (n: number) => ({ question: `turn${n} ` + 'q'.repeat(500), answer: 'a'.repeat(500) });
+
+  it('marks only the newest turn, inside its Q line, oldest first, with and without notes', () => {
+    for (const notes of [[cite(1)], []]) {
+      const { prompt } = buildAskPrompt('q', notes, [turn(1), turn(2), turn(3)]);
+      expect(prompt.match(/\(most recent\)/g)).toHaveLength(1);
+      expect([...prompt.matchAll(/^Q: (.*?turn\d)/gm)].map((m) => m[1])).toEqual(['turn1', 'turn2', '(most recent) turn3']);
+    }
+  });
+
+  it('keeps the 120 and 240 caps on the text, not counting the mark', () => {
+    const [, q, a] = /Q: \(most recent\) (.*)\nA: (.*)/.exec(buildAskPrompt('q', [], [turn(1)]).prompt)!;
+    expect(q).toHaveLength(120);
+    expect(a).toHaveLength(240);
   });
 });
 
