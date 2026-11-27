@@ -14,9 +14,12 @@ const firebaseConfig = () => ({
 });
 
 // On-device path: the default app, no App Check, so offline Ask makes no request (G2, invariant 7).
+let defaultApp: FirebaseApp | undefined;
+export const getDefaultApp = (): FirebaseApp => (defaultApp ??= initializeApp(firebaseConfig())); // also used by Remote Config
+
 let ai: AI | undefined;
 export function getAi(): AI {
-  ai ??= getAI(initializeApp(firebaseConfig()), { backend: new GoogleAIBackend() });
+  ai ??= getAI(getDefaultApp(), { backend: new GoogleAIBackend() });
   return ai;
 }
 

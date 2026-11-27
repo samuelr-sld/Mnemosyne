@@ -1,4 +1,4 @@
-import type { AskAnswer, AskExchange, AskService, Chat, ChatTurn, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
+import type { AskAnswer, AskExchange, AskService, Chat, ChatLimits, ChatTurn, Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
 import type { HybridDb } from '../memory/db';
 import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
 
@@ -12,6 +12,7 @@ export interface AskDeps {
   initModel: (onProgress?: (fraction: number) => void) => Promise<void>; // initializeLocalModel; user gesture only
   status: () => Promise<LocalStatus>; // nanoStatus: the same value the capture pipeline reads
   chats: HybridDb['chats']; // saved chats, local only
+  limits?: () => ChatLimits; // read at each use: Remote Config (ai/remoteConfig.ts) can change them after startup
 }
 
 // Prompt budget. Spike 0 (docs/spikes/00-nano.md, Chrome 157): the context window is 9216 tokens and a 41,472 char prompt of
@@ -23,7 +24,7 @@ export const CHARS_PER_TOKEN = 3;
 export const PROMPT_BUDGET_CHARS = (CONTEXT_WINDOW_TOKENS - OUTPUT_RESERVE_TOKENS) * CHARS_PER_TOKEN;
 const QUESTION_MAX = 2000; // spec 4.5 caps a selection sent from the extension at the same size
 export const MAX_CHAT_TURNS = 10;
-const HISTORY_TURNS = 3;
+export const DEFAULT_LIMITS: ChatLimits = { maxChatTurns: MAX_CHAT_TURNS, historyTurns: 3 };
 const TITLE_MAX = 60;
 const TURN_Q_MAX = 120; // per-turn caps in the local prompt: Nano's context is small
 const TURN_A_MAX = 240;
@@ -97,17 +98,18 @@ export interface ChatSnapshot {
 
 // The model's view: only answers with notes behind them (a "could not find" answer would prime the next ask to refuse),
 // and none built on a flagged memory.
-const carried = (turns: ChatTurn[]): AskExchange[] =>
+const carried = (turns: ChatTurn[], keep: number): AskExchange[] =>
   turns
     .filter((t) => t.citationIds.length && !t.flagged)
-    .slice(-HISTORY_TURNS)
+    .slice(-keep)
     .map(({ question, answer, citationIds, source }) => ({ question, answer, citationIds: [...citationIds], source }));
 
 // shortcut: "Improve with cloud" is recognised by the question text, so a new cloud ask repeating a question verbatim also
 // replaces that turn. Pass a turn id in EgressRequest if that matters.
 const turnOf = (turns: ChatTurn[], question: string) => turns.map((t) => t.question).lastIndexOf(question);
 
-export function createAskService({ retrieve, runLocal, initModel, status, chats }: AskDeps): Required<AskService> & { chat: () => ChatSnapshot } {
+export function createAskService({ retrieve, runLocal, initModel, status, chats, limits = () => DEFAULT_LIMITS }: AskDeps): Required<AskService> & { chat: () => ChatSnapshot } {
+  const view = (turns: ChatTurn[]) => carried(turns, limits().historyTurns);
   let enabling = false;
   // The active chat. A new object on every switch, so a request in flight can tell its chat is no longer the active one.
   // saved stays null until the first answer. After a reload this is a new chat until openChat() is called.
@@ -126,13 +128,13 @@ export function createAskService({ retrieve, runLocal, initModel, status, chats 
     const mine = session;
     const turns = () => mine.saved?.turns ?? [];
     return {
-      earlier: carried(turns()),
+      earlier: view(turns()),
       before(question) {
         const at = turnOf(turns(), question);
-        return carried(at < 0 ? turns() : turns().slice(0, at));
+        return view(at < 0 ? turns() : turns().slice(0, at));
       },
       assertRoom(cloudQuestion) {
-        if (turns().length < MAX_CHAT_TURNS || (cloudQuestion !== undefined && turnOf(turns(), cloudQuestion) >= 0)) return;
+        if (turns().length < limits().maxChatTurns || (cloudQuestion !== undefined && turnOf(turns(), cloudQuestion) >= 0)) return;
         throw Object.assign(new Error('This chat is full, start a new chat.'), { name: 'ChatFullError' });
       },
       async record(turn) {
@@ -140,7 +142,7 @@ export function createAskService({ retrieve, runLocal, initModel, status, chats 
         const now = Date.now();
         const old = mine.saved ?? { id: crypto.randomUUID(), title: oneLine(turn.question, TITLE_MAX), createdAt: now, updatedAt: now, turns: [] };
         const at = turn.source === 'IN_CLOUD' ? turnOf(old.turns, turn.question) : -1;
-        if (at < 0 && old.turns.length >= MAX_CHAT_TURNS) return; // two asks raced for the last slot
+        if (at < 0 && old.turns.length >= limits().maxChatTurns) return; // two asks raced for the last slot
         const entry = { ...turn, at: at < 0 ? now : old.turns[at].at };
         mine.saved = { ...old, updatedAt: now, turns: at < 0 ? [...old.turns, entry] : old.turns.with(at, entry) };
         // A failed write must not lose the answer the user is waiting for: it stays in this tab's chat.
@@ -193,9 +195,11 @@ export function createAskService({ retrieve, runLocal, initModel, status, chats 
 
     newConversation,
 
-    history: () => carried(session.saved?.turns ?? []),
+    history: () => view(session.saved?.turns ?? []),
     activeChatId: () => session.saved?.id ?? null,
-    turnsLeft: () => MAX_CHAT_TURNS - (session.saved?.turns.length ?? 0),
+    // A saved chat can be longer than a limit lowered since: it is full, not negative.
+    turnsLeft: () => Math.max(0, limits().maxChatTurns - (session.saved?.turns.length ?? 0)),
+    limits: () => ({ ...limits() }),
 
     async listChats() {
       const rows = await chats.orderBy('updatedAt').reverse().toArray();

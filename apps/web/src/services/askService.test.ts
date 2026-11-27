@@ -279,6 +279,28 @@ describe('askLocal', () => {
   });
 });
 
+describe('chat limits', () => {
+  it('reads both limits at each use, and a chat over a lowered limit is full with 0 left', async () => {
+    const limits = { maxChatTurns: 4, historyTurns: 2 };
+    const { ask, runLocal } = await enabled({ limits: () => limits });
+    for (const q of ['q1', 'q2', 'q3', 'q4']) await ask.askLocal(q);
+    expect(ask.limits()).toEqual(limits);
+    expect(ask.history().map((t) => t.question)).toEqual(['q3', 'q4']);
+    expect(runLocal.mock.calls.at(-1)![0]).not.toContain('q1');
+    await expect(ask.askLocal('q5')).rejects.toMatchObject({ name: 'ChatFullError' });
+    limits.maxChatTurns = 2;
+    expect(ask.turnsLeft()).toBe(0);
+    limits.maxChatTurns = 5;
+    expect(ask.turnsLeft()).toBe(1);
+    await ask.askLocal('q5');
+    expect(ask.turnsLeft()).toBe(0);
+  });
+
+  it('defaults to 10 turns and 3 of history', async () => {
+    expect(make().ask.limits()).toEqual({ maxChatTurns: 10, historyTurns: 3 });
+  });
+});
+
 describe('buildAskPrompt budget', () => {
   it('never exceeds the character budget, dropping the lowest-ranked notes first', () => {
     const big = Array.from({ length: 80 }, (_, i) => cite(i, 'x'.repeat(800)));
