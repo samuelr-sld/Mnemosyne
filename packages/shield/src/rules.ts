@@ -1,4 +1,4 @@
-// Rules pass (spec 7.1 step 1), ported from the spike detector pii/detector.js (scan7).
+// Rules pass (spec 7.1 step 1), ported from the spike detector pii/detector.mjs (scan7).
 // Hard tier: credentials, ids, contact details, addresses, cards, private IPs. Soft tier: name with affiliation.
 //
 // Offsets: every working string is a tracked string { s, S, E } where S[i] and E[i] are the start and end of char i
