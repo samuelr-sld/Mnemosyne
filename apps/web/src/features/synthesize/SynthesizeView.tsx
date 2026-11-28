@@ -12,6 +12,7 @@ import {
   type SafeCopyPendingSuggestion,
 } from './synthesizeHelpers';
 import { Button, Chip, Details } from '../../components/ui';
+import { plainCategoryLabel } from '../../components/egressGateHelpers';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -584,7 +585,7 @@ export function SynthesizeView({
                       <span className="font-medium text-[var(--color-text-muted)]">{item.memoryTitle}</span>
                       <span className="font-mono text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
                       <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-soft)]">
-                        {item.suggestion.category}
+                        {plainCategoryLabel(item.suggestion.category)}
                       </span>
                     </div>
 

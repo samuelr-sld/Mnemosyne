@@ -91,7 +91,7 @@ export function OnDeviceAIPanel({
 
       {ai.status === null && (
         <p className="mt-3 text-xs text-[var(--color-text-muted)]">
-          Checking whether Gemini Nano is available on this device...
+          Checking on-device AI...
         </p>
       )}
 

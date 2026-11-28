@@ -624,6 +624,11 @@ const HIDDEN_NOUNS: Record<string, readonly [string, string]> = {
   private_ip: ['private IP address', 'private IP addresses'],
 };
 
+/** Plain name for one finding's category; the code itself belongs in Details. */
+export function plainCategoryLabel(category: string): string {
+  return HIDDEN_NOUNS[category]?.[0] ?? 'private item';
+}
+
 /** Plain summary of the gate, built only from the preview's category counts, so it cannot claim more than was hidden. */
 export function summarizeHiddenItems(categoryCounts: Readonly<Record<string, number>>): string {
   const parts: string[] = [];

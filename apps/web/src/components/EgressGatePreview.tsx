@@ -24,6 +24,7 @@ import {
   segmentPayloadPlaceholders,
   segmentTextWithFindings,
   suggestionDismissKey,
+  plainCategoryLabel,
   summarizeHiddenItems,
 } from './egressGateHelpers';
 import { Button, Chip, Details } from './ui';
@@ -479,7 +480,7 @@ export function EgressGatePreview({
                           {s.redacted ? spanText : '"' + spanText + '"'}
                         </span>
                         <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 text-[var(--color-soft)]">
-                          {s.category}
+                          {plainCategoryLabel(s.category)}
                         </span>
                         {s.redacted ? (
                           <span className="text-[var(--color-success)]">

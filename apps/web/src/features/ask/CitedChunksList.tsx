@@ -70,7 +70,7 @@ export function CitedChunksList({
       <SourceCard
         title={memory.title}
         snippet={snippet}
-        sourceLabel={memory.provenance.siteUrl || memory.title}
+        sourceLabel={memory.provenance.siteUrl || 'Saved on this device'}
         sourceType={memory.type}
         protection={memory.protection === 'rules_only' ? 'rules_only' : undefined}
         flagged={memory.injectionFlag}

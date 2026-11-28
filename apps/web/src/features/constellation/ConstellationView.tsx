@@ -39,7 +39,8 @@ const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
 const CANVAS_HEIGHT = 460;
 const FOCUS_ZOOM = 2;
-const LABEL_ALL_LIMIT = 50;
+// Above this, only topic names, hover, selected and cited notes are labelled, so labels do not pile up.
+const LABEL_ALL_LIMIT = 8;
 
 type ForceNode = NodeObject;
 type ForceLink = LinkObject;
@@ -101,6 +102,7 @@ export function ConstellationView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fgRef = useRef<ForceGraphMethods<ForceNode, ForceLink> | undefined>(undefined);
   const settledRef = useRef(false);
+  const spacedForcesRef = useRef<unknown>(null);
   const didInitialViewRef = useRef(false);
 
   useEffect(() => {
@@ -215,16 +217,21 @@ export function ConstellationView({
     [data]
   );
 
-  const forceData = useMemo(
-    () => (data ? cloneGraphForForce(data) : { nodes: [], links: [] }),
-    [data]
-  );
-
   const topics = useMemo(() => groupTopics(data ?? { nodes: [], links: [] }), [data]);
   const hubNames = useMemo(
     () => new Set(topics.groups.filter((g) => g.index < TOPIC_COLOR_COUNT).map((g) => g.name)),
     [topics]
   );
+  const forceData = useMemo(() => {
+    if (!data) {
+      return { nodes: [], links: [] };
+    }
+    const clone = cloneGraphForForce(data);
+    // Later nodes paint on top, so the topic-name labels go last.
+    clone.nodes.sort((x, y) => Number(hubNames.has(x.label)) - Number(hubNames.has(y.label)));
+    return clone;
+  }, [data, hubNames]);
+
   const palette = useMemo(
     () => readCanvasPalette(containerRef.current ?? document.documentElement),
     [data]
@@ -288,6 +295,19 @@ export function ConstellationView({
       applyPendingFocus();
     }
   }, [applyPendingFocus]);
+
+  /** Nodes keep a fixed screen size, so the layout needs more room than the library default. Once per graph. */
+  function spreadNodes() {
+    const fg = fgRef.current;
+    if (!fg || spacedForcesRef.current === forceData) {
+      return;
+    }
+    spacedForcesRef.current = forceData;
+    fg.d3Force('link')?.distance(90);
+    // The range limit stops unconnected clusters pushing each other apart, which would shrink every cluster on fit.
+    fg.d3Force('charge')?.strength(-400).distanceMax(160);
+    fg.d3ReheatSimulation();
+  }
 
   /** Only the first settle frames the graph, so a rebuild or a drag never pulls the camera back. */
   function handleEngineStop() {
@@ -497,6 +517,7 @@ export function ConstellationView({
                     linkColor={linkColor}
                     linkWidth={linkWidth}
                     cooldownTicks={120}
+                    onEngineTick={spreadNodes}
                     onEngineStop={handleEngineStop}
                     onNodeClick={(node, event) => {
                       if (node.id === undefined) {
