@@ -430,7 +430,8 @@ export function SynthesizeView({
   const controlled = selectedMemoryIds !== undefined;
 
   return (
-    <div className="space-y-3">
+    // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
+    <div data-theme={controlled ? undefined : 'dark'} className="space-y-3">
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">

@@ -12,7 +12,8 @@ export function AskView({ onInspectMemory, ...props }: AskViewProps) {
     onOpenMemoryInBrain: onInspectMemory,
   });
   return (
-    <div className="space-y-4">
+    // App.tsx frames this old form in a fixed dark panel, so it resolves the dark tokens in both themes.
+    <div data-theme="dark" className="space-y-4">
       {streamSlot}
       <Composer {...composerProps} />
       {chatHistorySlot}

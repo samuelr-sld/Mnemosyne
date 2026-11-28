@@ -420,7 +420,8 @@ export function ConstellationView({
   const activePrivacy = activeNode ? privacyById.get(activeNode.id) : undefined;
 
   return (
-    <div className="space-y-3">
+    // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
+    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3">
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
