@@ -18,6 +18,10 @@ import { useServices } from '../../app/services';
 import {
   classifyConstellationNode,
   cloneGraphForForce,
+  computeConstellationFitView,
+  computeLabelFontSize,
+  CONSTELLATION_FIT_MIN_ZOOM,
+  CONSTELLATION_FIT_PADDING_PX,
   CONSTELLATION_GROUP_ORDER,
   CONSTELLATION_GROUP_STYLE,
   getNodeNeighbors,
@@ -26,6 +30,8 @@ import {
 } from './constellationHelpers';
 
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
+
+const CANVAS_HEIGHT = 460;
 
 type ForceNode = NodeObject;
 type ForceLink = LinkObject;
@@ -222,9 +228,11 @@ export function ConstellationView({
       ctx.fillStyle = style.fill;
       ctx.fill();
 
-      ctx.lineWidth = (meta.protection === 'rules_only' ? 1.8 : 1.1) / Math.max(globalScale, 0.5);
+      const safeScale = Number.isFinite(globalScale) && globalScale > 0 ? globalScale : 1;
+
+      ctx.lineWidth = (meta.protection === 'rules_only' ? 1.8 : 1.1) / Math.max(safeScale, 0.5);
       if (meta.protection === 'rules_only') {
-        ctx.setLineDash([3, 3]);
+        ctx.setLineDash([3 / safeScale, 3 / safeScale]);
         ctx.strokeStyle = '#fbbf24';
       } else {
         ctx.setLineDash([]);
@@ -233,7 +241,7 @@ export function ConstellationView({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const fontSize = Math.max(10, Math.min(13, 12 / Math.sqrt(Math.max(globalScale, 0.4))));
+      const fontSize = computeLabelFontSize(safeScale);
       ctx.font =
         (isHighlighted || isSelected ? '600 ' : '500 ') +
         fontSize +
@@ -242,7 +250,7 @@ export function ConstellationView({
       ctx.textBaseline = 'top';
       const label = truncateNodeLabel(meta.label);
       ctx.fillStyle = isHighlighted ? '#fef08a' : isSelected ? '#f8fafc' : '#cbd5e1';
-      ctx.fillText(label, x, y + radius + 3);
+      ctx.fillText(label, x, y + radius + 4 / safeScale);
 
       ctx.restore();
     },
@@ -302,8 +310,26 @@ export function ConstellationView({
     [activeHighlightedSet, effectiveSelectedId]
   );
 
+  const fitConstellationView = useCallback(
+    (durationMs: number) => {
+      const fg = fgRef.current;
+      if (!fg) {
+        return;
+      }
+      const bbox = fg.getGraphBbox();
+      const fit = computeConstellationFitView(bbox, canvasWidth, CANVAS_HEIGHT);
+      if (fit) {
+        fg.centerAt(fit.centerX, fit.centerY, durationMs);
+        fg.zoom(fit.zoom, durationMs);
+        return;
+      }
+      fg.zoomToFit(durationMs, CONSTELLATION_FIT_PADDING_PX);
+    },
+    [canvasWidth]
+  );
+
   function handleFitView() {
-    fgRef.current?.zoomToFit(300, 40);
+    fitConstellationView(300);
   }
 
   return (
@@ -447,7 +473,9 @@ export function ConstellationView({
                     ref={fgRef}
                     graphData={forceData}
                     width={canvasWidth}
-                    height={460}
+                    height={CANVAS_HEIGHT}
+                    minZoom={CONSTELLATION_FIT_MIN_ZOOM}
+                    maxZoom={6}
                     backgroundColor="#020617"
                     nodeId="id"
                     nodeLabel={(node) => {
@@ -461,7 +489,7 @@ export function ConstellationView({
                     linkColor={linkColor}
                     linkWidth={linkWidth}
                     cooldownTicks={120}
-                    onEngineStop={() => fgRef.current?.zoomToFit(250, 36)}
+                    onEngineStop={() => fitConstellationView(250)}
                     onNodeClick={(node) => {
                       if (node.id !== undefined) {
                         setSelectedNodeId(String(node.id));

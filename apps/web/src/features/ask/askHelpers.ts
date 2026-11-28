@@ -184,7 +184,80 @@ export function normalizeAskQuestion(raw: string): string {
   return raw.trim();
 }
 
-export const MAX_CHAT_TURNS = 10;
+export interface AskComposerState {
+  inputDisabled: boolean;
+  submitDisabled: boolean;
+  canSubmitOnEnter: boolean;
+}
+
+export function getAskComposerState(input: {
+  isBusy: boolean;
+  isChatFull: boolean;
+  routeTarget: AskRouteTarget;
+}): AskComposerState {
+  return {
+    inputDisabled: input.isChatFull,
+    submitDisabled: input.isBusy || input.isChatFull || input.routeTarget === 'checking',
+    canSubmitOnEnter: !input.isBusy && !input.isChatFull && input.routeTarget !== 'checking',
+  };
+}
+
+export function nextQuestionAfterAskStart(
+  currentQuestion: string,
+  submittedQuestion: string,
+  usedOverride: boolean
+): string {
+  if (!usedOverride) {
+    return '';
+  }
+  return normalizeAskQuestion(currentQuestion) === submittedQuestion ? '' : currentQuestion;
+}
+
+export function nextQuestionAfterAskAbort(
+  currentQuestion: string,
+  submittedQuestion: string
+): string {
+  return currentQuestion.trim() === '' ? submittedQuestion : currentQuestion;
+}
+
+export const OFFLINE_CLOUD_REASON = 'Offline: cloud calls are unavailable.';
+
+export interface ImproveWithCloudState {
+  disabled: boolean;
+  reason: string | null;
+}
+
+export function getImproveWithCloudState(input: {
+  isBusy: boolean;
+  isOffline: boolean;
+}): ImproveWithCloudState {
+  if (input.isOffline) {
+    return {
+      disabled: true,
+      reason: OFFLINE_CLOUD_REASON,
+    };
+  }
+  if (input.isBusy) {
+    return {
+      disabled: true,
+      reason: null,
+    };
+  }
+  return {
+    disabled: false,
+    reason: null,
+  };
+}
+
+export interface AskLimits {
+  maxChatTurns: number;
+  historyTurns: number;
+}
+
+export const DEFAULT_ASK_LIMITS: Readonly<AskLimits> = {
+  maxChatTurns: 10,
+  historyTurns: 3,
+};
 
 export interface AskExchangeSnapshot {
   question: string;
@@ -221,7 +294,25 @@ export type AskServiceWithSavedChats = AskService & {
   deleteChat?: (id: string) => Promise<void>;
   activeChatId?: () => string | null;
   turnsLeft?: () => number;
+  limits?: () => AskLimits;
 };
+
+export function readAskLimits(ask: AskService): AskLimits {
+  const ext = ask as AskServiceWithSavedChats;
+  if (typeof ext.limits !== 'function') {
+    return { ...DEFAULT_ASK_LIMITS };
+  }
+  const raw = ext.limits();
+  const maxChatTurns =
+    Number.isFinite(raw.maxChatTurns) && raw.maxChatTurns >= 1
+      ? Math.floor(raw.maxChatTurns)
+      : DEFAULT_ASK_LIMITS.maxChatTurns;
+  const historyTurns =
+    Number.isFinite(raw.historyTurns) && raw.historyTurns >= 1
+      ? Math.floor(raw.historyTurns)
+      : DEFAULT_ASK_LIMITS.historyTurns;
+  return { maxChatTurns, historyTurns };
+}
 
 export function isChatFullError(err: unknown): boolean {
   return err instanceof Error && err.name === 'ChatFullError';
@@ -240,10 +331,11 @@ export function readActiveChatId(ask: AskService): string | null {
 
 export function readAskTurnsLeft(ask: AskService, fallbackTurnCount: number): number {
   const ext = ask as AskServiceWithSavedChats;
+  const { maxChatTurns } = readAskLimits(ask);
   if (typeof ext.turnsLeft === 'function') {
-    return Math.max(0, Math.min(MAX_CHAT_TURNS, ext.turnsLeft()));
+    return Math.max(0, Math.min(maxChatTurns, ext.turnsLeft()));
   }
-  return Math.max(0, MAX_CHAT_TURNS - fallbackTurnCount);
+  return Math.max(0, maxChatTurns - fallbackTurnCount);
 }
 
 export async function listSavedChats(ask: AskService): Promise<SavedChatSummary[]> {

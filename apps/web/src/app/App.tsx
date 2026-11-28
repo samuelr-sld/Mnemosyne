@@ -51,6 +51,12 @@ export function App() {
   );
 
   useEffect(() => {
+    // Contract 009: also offline for a while after a cloud call fails at the network level.
+    const { network } = services;
+    if (network) {
+      setIsOffline(network.isOffline());
+      return network.subscribe(() => setIsOffline(network.isOffline()));
+    }
     const onOnline = () => setIsOffline(false);
     const onOffline = () => setIsOffline(true);
     window.addEventListener('online', onOnline);

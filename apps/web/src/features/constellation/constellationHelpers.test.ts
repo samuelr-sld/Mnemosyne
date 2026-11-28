@@ -3,6 +3,12 @@ import type { Graph, GraphNode } from '@hybrid/contracts';
 import {
   classifyConstellationNode,
   cloneGraphForForce,
+  computeConstellationFitView,
+  computeLabelFontSize,
+  CONSTELLATION_FIT_MAX_ZOOM,
+  CONSTELLATION_FIT_MIN_ZOOM,
+  CONSTELLATION_FIT_PADDING_PX,
+  CONSTELLATION_LABEL_SCREEN_PX,
   getNodeNeighbors,
   summarizeGraph,
   truncateNodeLabel,
@@ -90,5 +96,70 @@ describe('truncateNodeLabel', () => {
     expect(truncateNodeLabel('Very long sanitized title for [EMAIL_1] node', 24)).toBe(
       'Very long sanitized t...'
     );
+  });
+});
+
+describe('computeConstellationFitView and computeLabelFontSize (S2)', () => {
+  it('caps zoom at 2x for 1 node and keeps label screen size fixed', () => {
+    const fit = computeConstellationFitView({ x: [-4, 4], y: [-4, 4] }, 640, 460);
+    expect(fit).toEqual({
+      centerX: 0,
+      centerY: 0,
+      zoom: CONSTELLATION_FIT_MAX_ZOOM,
+    });
+    expect(fit!.zoom).toBe(2);
+    expect(computeLabelFontSize(fit!.zoom) * fit!.zoom).toBeCloseTo(
+      CONSTELLATION_LABEL_SCREEN_PX,
+      6
+    );
+  });
+
+  it('caps zoom with padding for 2 close nodes and fits 2 wide nodes inside the viewport', () => {
+    const twoClose = computeConstellationFitView({ x: [-19, 19], y: [-4, 4] }, 640, 460);
+    expect(twoClose).not.toBeNull();
+    expect(twoClose!.zoom).toBe(CONSTELLATION_FIT_MAX_ZOOM);
+    expect(38 * twoClose!.zoom).toBeLessThanOrEqual(640 - CONSTELLATION_FIT_PADDING_PX * 2);
+    expect(computeLabelFontSize(twoClose!.zoom) * twoClose!.zoom).toBeCloseTo(
+      CONSTELLATION_LABEL_SCREEN_PX,
+      6
+    );
+
+    const twoWide = computeConstellationFitView({ x: [-220, 220], y: [-10, 10] }, 640, 460);
+    expect(twoWide).not.toBeNull();
+    expect(twoWide!.zoom).toBeCloseTo((640 - CONSTELLATION_FIT_PADDING_PX * 2) / 440, 6);
+    expect(twoWide!.zoom).toBeLessThan(CONSTELLATION_FIT_MAX_ZOOM);
+    expect(computeLabelFontSize(twoWide!.zoom) * twoWide!.zoom).toBeCloseTo(
+      CONSTELLATION_LABEL_SCREEN_PX,
+      6
+    );
+  });
+
+  it('fits 20-node compact and wide clusters inside padded bounds and clamps to minZoom', () => {
+    const compact20 = computeConstellationFitView({ x: [-180, 180], y: [-140, 140] }, 640, 460);
+    expect(compact20).not.toBeNull();
+    expect(compact20!.zoom).toBeGreaterThanOrEqual(CONSTELLATION_FIT_MIN_ZOOM);
+    expect(compact20!.zoom).toBeLessThanOrEqual(CONSTELLATION_FIT_MAX_ZOOM);
+    expect(360 * compact20!.zoom).toBeLessThanOrEqual(640 - CONSTELLATION_FIT_PADDING_PX * 2 + 1e-6);
+    expect(280 * compact20!.zoom).toBeLessThanOrEqual(460 - CONSTELLATION_FIT_PADDING_PX * 2 + 1e-6);
+
+    const wide20 = computeConstellationFitView({ x: [-420, 420], y: [-320, 320] }, 640, 460);
+    expect(wide20).not.toBeNull();
+    expect(wide20!.zoom).toBeCloseTo((460 - CONSTELLATION_FIT_PADDING_PX * 2) / 640, 6);
+    expect(wide20!.zoom).toBeGreaterThan(CONSTELLATION_FIT_MIN_ZOOM);
+
+    const extremeWide = computeConstellationFitView({ x: [-4000, 4000], y: [-3000, 3000] }, 640, 460);
+    expect(extremeWide?.zoom).toBe(CONSTELLATION_FIT_MIN_ZOOM);
+
+    for (const scale of [0.25, 0.5, 1, 2, 6]) {
+      expect(computeLabelFontSize(scale) * scale).toBeCloseTo(CONSTELLATION_LABEL_SCREEN_PX, 6);
+    }
+  });
+
+  it('handles missing or invalid bounding boxes and canvas dimensions safely', () => {
+    expect(computeConstellationFitView(null, 640, 460)).toBeNull();
+    expect(computeConstellationFitView({ x: [0, 10], y: [0, 10] }, 0, 460)).toBeNull();
+    expect(computeConstellationFitView({ x: [Number.NaN, 10], y: [0, 10] }, 640, 460)).toBeNull();
+    expect(computeLabelFontSize(0)).toBe(CONSTELLATION_LABEL_SCREEN_PX);
+    expect(computeLabelFontSize(Number.NaN)).toBe(CONSTELLATION_LABEL_SCREEN_PX);
   });
 });

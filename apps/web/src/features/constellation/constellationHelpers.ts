@@ -145,3 +145,73 @@ export function truncateNodeLabel(label: string, maxLen = 28): string {
   }
   return collapsed.slice(0, maxLen - 3).trimEnd() + '...';
 }
+
+export const CONSTELLATION_FIT_PADDING_PX = 56;
+export const CONSTELLATION_FIT_MAX_ZOOM = 2;
+export const CONSTELLATION_FIT_MIN_ZOOM = 0.25;
+export const CONSTELLATION_LABEL_SCREEN_PX = 12;
+
+export interface GraphBbox {
+  x: [number, number];
+  y: [number, number];
+}
+
+export interface ConstellationFitView {
+  centerX: number;
+  centerY: number;
+  zoom: number;
+}
+
+/**
+ * Compute camera center and bounded zoom to fit the graph bounding box inside
+ * the canvas with padding, capping zoom so 1 or 2 nodes do not fill the viewport.
+ */
+export function computeConstellationFitView(
+  bbox: GraphBbox | null | undefined,
+  width: number,
+  height: number,
+  options?: {
+    padding?: number;
+    minZoom?: number;
+    maxZoom?: number;
+  }
+): ConstellationFitView | null {
+  if (!bbox || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+  const [minX, maxX] = bbox.x;
+  const [minY, maxY] = bbox.y;
+  if (
+    !Number.isFinite(minX) ||
+    !Number.isFinite(maxX) ||
+    !Number.isFinite(minY) ||
+    !Number.isFinite(maxY)
+  ) {
+    return null;
+  }
+  const padding = Math.max(0, options?.padding ?? CONSTELLATION_FIT_PADDING_PX);
+  const minZoom = options?.minZoom ?? CONSTELLATION_FIT_MIN_ZOOM;
+  const maxZoom = options?.maxZoom ?? CONSTELLATION_FIT_MAX_ZOOM;
+  const safePaddingX = Math.min(padding, Math.max(0, (width - 1) / 2));
+  const safePaddingY = Math.min(padding, Math.max(0, (height - 1) / 2));
+  const availW = Math.max(1, width - safePaddingX * 2);
+  const availH = Math.max(1, height - safePaddingY * 2);
+  const spanX = Math.max(1e-6, Math.abs(maxX - minX));
+  const spanY = Math.max(1e-6, Math.abs(maxY - minY));
+  const rawZoom = Math.min(availW / spanX, availH / spanY);
+  const zoom = Math.max(minZoom, Math.min(maxZoom, rawZoom));
+  return {
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2,
+    zoom,
+  };
+}
+
+/** Return the canvas font size in graph coordinates so labels render at a fixed screen pixel size. */
+export function computeLabelFontSize(
+  globalScale: number,
+  screenPx = CONSTELLATION_LABEL_SCREEN_PX
+): number {
+  const safeScale = Number.isFinite(globalScale) && globalScale > 0 ? globalScale : 1;
+  return screenPx / safeScale;
+}

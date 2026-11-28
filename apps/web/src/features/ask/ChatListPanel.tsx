@@ -1,9 +1,10 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { formatChatUpdatedAt, MAX_CHAT_TURNS, type SavedChatSummary } from './askHelpers';
+import { DEFAULT_ASK_LIMITS, formatChatUpdatedAt, type SavedChatSummary } from './askHelpers';
 
 export interface ChatListPanelProps {
   chats: readonly SavedChatSummary[];
   activeChatId: string | null;
+  maxChatTurns?: number;
   isLoading?: boolean;
   disabled?: boolean;
   onNewChat: () => void;
@@ -14,6 +15,7 @@ export interface ChatListPanelProps {
 export function ChatListPanel({
   chats,
   activeChatId,
+  maxChatTurns = DEFAULT_ASK_LIMITS.maxChatTurns,
   isLoading = false,
   disabled = false,
   onNewChat,
@@ -136,7 +138,7 @@ export function ChatListPanel({
                           <span>{formatChatUpdatedAt(chat.updatedAt)}</span>
                           <span>|</span>
                           <span>
-                            {chat.turnCount}/{MAX_CHAT_TURNS}
+                            {chat.turnCount}/{maxChatTurns}
                           </span>
                         </div>
                       </button>
