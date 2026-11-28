@@ -5,19 +5,25 @@ import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
   buildAnswerAnnouncement,
   CLOUD_DEFAULT_STORAGE_KEY,
+  DEFAULT_ASK_LIMITS,
   deleteSavedChat,
   enrichCitations,
   formatChatUpdatedAt,
   formatCitationScore,
+  getAskComposerState,
+  getImproveWithCloudState,
   getTurnTraceBadge,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
   listSavedChats,
-  MAX_CHAT_TURNS,
+  nextQuestionAfterAskAbort,
+  nextQuestionAfterAskStart,
+  OFFLINE_CLOUD_REASON,
   openSavedChat,
   readActiveChatId,
   readAskHistory,
+  readAskLimits,
   readAskTurnsLeft,
   readCloudByDefaultPref,
   resolveAskRoute,
@@ -442,7 +448,8 @@ describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)
   it('creates, lists, opens, deletes saved chats, enforces 10-turn limit, and allows Improve on full chats', async () => {
     const services = createMockServices();
     expect(readActiveChatId(services.ask)).toBeNull();
-    expect(readAskTurnsLeft(services.ask, 0)).toBe(MAX_CHAT_TURNS);
+    expect(readAskLimits(services.ask)).toEqual(DEFAULT_ASK_LIMITS);
+    expect(readAskTurnsLeft(services.ask, 0)).toBe(DEFAULT_ASK_LIMITS.maxChatTurns);
     expect(await listSavedChats(services.ask)).toEqual([]);
 
     // First answered ask creates a chat with a single-line 60-char title.
@@ -563,5 +570,114 @@ describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)
     expect(readActiveChatId(services.ask)).toBeNull();
     expect(readAskTurnsLeft(services.ask, 0)).toBe(10);
     expect((await listSavedChats(services.ask)).map((c) => c.id)).toEqual([firstChatId]);
+  });
+
+  it('reads ask.limits?.() with { maxChatTurns: 10, historyTurns: 3 } fallback and clamps readAskTurnsLeft dynamically', () => {
+    const services = createMockServices();
+    const askAboveTen = {
+      ...services.ask,
+      limits: () => ({ maxChatTurns: 25, historyTurns: 5 }),
+      turnsLeft: () => 18,
+    };
+    expect(readAskLimits(askAboveTen)).toEqual({ maxChatTurns: 25, historyTurns: 5 });
+    expect(readAskTurnsLeft(askAboveTen, 0)).toBe(18);
+
+    const askAboveMax = {
+      ...services.ask,
+      limits: () => ({ maxChatTurns: 25, historyTurns: 5 }),
+      turnsLeft: () => 30,
+    };
+    expect(readAskTurnsLeft(askAboveMax, 0)).toBe(25);
+
+    const askBelowTen = {
+      ...services.ask,
+      limits: () => ({ maxChatTurns: 4, historyTurns: 1 }),
+      turnsLeft: () => 8,
+    };
+    expect(readAskLimits(askBelowTen)).toEqual({ maxChatTurns: 4, historyTurns: 1 });
+    expect(readAskTurnsLeft(askBelowTen, 0)).toBe(4);
+
+    const askFallbackOnly = {
+      ...services.ask,
+      limits: () => ({ maxChatTurns: 15, historyTurns: 2 }),
+      turnsLeft: undefined,
+    };
+    expect(readAskTurnsLeft(askFallbackOnly, 4)).toBe(11);
+  });
+});
+
+describe('Ask composer state while running and offline Improve with cloud (S1, S4)', () => {
+  it('keeps question input editable while busy and blocks only submit and Enter until answer finishes', () => {
+    expect(
+      getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local' })
+    ).toEqual({
+      inputDisabled: false,
+      submitDisabled: true,
+      canSubmitOnEnter: false,
+    });
+
+    expect(
+      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'local' })
+    ).toEqual({
+      inputDisabled: false,
+      submitDisabled: false,
+      canSubmitOnEnter: true,
+    });
+
+    expect(
+      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'cloud' })
+    ).toEqual({
+      inputDisabled: false,
+      submitDisabled: false,
+      canSubmitOnEnter: true,
+    });
+
+    expect(
+      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'checking' })
+    ).toEqual({
+      inputDisabled: false,
+      submitDisabled: true,
+      canSubmitOnEnter: false,
+    });
+
+    expect(
+      getAskComposerState({ isBusy: false, isChatFull: true, routeTarget: 'local' })
+    ).toEqual({
+      inputDisabled: true,
+      submitDisabled: true,
+      canSubmitOnEnter: false,
+    });
+  });
+
+  it('preserves text typed while an answer runs and restores aborted submits only when empty', () => {
+    expect(nextQuestionAfterAskStart('First question?', 'First question?', false)).toBe('');
+    expect(nextQuestionAfterAskStart('Follow-up typed while retrying', 'Old question?', true)).toBe(
+      'Follow-up typed while retrying'
+    );
+    expect(nextQuestionAfterAskStart('  Old question?  ', 'Old question?', true)).toBe('');
+
+    expect(nextQuestionAfterAskAbort('Typed next question', 'Submitted question')).toBe(
+      'Typed next question'
+    );
+    expect(nextQuestionAfterAskAbort('   ', 'Submitted question')).toBe('Submitted question');
+  });
+
+  it('disables Improve with cloud with an offline reason when offline', () => {
+    expect(getImproveWithCloudState({ isBusy: false, isOffline: true })).toEqual({
+      disabled: true,
+      reason: OFFLINE_CLOUD_REASON,
+    });
+    expect(getImproveWithCloudState({ isBusy: true, isOffline: true })).toEqual({
+      disabled: true,
+      reason: OFFLINE_CLOUD_REASON,
+    });
+    expect(getImproveWithCloudState({ isBusy: true, isOffline: false })).toEqual({
+      disabled: true,
+      reason: null,
+    });
+    expect(getImproveWithCloudState({ isBusy: false, isOffline: false })).toEqual({
+      disabled: false,
+      reason: null,
+    });
   });
 });

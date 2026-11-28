@@ -23,16 +23,20 @@ import { TracePanel } from '../trace/TracePanel';
 import {
   buildAnswerAnnouncement,
   deleteSavedChat,
+  getAskComposerState,
+  getImproveWithCloudState,
   getTurnTraceBadge,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
   listSavedChats,
-  MAX_CHAT_TURNS,
+  nextQuestionAfterAskAbort,
+  nextQuestionAfterAskStart,
   normalizeAskQuestion,
   openSavedChat,
   readActiveChatId,
   readAskHistory,
+  readAskLimits,
   readAskTurnsLeft,
   readCloudByDefaultPref,
   resolveAskRoute,
@@ -276,9 +280,12 @@ export function AskView({
   });
 
   const isBusy = isAskingLocal || isPreparingCloud;
+  const { maxChatTurns, historyTurns } = readAskLimits(ask);
   const turnsRemaining = readAskTurnsLeft(ask, turns.length);
-  const usedTurns = Math.min(MAX_CHAT_TURNS, Math.max(0, MAX_CHAT_TURNS - turnsRemaining));
+  const usedTurns = Math.min(maxChatTurns, Math.max(0, maxChatTurns - turnsRemaining));
   const isChatFull = turnsRemaining === 0;
+  const composerState = getAskComposerState({ isBusy, isChatFull, routeTarget });
+  const improveCloudState = getImproveWithCloudState({ isBusy, isOffline });
 
   function closeActiveCloudGate() {
     setCloudGate((prev) => {
@@ -344,7 +351,7 @@ export function AskView({
           ', ' +
           mapped.length +
           ' of ' +
-          MAX_CHAT_TURNS +
+          readAskLimits(ask).maxChatTurns +
           ' turns.'
       );
     } catch (err) {
@@ -403,6 +410,7 @@ export function AskView({
     closeActiveCloudGate();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
+    setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
     setIsAskingLocal(true);
 
     try {
@@ -452,7 +460,6 @@ export function AskView({
           answerText: res.answer,
         })
       );
-      setQuestion('');
     } catch (err) {
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
@@ -465,6 +472,7 @@ export function AskView({
         const message = err instanceof Error ? err.message : 'Local Ask failed.';
         setErrorMsg(message);
         setLastLocalError({ question: trimmed, message });
+        setQuestion((prev) => nextQuestionAfterAskAbort(prev, trimmed));
       }
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
@@ -497,6 +505,7 @@ export function AskView({
     closeActiveCloudGate();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
+    setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
     setIsPreparingCloud(true);
 
     try {
@@ -555,6 +564,7 @@ export function AskView({
       } else {
         setLastCloudErrorQuestion(trimmed);
         setErrorMsg(err instanceof Error ? err.message : 'Failed to prepare Cloud Ask gate.');
+        setQuestion((prev) => nextQuestionAfterAskAbort(prev, trimmed));
       }
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
@@ -569,7 +579,7 @@ export function AskView({
     acknowledgedFlagged?: string[],
     memoryIdsOverride?: string[]
   ) {
-    if (isBusy) {
+    if (isBusy || isOffline) {
       return;
     }
     const seq = ++askSeqRef.current;
@@ -629,7 +639,7 @@ export function AskView({
   }
 
   function submitCurrentQuestion() {
-    if (isBusy || isChatFull || routeTarget === 'checking') {
+    if (!composerState.canSubmitOnEnter) {
       return;
     }
     if (routeTarget === 'local' || routeTarget === 'local_fallback') {
@@ -645,9 +655,11 @@ export function AskView({
   }
 
   function handleQuestionKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submitCurrentQuestion();
+      if (composerState.canSubmitOnEnter) {
+        submitCurrentQuestion();
+      }
     }
   }
 
@@ -707,6 +719,7 @@ export function AskView({
         <ChatListPanel
           chats={chats}
           activeChatId={activeChatId}
+          maxChatTurns={maxChatTurns}
           isLoading={isLoadingChats}
           onNewChat={handleNewChat}
           onSelectChat={(id) => void handleOpenChat(id)}
@@ -728,11 +741,12 @@ export function AskView({
                       : 'rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300'
                   }
                 >
-                  {usedTurns} of {MAX_CHAT_TURNS} turns
+                  {usedTurns} of {maxChatTurns} turns
                 </span>
               </div>
               <span className="text-[11px] text-slate-400">
-                Model reads last 3 grounded exchanges
+                Model reads last {historyTurns} grounded{' '}
+                {historyTurns === 1 ? 'exchange' : 'exchanges'}
               </span>
             </div>
 
@@ -855,7 +869,7 @@ export function AskView({
                     <p className="text-sm font-medium text-slate-100">{turn.question}</p>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                     {citedCount > 0 && (
                       <button
                         type="button"
@@ -867,9 +881,13 @@ export function AskView({
                     )}
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={improveCloudState.disabled}
+                      title={improveCloudState.reason ?? undefined}
+                      aria-describedby={
+                        improveCloudState.reason ? 'ask-improve-offline-' + turn.id : undefined
+                      }
                       onClick={() => void handleImproveWithCloud(turn)}
-                      className="rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
+                      className="rounded border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {turn.cloudResult
                         ? 'Re-run with cloud'
@@ -878,6 +896,14 @@ export function AskView({
                           ? 'Improve with cloud'
                           : 'Ask cloud again'}
                     </button>
+                    {improveCloudState.reason && (
+                      <span
+                        id={'ask-improve-offline-' + turn.id}
+                        className="w-full text-right text-[11px] text-amber-300"
+                      >
+                        {improveCloudState.reason}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1217,6 +1243,9 @@ export function AskView({
               type="button"
               disabled={isBusy}
               onClick={() => {
+                if (blockedCloudAsk.mode === 'new_turn') {
+                  setQuestion((prev) => nextQuestionAfterAskAbort(prev, blockedCloudAsk.question));
+                }
                 setBlockedCloudAsk(null);
                 setCloudFlagAckChecked(false);
               }}
@@ -1294,14 +1323,16 @@ export function AskView({
           id="ask-question-input"
           ref={questionInputRef}
           rows={2}
-          disabled={isBusy || isChatFull}
+          disabled={composerState.inputDisabled}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={handleQuestionKeyDown}
           placeholder={
             isChatFull
               ? 'This chat is full. Start a new chat to keep asking.'
-              : 'Ask a question about your local memories...'
+              : isBusy
+                ? 'Type your next question while this answer finishes...'
+                : 'Ask a question about your local memories...'
           }
           className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
         />
@@ -1338,7 +1369,7 @@ export function AskView({
               <>
                 <button
                   type="submit"
-                  disabled={isBusy || isChatFull}
+                  disabled={composerState.submitDisabled}
                   className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   {isAskingLocal
@@ -1359,7 +1390,7 @@ export function AskView({
               <>
                 <button
                   type="submit"
-                  disabled={isBusy || isChatFull}
+                  disabled={composerState.submitDisabled}
                   className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                 >
                   {isPreparingCloud ? 'Preparing Egress Gate...' : 'Ask with cloud'}
@@ -1484,7 +1515,6 @@ export function AskView({
                   answerText: res.answer.text,
                 })
               );
-              setQuestion('');
               return;
             }
 
@@ -1520,7 +1550,12 @@ export function AskView({
               })
             );
           }}
-          onCancel={() => setCloudGate(null)}
+          onCancel={() => {
+            if (cloudGate.mode === 'new_turn') {
+              setQuestion((prev) => nextQuestionAfterAskAbort(prev, cloudGate.question));
+            }
+            setCloudGate(null);
+          }}
         />
       )}
         </div>
