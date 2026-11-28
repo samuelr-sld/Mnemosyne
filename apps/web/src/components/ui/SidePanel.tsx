@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { CloseIcon } from './Icons';
 
 export interface SidePanelProps {
@@ -26,10 +26,13 @@ export function SidePanel({
   ariaLabel,
   children,
 }: SidePanelProps) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
   useEffect(() => {
     if (!open) {
       return undefined;
     }
+    headingRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
@@ -69,7 +72,11 @@ export function SidePanel({
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
           <div className="min-w-0">
-            <h2 className="font-serif-display truncate text-base font-semibold text-[var(--color-text)]">
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="focus-ring font-serif-display truncate rounded-[var(--radius-sm)] text-base font-semibold text-[var(--color-text)]"
+            >
               {title}
             </h2>
             {subtitle && (
