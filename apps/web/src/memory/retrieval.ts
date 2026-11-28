@@ -46,10 +46,21 @@ async function candidates(db: HybridDb): Promise<Chunk[]> {
 }
 
 const BATCH = 8; // texts per worker message, so capture can report progress
+// A stalled model download never rejects, and a capture stores nothing until embedding ends. Per batch, so a large file
+// that keeps moving is not cut off. The first batch includes the model load.
+// shortcut: the call is abandoned and the worker kept, so while it stays stuck each capture waits this long again.
+const EMBED_TIMEOUT_MS = 60_000;
+
+function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('embedding timed out')), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 // Chunks the raw text into 800/100 windows (the same ~200-token window the Nano pass uses) and embeds them. Runs BEFORE
 // the Dexie transaction (G3); ingest inserts the result with the memory. If the model cannot load (weights missing, worker
-// crash) the chunks are kept with zero vectors: the capture still succeeds and the lexical fallback can still find them.
+// crash) or stalls, the chunks are kept with zero vectors: the capture still succeeds and a later query embeds them.
 export async function embedChunks(
   embed: Embed,
   rawText: string,
@@ -62,7 +73,7 @@ export async function embedChunks(
   try {
     // Lexical mode needs no vectors, and embeddings may be what was ruled out, so it skips the model.
     for (let i = 0; !bm25 && i < texts.length; i += BATCH) {
-      vectors.push(...(await embed(texts.slice(i, i + BATCH))));
+      vectors.push(...(await within(EMBED_TIMEOUT_MS, embed(texts.slice(i, i + BATCH)))));
       onProgress?.(vectors.length, texts.length);
     }
   } catch (e) {
