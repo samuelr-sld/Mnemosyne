@@ -1,5 +1,7 @@
 # Spike 3: Input Guard Listener and `innerText` Cleanliness (P0-FE-01)
 
+> The spike code under `spikes/` was removed after the spike; it is in git history before the `cleanup` branch.
+
 - **Card:** `P0-FE-01` (branch `p0-fe-01`)
 - **Spec references:** Sections 4.1, 5.4, 12, and 14 (Decision `D14`)
 - **Status:** Complete (all three sites tested in Chrome by Sam on 2026-11-19)

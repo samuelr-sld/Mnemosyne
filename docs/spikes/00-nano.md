@@ -1,5 +1,7 @@
 # Spike 0: Gemini Nano through firebase/ai (card P0-BE-01)
 
+> The spike code under `spikes/` was removed after the spike; it is in git history before the `cleanup` branch.
+
 Status: harness built and run by Sam on their laptop (2 runs). Figures below are copied from the exported JSON; the agent
 measured nothing. Closed: Network tab check for test 3 (empty list in run 3), model version and backend (rows 7 and 60), and the go/no-go decision (GO, below).
 

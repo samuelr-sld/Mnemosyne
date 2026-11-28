@@ -1,5 +1,7 @@
 # Spike 1: MV3 outbox relay (card P0-BE-02)
 
+> The spike code under `spikes/` was removed after the spike; it is in git history before the `cleanup` branch.
+
 Status: built. The service-worker logic passes a scripted check against a fake `chrome` API (agent-run). Everything that needs
 real Chrome is `TODO(Sam)`. Nothing below was observed in a real browser by the agent.
 
