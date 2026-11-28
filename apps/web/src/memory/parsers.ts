@@ -12,7 +12,8 @@ type FileInput = Extract<CaptureInput, { type: 'pdf' | 'text_file' }>;
 type LinkInput = Extract<CaptureInput, { type: 'link' }>;
 
 export function parseLink({ url, title, note }: LinkInput): Parsed {
-  return { text: [url, note].filter(Boolean).join('\n'), title: title ?? url };
+  // No URL as a stand-in title: ingest takes the first line of the sanitized text, which is the URL with secrets redacted.
+  return { text: [url, note].filter(Boolean).join('\n'), title };
 }
 
 // .txt, .md, .env, .json, .ts and so on. File.text() decodes UTF-8 and drops a byte order mark.

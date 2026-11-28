@@ -10,7 +10,7 @@ import { collapse, findOccurrences } from '../memory/nanoPass';
 
 const NEIGHBOURS = 3;
 
-// The stored title is NOT sanitized: it can be the raw first line or a raw page title. The label is rebuilt here, from the
+// The stored title is NOT sanitized: it can be a typed or page title, or the raw first line on an older row. The label is rebuilt here, from the
 // rules pass plus every value already in the registry. Like sanitizedText, it keeps soft values the user has not accepted.
 function labelOf(m: StoredMemory, entities: Entity[]): string {
   // A first-line title is cut at 60 characters, which can leave half a secret that no rule matches: use the sanitized line.

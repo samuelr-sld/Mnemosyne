@@ -295,6 +295,15 @@ describe('turn order in the prompt', () => {
     expect(q).toHaveLength(120);
     expect(a).toHaveLength(240);
   });
+
+  it('cuts a long history line at a word boundary, and mid-word only when one word fills most of it', () => {
+    const line = (answer: string) => /\nA: (.*)/.exec(buildAskPrompt('q', [], [{ question: 'q', answer }]).prompt)![1];
+    expect(line('deployment '.repeat(30))).toBe('deployment '.repeat(21).trim() + '…');
+    const exact = 'x'.repeat(239) + ' tail'; // the word ends exactly at the cap
+    expect(line(exact)).toBe('x'.repeat(239) + '…');
+    expect(line('see ' + 'u'.repeat(400))).toBe('see ' + 'u'.repeat(235) + '…');
+    expect(line('short answer')).toBe('short answer');
+  });
 });
 
 describe('buildAskPrompt budget', () => {

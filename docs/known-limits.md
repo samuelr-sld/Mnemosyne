@@ -11,10 +11,18 @@ What can still get through:
 - A name that neither the rules nor Nano detected. A name part shorter than 3 characters standing alone, a nickname or a
   misspelling is not matched either.
 - A suggestion you dismissed (you marked it as not private).
-- The title when Nano does not write it: the first-line title comes from the raw text, and a title from the extension or
-  typed by you is kept as is.
-- Memories saved before this change keep their old tags and summary until `regenerateSummaries()` is run (there is no
-  button yet). It does not change titles.
+- A title you typed, a page title from the extension and a file name are stored as is. Nano replaces a file name when it
+  writes a title; otherwise the file name stays.
+- A first-line title (used when there is no other title and Nano writes none, including a link saved without a title) is
+  cut from `sanitizedText` with the same soft values hidden. For a rules-only memory, names were never detected, so one
+  in the first line still shows.
+- A first-line title is not rebuilt when you review a suggestion. `regenerateSummaries()` rebuilds it: a value you
+  dismissed shows again.
+- Memories saved before these changes keep their old tags, summary and first-line title until `regenerateSummaries()` is
+  run (Vault, "Regenerate summaries"). It changes a title only when that title is a first-line stand-in. New rows are
+  marked as such. An older row counts as one when its title equals the first line of its raw text cut to 60 characters
+  (for a link, also the whole first line), so a typed or page title identical to that line is rebuilt too. An older title
+  that Nano wrote is kept, even if it shows a name.
 
 Hiding name parts also hides the same ordinary word elsewhere (a person called "Grace" or "Will"), which only affects the
 generated fields.
