@@ -73,7 +73,7 @@ export function AppShell({
     );
 
   return (
-    <div className="flex min-h-screen bg-[var(--color-bg)] text-[var(--color-text)]">
+    <div className="flex h-screen overflow-hidden bg-[var(--color-bg)] text-[var(--color-text)]">
       <aside
         aria-label="Primary navigation"
         className={[
@@ -208,7 +208,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg)]/90 px-4 py-3 backdrop-blur-xs sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             {!expanded && (
@@ -243,7 +243,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col px-4 py-5 sm:px-6">
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6">
           {onDeviceAI.error && (
             <div
               role="alert"
@@ -279,7 +279,7 @@ export function AppShell({
             </div>
           )}
 
-          <div className="min-h-0 flex-1">{children}</div>
+          <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
         </main>
       </div>
     </div>

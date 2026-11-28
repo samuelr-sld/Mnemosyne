@@ -127,6 +127,12 @@
 
   --duration-fast: 150ms;
   --duration-normal: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-exit-fast: 120ms;
+  --dur-exit-base: 160ms;
 
   /* Legacy aliases kept so un-migrated views remain readable if mounted directly */
   --surface-bg: var(--color-bg);
@@ -227,6 +233,7 @@ body {
 
 .font-serif-display {
   font-family: var(--font-serif);
+  text-wrap: balance;
 }
 
 .bg-constellation-dots {
@@ -240,6 +247,67 @@ body {
   outline-offset: 2px;
 }
 
+.pressable {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes mn-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: mn-enter var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes mn-popover-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-popover {
+  animation: mn-popover-enter var(--dur-fast) var(--ease-out) both;
+}
+
+@keyframes mn-success-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(35, 99, 69, 0.32);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(35, 99, 69, 0);
+  }
+}
+
+.animate-success-pulse {
+  animation: mn-success-pulse 420ms var(--ease-out) 1;
+}
+
+.stagger-row {
+  animation: mn-enter var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(min(var(--row-index, 0), 8) * 30ms);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -248,5 +316,9 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .pressable:active {
+    transform: none !important;
   }
 }

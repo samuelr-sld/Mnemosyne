@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
-import { Button, Card, CodeIcon, FileTextIcon, LinkIcon, PlusIcon, SparklesIcon } from '../components/ui';
+import { Button, CodeIcon, FileTextIcon, LinkIcon, SparklesIcon } from '../components/ui';
 import { AskView } from '../features/ask/AskView';
 import { CaptureView } from '../features/capture/CaptureView';
 import { ConstellationView } from '../features/constellation/ConstellationView';
@@ -12,6 +12,7 @@ import {
 } from '../features/inbox/inboxHelpers';
 import { InboxView } from '../features/inbox/InboxView';
 import { SynthesizeView } from '../features/synthesize/SynthesizeView';
+import { VaultDetailPanel } from '../features/vault/VaultDetailPanel';
 import { VaultView } from '../features/vault/VaultView';
 import { MockScenarioControls } from '../mocks';
 import { AppShell } from './AppShell';
@@ -48,6 +49,7 @@ export function App() {
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
   const [highlightedMemoryIds, setHighlightedMemoryIds] = useState<string[]>([]);
   const [showCapture, setShowCapture] = useState(false);
+  const [captureChannel, setCaptureChannel] = useState<'text' | 'file' | 'link'>('text');
   const [showSynthesize, setShowSynthesize] = useState(false);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -150,29 +152,15 @@ export function App() {
     }
   }, [inboxChecked, inboxStatus, replaceRoute, route]);
 
-  const homeCaptureSlot = (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          variant={showCapture ? 'secondary' : 'primary'}
-          size="sm"
-          leftIcon={<PlusIcon size={15} />}
-          onClick={() => setShowCapture((prev) => !prev)}
-        >
-          {showCapture ? 'Hide capture' : 'Add to memory'}
-        </Button>
-      </div>
-      {showCapture && (
-        <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
-          <CaptureView
-            onNavigate={navigate}
-            onDeviceAI={onDeviceAI}
-            onInspectMemory={openMemoryInBrain}
-          />
-        </div>
-      )}
-    </div>
-  );
+  const homeCaptureSlot = showCapture ? (
+    <CaptureView
+      initialChannel={captureChannel}
+      onClose={() => setShowCapture(false)}
+      onNavigate={navigate}
+      onDeviceAI={onDeviceAI}
+      onInspectMemory={openMemoryInBrain}
+    />
+  ) : null;
 
   const homeStreamSlot = (
     <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
@@ -199,21 +187,31 @@ export function App() {
     </div>
   );
 
+  const toggleSelectedMemoryId = useCallback((memoryId: string) => {
+    setSelectedMemoryIds((prev) =>
+      prev.includes(memoryId) ? prev.filter((id) => id !== memoryId) : [...prev, memoryId]
+    );
+  }, []);
+
+  const consumePendingFocus = useCallback(() => {
+    setPendingFocusMemoryId(null);
+  }, []);
+
   const brainListSlot = (
-    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
-      <VaultView
-        refreshKey={refreshKey}
-        initialSelectedId={focusedMemoryId}
-        onConsumeInitialSelection={() => setFocusedMemoryId(null)}
-        onDeviceAI={onDeviceAI}
-        onNavigate={navigate}
-      />
-    </div>
+    <VaultView
+      refreshKey={refreshKey}
+      initialSelectedId={pendingFocusMemoryId}
+      onConsumeInitialSelection={consumePendingFocus}
+      onDeviceAI={onDeviceAI}
+      onNavigate={navigate}
+      selectedIds={selectedMemoryIds}
+      onToggleSelect={toggleSelectedMemoryId}
+    />
   );
 
   const brainSynthesizeBarSlot = (
     <div className="space-y-3">
-      <Card variant="featured" padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[var(--color-text)]">
           <SparklesIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
           <span>Synthesize or Safe Copy from your saved memories</span>
@@ -226,16 +224,17 @@ export function App() {
         >
           {showSynthesize ? 'Hide Synthesize' : 'Synthesize & Safe Copy'}
         </Button>
-      </Card>
+      </div>
       {showSynthesize && (
-        <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+        <div className="max-h-96 overflow-y-auto rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
           <SynthesizeView refreshKey={refreshKey} isOffline={isOffline} onNavigate={navigate} />
         </div>
       )}
     </div>
   );
 
-  const openCaptureFromComposer = () => {
+  const openCaptureFromComposer = (channel: 'text' | 'file' | 'link') => {
+    setCaptureChannel(channel);
     setShowCapture(true);
   };
 
@@ -247,7 +246,7 @@ export function App() {
       <button
         type="button"
         role="menuitem"
-        onClick={openCaptureFromComposer}
+        onClick={() => openCaptureFromComposer('text')}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -261,7 +260,7 @@ export function App() {
       <button
         type="button"
         role="menuitem"
-        onClick={openCaptureFromComposer}
+        onClick={() => openCaptureFromComposer('file')}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -275,7 +274,7 @@ export function App() {
       <button
         type="button"
         role="menuitem"
-        onClick={openCaptureFromComposer}
+        onClick={() => openCaptureFromComposer('link')}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -331,14 +330,24 @@ export function App() {
             selectedMemoryIds={selectedMemoryIds}
             onSelectedMemoryIdsChange={setSelectedMemoryIds}
             pendingFocusMemoryId={pendingFocusMemoryId}
-            onFocusConsumed={() => setPendingFocusMemoryId(null)}
+            onFocusConsumed={consumePendingFocus}
             highlightedMemoryIds={highlightedMemoryIds}
             isOffline={isOffline}
             onDeviceAI={onDeviceAI}
             constellationSlot={brainConstellationSlot}
             listSlot={brainListSlot}
             detailPanelSlot={
-              brainView === 'constellation' && focusedMemoryId !== null ? brainListSlot : undefined
+              brainView === 'constellation' && focusedMemoryId !== null ? (
+                <VaultDetailPanel
+                  memoryId={focusedMemoryId}
+                  refreshKey={refreshKey}
+                  onDeleted={(deletedId) => {
+                    if (focusedMemoryId === deletedId) {
+                      setFocusedMemoryId(null);
+                    }
+                  }}
+                />
+              ) : undefined
             }
             synthesizeBarSlot={brainSynthesizeBarSlot}
           />
