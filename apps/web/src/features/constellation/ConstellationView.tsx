@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,7 +39,9 @@ import {
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
 // The map fills the screen below the shell header and Brain's title row, and never drops under 460px.
-const CANVAS_HEIGHT_CLASS = 'h-[max(460px,calc(100dvh-14rem))]';
+const CANVAS_HEIGHT_CLASS = 'h-[max(460px,calc(100dvh-11rem))]';
+// shortcut: cancels BrainContainer's p-4 / sm:p-6 so the map covers its dotted area edge to edge; drop if FE-1 removes it.
+const BLEED_CLASS = '-mx-4 -mt-4 sm:-mx-6 sm:-mt-6';
 const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
 // Above this, only topic names, hover, selected and cited notes are labelled, so labels do not pile up.
@@ -243,10 +246,17 @@ export function ConstellationView({
     return clone;
   }, [data, hubNames]);
 
-  const palette = useMemo(
-    () => readCanvasPalette(containerRef.current ?? document.documentElement),
-    [data]
-  );
+  const [palette, setPalette] = useState(() => readCanvasPalette(document.documentElement));
+  const [themeVersion, setThemeVersion] = useState(0);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setThemeVersion((v) => v + 1));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  // Read from the map's own element: App.tsx's old form sits in a dark panel and resolves the dark tokens.
+  useLayoutEffect(() => {
+    setPalette(readCanvasPalette(containerRef.current ?? document.documentElement));
+  }, [data, themeVersion]);
 
   const activeNode = activeNodeId ? (nodeById.get(activeNodeId) ?? null) : null;
 
@@ -435,13 +445,16 @@ export function ConstellationView({
 
   return (
     // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3">
+    <div
+      data-theme={onOpenMemory ? undefined : 'dark'}
+      className={'space-y-3 ' + (onOpenMemory ? BLEED_CLASS : '')}
+    >
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
 
       {staleFocus && (
-        <p role="alert" className="text-sm text-[var(--color-warning)]">
+        <p role="alert" className="px-4 pt-3 text-sm text-[var(--color-warning)]">
           This note is no longer saved.
         </p>
       )}
@@ -449,7 +462,7 @@ export function ConstellationView({
       {errorMessage && (
         <div
           role="alert"
-          className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-sm text-[var(--color-danger)]"
+          className="m-3 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-sm text-[var(--color-danger)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>The map could not be built.</span>
@@ -484,11 +497,11 @@ export function ConstellationView({
       ) : (
         data && (
           <>
-            {/* The map is dark in both themes, so everything on it resolves the dark tokens. The controls float over it. */}
-            <div data-theme="dark" className="relative">
+            {/* No box of its own: the graph is drawn on whatever is behind it. The controls float over it. */}
+            <div className="relative">
               <div
                 ref={containerRef}
-                className={CANVAS_HEIGHT_CLASS + ' overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-canvas-bg)]'}
+                className={CANVAS_HEIGHT_CLASS + ' overflow-hidden'}
               >
                 <Suspense
                   fallback={
@@ -504,7 +517,7 @@ export function ConstellationView({
                     height={canvasHeight}
                     minZoom={CONSTELLATION_FIT_MIN_ZOOM}
                     maxZoom={6}
-                    backgroundColor={palette.bg}
+                    backgroundColor="rgba(0,0,0,0)"
                     nodeId="id"
                     nodeLabel={(node) => nodeById.get(String(node.id ?? ''))?.label ?? ''}
                     nodeCanvasObject={drawNode}

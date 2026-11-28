@@ -222,7 +222,7 @@ export function classifyPrivacyRing(
   return suggestions.some((s) => s.status === 'pending') ? 'suggestion' : 'none';
 }
 
-export const TOPIC_COLOR_COUNT = 6;
+export const TOPIC_COLOR_COUNT = 5; // FE-1 has five cluster colours for both themes
 
 export interface TopicGroup {
   index: number; // 0 to TOPIC_COLOR_COUNT - 1; TOPIC_COLOR_COUNT is "Other"

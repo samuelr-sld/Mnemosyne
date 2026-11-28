@@ -40,8 +40,8 @@ function Mark({ text, square = false }: { text: string; square?: boolean }) {
       className={
         'inline-flex h-3.5 w-3.5 items-center justify-center text-[10px] font-bold ' +
         (square
-          ? 'bg-[var(--color-ring-secret)] text-[var(--color-canvas-bg)]'
-          : 'rounded-full bg-[var(--color-canvas-label)] text-[var(--color-canvas-bg)]')
+          ? 'bg-[var(--color-danger)] text-[var(--color-bg)]'
+          : 'rounded-full bg-[var(--color-text)] text-[var(--color-bg)]')
       }
     >
       {text}
@@ -63,15 +63,15 @@ export function ConstellationLegend({
         id: 'topic-' + g.index,
         label: truncateNodeLabel(g.name, 32),
         swatchColor:
-          g.index === TOPIC_COLOR_COUNT ? 'var(--color-topic-other)' : 'var(--color-topic-' + (g.index + 1) + ')',
+          g.index === TOPIC_COLOR_COUNT ? 'var(--color-text-muted)' : 'var(--color-cluster-' + (g.index + 1) + ')',
       })),
     },
     {
       title: 'Ring: privacy',
       items: [
-        { id: 'secret', label: PRIVACY_RING_LABEL.secret, icon: <RingSample kind="double" color="var(--color-ring-secret)" /> },
-        { id: 'suggestion', label: PRIVACY_RING_LABEL.suggestion, icon: <RingSample kind="dashed" color="var(--color-ring-suggestion)" /> },
-        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <RingSample kind="thin" color={'color-mix(in srgb, var(--color-canvas-label) ' + NOTHING_TO_REVIEW_ALPHA * 100 + '%, transparent)'} /> },
+        { id: 'secret', label: PRIVACY_RING_LABEL.secret, icon: <RingSample kind="double" color="var(--color-danger)" /> },
+        { id: 'suggestion', label: PRIVACY_RING_LABEL.suggestion, icon: <RingSample kind="dashed" color="var(--color-soft)" /> },
+        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <RingSample kind="thin" color={'color-mix(in srgb, var(--color-text) ' + NOTHING_TO_REVIEW_ALPHA * 100 + '%, transparent)'} /> },
       ],
     },
     {
@@ -84,8 +84,8 @@ export function ConstellationLegend({
     {
       title: 'Marks',
       items: [
-        { id: 'cited', label: 'Gold glow: cited in last answer', swatchColor: 'var(--color-node-cited)' },
-        { id: 'selected', label: 'White ring and tick: selected', icon: <Mark text={'\u2713'} /> },
+        { id: 'cited', label: 'Gold glow: cited in last answer', swatchColor: 'var(--color-primary-strong)' },
+        { id: 'selected', label: 'Outer ring and tick: selected', icon: <Mark text={'\u2713'} /> },
         { id: 'basic', label: 'Basic privacy', icon: <Mark text="B" /> },
         { id: 'flagged', label: 'Flagged', icon: <Mark text="!" square /> },
       ],

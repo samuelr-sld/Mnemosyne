@@ -1,7 +1,7 @@
 import { TOPIC_COLOR_COUNT, type ConstellationNodeGroup, type PrivacyRing } from './constellationHelpers';
 
-/** Opacity of the canvas label colour that gives the grey "Nothing to review" ring. The legend uses the same. */
-export const NOTHING_TO_REVIEW_ALPHA = 0.45;
+/** Opacity of the label colour that gives the grey "Nothing to review" ring. The legend uses the same. */
+export const NOTHING_TO_REVIEW_ALPHA = 0.5;
 
 export interface CanvasPalette {
   bg: string;
@@ -14,22 +14,25 @@ export interface CanvasPalette {
   ring: Record<'secret' | 'suggestion', string>;
 }
 
-/** A canvas cannot use classes, so it reads FE-1's CSS tokens. Both themes give the canvas-* tokens one dark set. */
+/**
+ * A canvas cannot use classes, so it reads FE-1's CSS tokens as they resolve on `el`. The map is drawn straight on
+ * Brain's dotted background, so these are the theme's own colours: dark ones on ivory, light ones on onyx.
+ */
 export function readCanvasPalette(el: Element): CanvasPalette {
   const style = getComputedStyle(el);
   const token = (name: string) => style.getPropertyValue('--color-' + name).trim();
   return {
-    bg: token('canvas-bg'),
-    edge: token('canvas-edge'),
-    edgeActive: token('canvas-edge-active'),
-    label: token('canvas-label'),
-    selected: token('node-selected'),
-    cited: token('node-cited'),
+    bg: token('bg'), // ink for icons and badges on top of a fill
+    edge: token('border-strong'),
+    edgeActive: token('primary-strong'),
+    label: token('text'),
+    selected: token('text'),
+    cited: token('primary-strong'),
     topics: [
-      ...Array.from({ length: TOPIC_COLOR_COUNT }, (_, i) => token('topic-' + (i + 1))),
-      token('topic-other'),
+      ...Array.from({ length: TOPIC_COLOR_COUNT }, (_, i) => token('cluster-' + (i + 1))),
+      token('text-muted'),
     ],
-    ring: { secret: token('ring-secret'), suggestion: token('ring-suggestion') },
+    ring: { secret: token('danger'), suggestion: token('soft') },
   };
 }
 
