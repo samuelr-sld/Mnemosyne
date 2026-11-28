@@ -27,6 +27,11 @@ export function hideValues(text: string, hidden: Hidden[]): string {
   return out;
 }
 
+// A tag is never a placeholder and never holds one. Nano lowercases them and may drop the brackets, so any bracket counts,
+// and so does a tag that is only a bare placeholder name.
+// shortcut: a real tag shaped like word_2 is dropped too.
+export const hasPlaceholder = (tag: string): boolean => /[[\]]|^#?(?:[a-z]+_)+\d+$/i.test(tag.trim());
+
 // No model: used for rules-only memories (their names were never detected, so no text may be quoted) and when Nano fails.
 // Only the type, the word count and the placeholder labels of sanitizedText go in.
 export function fallbackSummary(type: MemoryType, sanitized: string): { summary: string; tags: string[] } {

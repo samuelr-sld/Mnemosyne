@@ -159,7 +159,7 @@ describe('summaries and tags (CP3 B5)', () => {
     if ('entities' in (schema as { properties: object }).properties) return nanoReply('Maria Lopez');
     const note = prompt.slice(prompt.indexOf('\n\n') + 2);
     seen.push(note);
-    return JSON.stringify({ title: 'Release owner Maria', summary: `${note} Maria Lopez.`, tags: ['#maria', 'maria-lopez', 'LOPEZ', 'release'] });
+    return JSON.stringify({ title: 'Release owner Maria', summary: `${note} Maria Lopez.`, tags: ['#maria', 'maria-lopez', 'LOPEZ', '#[EMAIL_1]', 'email_1', 'release'] });
   };
   const described = (svc: ReturnType<typeof createMemoryService>, id: string) =>
     expect.poll(async () => (await svc.get(id))!.summary).not.toBe('').then(() => svc.get(id));
