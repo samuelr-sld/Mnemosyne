@@ -7,6 +7,27 @@ cloud (Firebase AI Logic) when you ask for it.
 
 Live app: https://mnemosyne-zeta.vercel.app (Chrome desktop; Gemini Nano is optional).
 
+## Why it matters
+
+People paste API keys, customer names and internal notes into AI chats every day, and a "second brain" makes that worse
+by collecting all of it in one place. Mnemosyne keeps the useful part, asking an AI about everything you have saved,
+without handing the raw data to a cloud model:
+
+- Private by default: memories stay in the browser, and on-device Gemini Nano answers most questions with no network.
+- Cloud quality when you choose it: one click sends a scrubbed copy to a cloud model, and you see and approve the exact
+  text first. Names come back restored on your device.
+- Works offline, and works without Nano (rules-only protection), so there is no dead end on any Chrome.
+
+## Firebase AI Logic in the code
+
+Every model call, on the device and in the cloud, goes through the `firebase/ai` SDK (hybrid inference):
+
+- `apps/web/src/ai/firebase.ts`: `getAI(app, { backend: new GoogleAIBackend() })` and App Check.
+- `apps/web/src/ai/hybridRouter.ts`: `getGenerativeModel(...)` with `InferenceMode.ONLY_ON_DEVICE` (Gemini Nano: Shield
+  pass, titles and summaries, on-device Ask) and `InferenceMode.ONLY_IN_CLOUD` (Ask "Improve with cloud", Synthesize),
+  then `generateContent(...)`.
+- `apps/web/src/ai/remoteConfig.ts`: the cloud model name and chat limits from Firebase Remote Config.
+
 ## What it does
 
 - **Capture**: paste a note or code, drop a PDF or text file (`.md`, `.env`, `.json`, `.ts`, ...), or save a link. Files
@@ -140,3 +161,11 @@ pii/                 the original spike detector, kept as the reference for a pa
 tools/               model download and hash checks, lint rule
 docs/                spec, roadmap, contract changes, decisions, spike notes, known limits
 ```
+
+## Contributing and security
+
+See `CONTRIBUTING.md`. Please report security issues privately as described in `SECURITY.md`.
+
+## License
+
+Apache License 2.0. See `LICENSE`.
