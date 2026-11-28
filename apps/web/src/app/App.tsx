@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
+import { Button, Card, PlusIcon, SparklesIcon } from '../components/ui';
+import { AskView } from '../features/ask/AskView';
+import { CaptureView } from '../features/capture/CaptureView';
+import { ConstellationView } from '../features/constellation/ConstellationView';
 import {
   SAFE_ABSENT_STATUS,
   safeReadInboxStatus,
   shouldShowInbox,
 } from '../features/inbox/inboxHelpers';
 import { InboxView } from '../features/inbox/InboxView';
+import { SynthesizeView } from '../features/synthesize/SynthesizeView';
+import { VaultView } from '../features/vault/VaultView';
 import { MockScenarioControls } from '../mocks';
 import { AppShell } from './AppShell';
 import { BrainContainer } from './BrainContainer';
@@ -40,7 +46,9 @@ export function App() {
   const [focusedMemoryId, setFocusedMemoryId] = useState<string | null>(null);
   const [pendingFocusMemoryId, setPendingFocusMemoryId] = useState<string | null>(null);
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
-  const [highlightedMemoryIds] = useState<string[]>([]);
+  const [highlightedMemoryIds, setHighlightedMemoryIds] = useState<string[]>([]);
+  const [showCapture, setShowCapture] = useState(false);
+  const [showSynthesize, setShowSynthesize] = useState(false);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -53,6 +61,7 @@ export function App() {
     setFocusedMemoryId(null);
     setPendingFocusMemoryId(null);
     setSelectedMemoryIds([]);
+    setHighlightedMemoryIds([]);
     setRefreshKey((prev) => prev + 1);
   }, []);
 
@@ -60,7 +69,7 @@ export function App() {
     (memoryId: string) => {
       setFocusedMemoryId(memoryId);
       setPendingFocusMemoryId(memoryId);
-      setBrainView('constellation');
+      setBrainView('list');
       navigate('brain', '#memory=' + encodeURIComponent(memoryId));
     },
     [navigate, setBrainView]
@@ -70,9 +79,26 @@ export function App() {
     if (initialMemoryId) {
       setFocusedMemoryId(initialMemoryId);
       setPendingFocusMemoryId(initialMemoryId);
+      setBrainView('list');
       clearMemoryFragment();
     }
-  }, [clearMemoryFragment, initialMemoryId]);
+  }, [clearMemoryFragment, initialMemoryId, setBrainView]);
+
+  useEffect(() => {
+    if (homeIntent === 'capture') {
+      setShowCapture(true);
+      clearHomeIntent();
+    } else if (homeIntent === 'ask') {
+      clearHomeIntent();
+    }
+  }, [clearHomeIntent, homeIntent]);
+
+  useEffect(() => {
+    if (brainIntent === 'synthesize') {
+      setShowSynthesize(true);
+      clearBrainIntent();
+    }
+  }, [brainIntent, clearBrainIntent]);
 
   useEffect(() => {
     // Contract 009: also offline for a while after a cloud call fails at the network level.
@@ -124,6 +150,91 @@ export function App() {
     }
   }, [inboxChecked, inboxStatus, replaceRoute, route]);
 
+  const homeCaptureSlot = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          variant={showCapture ? 'secondary' : 'primary'}
+          size="sm"
+          leftIcon={<PlusIcon size={15} />}
+          onClick={() => setShowCapture((prev) => !prev)}
+        >
+          {showCapture ? 'Hide capture' : 'Add to memory'}
+        </Button>
+      </div>
+      {showCapture && (
+        <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+          <CaptureView
+            onNavigate={navigate}
+            onDeviceAI={onDeviceAI}
+            onInspectMemory={openMemoryInBrain}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  const homeStreamSlot = (
+    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+      <AskView
+        initialAskQuery={initialAskQuery}
+        onConsumeAskFragment={clearAskFragment}
+        isOffline={isOffline}
+        onDeviceAI={onDeviceAI}
+        onNavigate={navigate}
+        onInspectMemory={openMemoryInBrain}
+        onLastAskCitationsChange={setHighlightedMemoryIds}
+      />
+    </div>
+  );
+
+  const brainConstellationSlot = (
+    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+      <ConstellationView
+        refreshKey={refreshKey}
+        highlightedMemoryIds={highlightedMemoryIds}
+        onInspectMemory={openMemoryInBrain}
+        onNavigate={navigate}
+      />
+    </div>
+  );
+
+  const brainListSlot = (
+    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+      <VaultView
+        refreshKey={refreshKey}
+        initialSelectedId={focusedMemoryId}
+        onConsumeInitialSelection={() => setFocusedMemoryId(null)}
+        onDeviceAI={onDeviceAI}
+        onNavigate={navigate}
+      />
+    </div>
+  );
+
+  const brainSynthesizeBarSlot = (
+    <div className="space-y-3">
+      <Card variant="featured" padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs text-[var(--color-text)]">
+          <SparklesIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
+          <span>Synthesize or Safe Copy from your saved memories</span>
+        </div>
+        <Button
+          variant={showSynthesize ? 'secondary' : 'primary'}
+          size="sm"
+          leftIcon={<SparklesIcon size={14} />}
+          onClick={() => setShowSynthesize((prev) => !prev)}
+        >
+          {showSynthesize ? 'Hide Synthesize' : 'Synthesize & Safe Copy'}
+        </Button>
+      </Card>
+      {showSynthesize && (
+        <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
+          <SynthesizeView refreshKey={refreshKey} isOffline={isOffline} onNavigate={navigate} />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <ServicesContext.Provider value={services}>
       <AppShell
@@ -144,8 +255,9 @@ export function App() {
             onOpenMemoryInBrain={openMemoryInBrain}
             initialAskQuery={initialAskQuery}
             onConsumeAskFragment={clearAskFragment}
-            initialIntent={homeIntent}
-            onConsumeIntent={clearHomeIntent}
+            captureStreamSlot={homeCaptureSlot}
+            streamSlot={homeStreamSlot}
+            composerSlot={<></>}
           />
         </div>
 
@@ -154,17 +266,21 @@ export function App() {
             onNavigate={navigate}
             viewMode={brainView}
             onViewModeChange={setBrainView}
-            focusedMemoryId={focusedMemoryId}
+            focusedMemoryId={brainView === 'constellation' ? focusedMemoryId : null}
             onFocusMemory={setFocusedMemoryId}
             selectedMemoryIds={selectedMemoryIds}
             onSelectedMemoryIdsChange={setSelectedMemoryIds}
             pendingFocusMemoryId={pendingFocusMemoryId}
             onFocusConsumed={() => setPendingFocusMemoryId(null)}
             highlightedMemoryIds={highlightedMemoryIds}
-            initialIntent={brainIntent}
-            onConsumeIntent={clearBrainIntent}
             isOffline={isOffline}
             onDeviceAI={onDeviceAI}
+            constellationSlot={brainConstellationSlot}
+            listSlot={brainListSlot}
+            detailPanelSlot={
+              brainView === 'constellation' && focusedMemoryId !== null ? brainListSlot : undefined
+            }
+            synthesizeBarSlot={brainSynthesizeBarSlot}
           />
         )}
 

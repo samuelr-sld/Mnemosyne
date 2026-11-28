@@ -25,9 +25,15 @@ describe('components/ui helpers', () => {
     expect(formatSourceTypeLabel(undefined)).toBe('Note');
   });
 
-  it('provides Constellation legend groups covering topics, privacy rings+icons, and source badges', () => {
-    expect(DEFAULT_CONSTELLATION_LEGEND_GROUPS).toHaveLength(3);
-    const privacyGroup = DEFAULT_CONSTELLATION_LEGEND_GROUPS[1];
+  it('provides Constellation legend groups using approved wording and non-colour cues', () => {
+    expect(DEFAULT_CONSTELLATION_LEGEND_GROUPS).toHaveLength(2);
+    const privacyGroup = DEFAULT_CONSTELLATION_LEGEND_GROUPS[0];
     expect(privacyGroup.items.every((item) => Boolean(item.ringColor && item.icon))).toBe(true);
+    expect(privacyGroup.items.map((item) => item.label)).toEqual([
+      'Nothing to review',
+      'Possible private info',
+      'Has secrets',
+      'Flagged',
+    ]);
   });
 });

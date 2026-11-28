@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react';
 import { PRIVACY_CLAIM, PRODUCT_NAME } from './branding';
 import type { HomeContainerProps } from './containerSlots';
 import {
-  BrainIcon,
   Button,
-  Card,
   Chip,
   CodeIcon,
   Composer,
@@ -21,7 +19,6 @@ const STARTER_PROMPTS = [
 ];
 
 export function HomeContainer({
-  onNavigate,
   onDeviceAI,
   isOffline,
   initialAskQuery,
@@ -37,14 +34,13 @@ export function HomeContainer({
   const [question, setQuestion] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [slotNotice, setSlotNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialAskQuery) {
+    if (initialAskQuery && !streamSlot) {
       setQuestion(initialAskQuery);
       onConsumeAskFragment?.();
     }
-  }, [initialAskQuery, onConsumeAskFragment]);
+  }, [initialAskQuery, onConsumeAskFragment, streamSlot]);
 
   useEffect(() => {
     if (initialIntent === 'capture') {
@@ -63,21 +59,7 @@ export function HomeContainer({
     if (onAskSubmit) {
       onAskSubmit(trimmed);
       setQuestion('');
-      return;
     }
-    setSlotNotice(
-      'Question ready ("' +
-        trimmed +
-        '"). The Ask conversation stream connects into this Home slot next.'
-    );
-    setQuestion('');
-  }
-
-  function handleCaptureOption(kindLabel: string) {
-    setPlusMenuOpen(false);
-    setSlotNotice(
-      kindLabel + ' selected. Capture cards render inline in this Home stream in the next PR.'
-    );
   }
 
   const plusMenuContent = (
@@ -88,7 +70,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => handleCaptureOption('Paste note or code')}
+        onClick={() => setPlusMenuOpen(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -102,7 +84,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => handleCaptureOption('Upload PDF or text file')}
+        onClick={() => setPlusMenuOpen(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -116,7 +98,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => handleCaptureOption('Save a link')}
+        onClick={() => setPlusMenuOpen(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -163,12 +145,9 @@ export function HomeContainer({
         )}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div
-            data-slot="home-stream"
-            className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6"
-          >
+          <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
             {streamSlot ? (
-              <div className="mx-auto max-w-3xl space-y-4">
+              <div className="mx-auto w-full max-w-5xl space-y-4">
                 {captureStreamSlot}
                 {streamSlot}
               </div>
@@ -204,38 +183,14 @@ export function HomeContainer({
                 </div>
 
                 {captureStreamSlot && <div className="mt-6 w-full text-left">{captureStreamSlot}</div>}
-
-                {slotNotice && (
-                  <Card variant="featured" padding="sm" className="mt-6 w-full max-w-lg text-left">
-                    <p className="text-xs text-[var(--color-text)]">{slotNotice}</p>
-                  </Card>
-                )}
-
-                <Card variant="subtle" padding="md" className="mt-8 w-full max-w-lg text-left">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[var(--color-text)]">
-                      Unified Home workspace
-                    </p>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leftIcon={<BrainIcon size={14} />}
-                      onClick={() => onNavigate('brain')}
-                    >
-                      Open Brain
-                    </Button>
-                  </div>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                    Answers from your notes and inline capture progress cards appear in this
-                    stream. Cited sources jump straight to their node in Brain.
-                  </p>
-                </Card>
               </div>
             )}
           </div>
 
-          <div className="mx-auto w-full max-w-3xl pt-2">
-            {composerSlot ?? (
+          {composerSlot !== undefined ? (
+            composerSlot
+          ) : (
+            <div className="mx-auto w-full max-w-3xl pt-2">
               <Composer
                 inputId="ask-question-input"
                 inputLabel="Ask Mnemosyne or add to memory"
@@ -250,11 +205,7 @@ export function HomeContainer({
                 plusMenuContent={plusMenuContent}
                 actionChips={
                   <>
-                    <Chip
-                      tone="accent"
-                      size="sm"
-                      onClick={() => setPlusMenuOpen(true)}
-                    >
+                    <Chip tone="accent" size="sm" onClick={() => setPlusMenuOpen(true)}>
                       + Capture
                     </Chip>
                     {isOffline && (
@@ -266,8 +217,8 @@ export function HomeContainer({
                 }
                 footerNote={PRIVACY_CLAIM}
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
