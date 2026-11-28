@@ -357,6 +357,26 @@ FE-1 (Gemini, Antigravity) and FE-2 (Claude Code). The feature freeze still hold
   primary text); technical detail goes in an advanced or details view, never removed.
 - **Done means:** typecheck, lint and tests pass; every state in the handoff for your screens is designed
   (empty, loading, error, offline, no Nano); works at 1280px and 768px; screenshots on the board; Sam merges.
+- **Non-negotiables (Sam, 2026-11-28).** Every redesign PR description ticks each item as done or N/A.
+  - **UI:** delete filler badges; drop redundant labels; no italics on random words; mono only where needed
+    (keys, payloads, code, ids in Details); use the design system only; enlarge the main feature (Home: the
+    composer and answers; Brain: the map); group with spacing, not boxes and dividers; specific headlines;
+    one emphasized primary CTA per view; one accent colour (the palette gold); consistent icons (one set,
+    stroke and size scale); no embellishments; nested radius: inner = outer - padding; AA text contrast
+    (4.5:1 body, 3:1 large); balanced headline wrapping (`text-wrap: balance`); align by eye (optical
+    alignment); `tabular-nums` for changing numbers; loading states wherever something waits; animate only
+    useful feedback.
+  - **Motion:** ease-out for entrances, ease-in-out for moves; dropdowns 150-250 ms; list rows stagger 30 ms;
+    details stagger as they settle; scale 0.97 on press; moving knobs stretch 12%; objects move in arcs;
+    pulse to confirm success; popovers start at scale 0.95, enter from and exit to their trigger
+    (`transform-origin`); no bounce on everyday UI; no tween while held (follow the pointer during a drag);
+    exits 20% shorter than entrances; overlap old and new states (no blank frame); masks (`clip-path`) for
+    reveals and colour changes; icon swaps crossfade with a slight blur; rubber-band past bounds; shared
+    element moves.
+  - **How:** CSS transitions and keyframes plus the View Transitions API (`view-transition-name`) for shared
+    element moves, with no animation library. Durations and easings are FE-1 tokens; FE-2 uses them.
+  - **Always:** honour `prefers-reduced-motion` (no movement; instant changes or opacity only). Motion never
+    delays an action or breaks a test id.
 
 ## Open questions (do not decide these in code)
 
