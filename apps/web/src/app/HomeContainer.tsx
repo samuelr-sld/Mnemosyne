@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PRIVACY_CLAIM, PRODUCT_NAME } from './branding';
 import type { HomeContainerProps } from './containerSlots';
 import {
@@ -9,6 +9,7 @@ import {
   FileTextIcon,
   LinkIcon,
   PanelLeftIcon,
+  SidePanel,
   SparklesIcon,
 } from '../components/ui';
 
@@ -28,41 +29,76 @@ export function HomeContainer({
   streamSlot,
   chatHistorySlot,
   captureStreamSlot,
-  composerSlot,
+  composerProps,
   onAskSubmit,
 }: HomeContainerProps) {
   const [question, setQuestion] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  const externalOnChange = composerProps?.onChange;
+  const externalValue = composerProps?.value;
+  const externalOnSubmit = composerProps?.onSubmit;
+  const externalPlusOpen = composerProps?.plusMenuOpen;
+  const externalOnPlusOpenChange = composerProps?.onPlusMenuOpenChange;
+
+  const resolvedValue = externalValue !== undefined ? externalValue : question;
+  const resolvedPlusOpen = externalPlusOpen !== undefined ? externalPlusOpen : plusMenuOpen;
+
+  const handleQuestionChange = useCallback(
+    (next: string) => {
+      if (externalOnChange) {
+        externalOnChange(next);
+      } else {
+        setQuestion(next);
+      }
+    },
+    [externalOnChange]
+  );
+
+  const handlePlusOpenChange = useCallback(
+    (open: boolean) => {
+      if (externalOnPlusOpenChange) {
+        externalOnPlusOpenChange(open);
+      } else {
+        setPlusMenuOpen(open);
+      }
+    },
+    [externalOnPlusOpenChange]
+  );
+
   useEffect(() => {
-    if (initialAskQuery && !streamSlot) {
-      setQuestion(initialAskQuery);
+    if (initialAskQuery && (externalOnChange || !streamSlot)) {
+      handleQuestionChange(initialAskQuery);
       onConsumeAskFragment?.();
     }
-  }, [initialAskQuery, onConsumeAskFragment, streamSlot]);
+  }, [externalOnChange, handleQuestionChange, initialAskQuery, onConsumeAskFragment, streamSlot]);
 
   useEffect(() => {
     if (initialIntent === 'capture') {
-      setPlusMenuOpen(true);
+      handlePlusOpenChange(true);
       onConsumeIntent?.();
     } else if (initialIntent === 'ask') {
       onConsumeIntent?.();
     }
-  }, [initialIntent, onConsumeIntent]);
+  }, [handlePlusOpenChange, initialIntent, onConsumeIntent]);
 
   function handleDefaultSubmit() {
-    const trimmed = question.trim();
+    if (externalOnSubmit) {
+      externalOnSubmit();
+      return;
+    }
+    const trimmed = resolvedValue.trim();
     if (!trimmed) {
       return;
     }
     if (onAskSubmit) {
       onAskSubmit(trimmed);
-      setQuestion('');
+      handleQuestionChange('');
     }
   }
 
-  const plusMenuContent = (
+  const defaultPlusMenuContent = (
     <div className="space-y-1">
       <p className="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
         Add to memory
@@ -70,7 +106,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => setPlusMenuOpen(false)}
+        onClick={() => handlePlusOpenChange(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -84,7 +120,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => setPlusMenuOpen(false)}
+        onClick={() => handlePlusOpenChange(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -98,7 +134,7 @@ export function HomeContainer({
       <button
         type="button"
         role="menuitem"
-        onClick={() => setPlusMenuOpen(false)}
+        onClick={() => handlePlusOpenChange(false)}
         className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
@@ -110,6 +146,20 @@ export function HomeContainer({
         </div>
       </button>
     </div>
+  );
+
+  const mergedActionChips = (
+    <>
+      <Chip tone="accent" size="sm" onClick={() => handlePlusOpenChange(true)}>
+        + Capture
+      </Chip>
+      {composerProps?.actionChips}
+      {isOffline && (
+        <Chip tone="warning" size="sm">
+          Offline (local answers still work)
+        </Chip>
+      )}
+    </>
   );
 
   return (
@@ -138,10 +188,16 @@ export function HomeContainer({
       )}
 
       <div className="flex min-h-0 flex-1 gap-4">
-        {chatHistorySlot && historyOpen && (
-          <aside className="w-64 shrink-0 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+        {chatHistorySlot && (
+          <SidePanel
+            open={historyOpen}
+            onClose={() => setHistoryOpen(false)}
+            title="Saved chats"
+            side="left"
+            widthClassName="lg:w-64 lg:rounded-[var(--radius-lg)] lg:border"
+          >
             {chatHistorySlot}
-          </aside>
+          </SidePanel>
         )}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -175,50 +231,41 @@ export function HomeContainer({
                       tone="neutral"
                       size="md"
                       icon={<SparklesIcon size={13} className="text-[var(--color-primary)]" />}
-                      onClick={() => setQuestion(prompt)}
+                      onClick={() => handleQuestionChange(prompt)}
                     >
                       {prompt}
                     </Chip>
                   ))}
                 </div>
 
-                {captureStreamSlot && <div className="mt-6 w-full text-left">{captureStreamSlot}</div>}
+                {captureStreamSlot && (
+                  <div className="mt-6 w-full text-left">{captureStreamSlot}</div>
+                )}
               </div>
             )}
           </div>
 
-          {composerSlot !== undefined ? (
-            composerSlot
-          ) : (
-            <div className="mx-auto w-full max-w-3xl pt-2">
-              <Composer
-                inputId="ask-question-input"
-                inputLabel="Ask Mnemosyne or add to memory"
-                value={question}
-                onChange={setQuestion}
-                onSubmit={handleDefaultSubmit}
-                placeholder="Write a question, or click + to save a note, file, or link..."
-                submitLabel="Ask"
-                plusLabel="Add to memory"
-                plusMenuOpen={plusMenuOpen}
-                onPlusMenuOpenChange={setPlusMenuOpen}
-                plusMenuContent={plusMenuContent}
-                actionChips={
-                  <>
-                    <Chip tone="accent" size="sm" onClick={() => setPlusMenuOpen(true)}>
-                      + Capture
-                    </Chip>
-                    {isOffline && (
-                      <Chip tone="warning" size="sm">
-                        Offline (local answers still work)
-                      </Chip>
-                    )}
-                  </>
-                }
-                footerNote={PRIVACY_CLAIM}
-              />
-            </div>
-          )}
+          <div className="mx-auto w-full max-w-3xl pt-2">
+            <Composer
+              {...composerProps}
+              inputId={composerProps?.inputId ?? 'ask-question-input'}
+              inputLabel={composerProps?.inputLabel ?? 'Ask Mnemosyne or add to memory'}
+              value={resolvedValue}
+              onChange={handleQuestionChange}
+              onSubmit={handleDefaultSubmit}
+              placeholder={
+                composerProps?.placeholder ??
+                'Write a question, or click + to save a note, file, or link...'
+              }
+              submitLabel={composerProps?.submitLabel ?? 'Ask'}
+              plusLabel={composerProps?.plusLabel ?? 'Add to memory'}
+              plusMenuOpen={resolvedPlusOpen}
+              onPlusMenuOpenChange={handlePlusOpenChange}
+              plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
+              actionChips={mergedActionChips}
+              footerNote={composerProps?.footerNote ?? PRIVACY_CLAIM}
+            />
+          </div>
         </div>
       </div>
     </div>

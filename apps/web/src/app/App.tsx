@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
-import { Button, Card, PlusIcon, SparklesIcon } from '../components/ui';
+import { Button, Card, CodeIcon, FileTextIcon, LinkIcon, PlusIcon, SparklesIcon } from '../components/ui';
 import { AskView } from '../features/ask/AskView';
 import { CaptureView } from '../features/capture/CaptureView';
 import { ConstellationView } from '../features/constellation/ConstellationView';
@@ -235,6 +235,60 @@ export function App() {
     </div>
   );
 
+  const openCaptureFromComposer = () => {
+    setShowCapture(true);
+  };
+
+  const fallbackPlusMenuContent = (
+    <div className="space-y-1">
+      <p className="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
+        Add to memory
+      </p>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={openCaptureFromComposer}
+        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+      >
+        <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
+        <div>
+          <div className="font-medium">Paste note or code</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">
+            Private info is scrubbed on your device
+          </div>
+        </div>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={openCaptureFromComposer}
+        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+      >
+        <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
+        <div>
+          <div className="font-medium">Upload PDF or text file</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">
+            Parsed locally without network requests
+          </div>
+        </div>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={openCaptureFromComposer}
+        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+      >
+        <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
+        <div>
+          <div className="font-medium">Save a link</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">
+            Stored with title and note, never fetched
+          </div>
+        </div>
+      </button>
+    </div>
+  );
+
   return (
     <ServicesContext.Provider value={services}>
       <AppShell
@@ -253,11 +307,17 @@ export function App() {
             onDeviceAI={onDeviceAI}
             isOffline={isOffline}
             onOpenMemoryInBrain={openMemoryInBrain}
+            onLastAskCitationsChange={setHighlightedMemoryIds}
             initialAskQuery={initialAskQuery}
             onConsumeAskFragment={clearAskFragment}
             captureStreamSlot={homeCaptureSlot}
             streamSlot={homeStreamSlot}
-            composerSlot={<></>}
+            composerProps={{
+              inputId: 'home-capture-composer',
+              placeholder: 'Click + to add a note, file, or link, or ask in the Ask panel above...',
+              submitDisabled: true,
+              plusMenuContent: fallbackPlusMenuContent,
+            }}
           />
         </div>
 
