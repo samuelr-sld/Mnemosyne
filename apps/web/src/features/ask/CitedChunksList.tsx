@@ -1,164 +1,125 @@
 import { useState } from 'react';
 import type { Citation, MemoryItem } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
-import { enrichCitations } from './askHelpers';
+import { Button, Details, SourceCard } from '../../components/ui';
+import { enrichCitations, truncateChunkText } from './askHelpers';
 
 export interface CitedChunksListProps {
   citations: readonly Citation[];
+  /** A reopened chat stores only the cited memory ids. */
+  restoredMemoryIds?: readonly string[];
   memoryById: ReadonlyMap<string, MemoryItem>;
-  answeredFromChat?: boolean;
+  memoriesLoaded: boolean;
   onNavigate?: (route: AppRoute) => void;
-  onInspectMemory?: (memoryId: string) => void;
+  onOpenMemory?: (memoryId: string) => void;
 }
 
+// The same gold edge marks the cited note's node in Brain.
+const CITED_EDGE = 'border-l-4 !border-l-[var(--color-secondary)]';
+
+/** "From second brain": one card per cited note. The whole card is the deep link into Brain. */
 export function CitedChunksList({
   citations,
+  restoredMemoryIds = [],
   memoryById,
-  answeredFromChat = false,
+  memoriesLoaded,
   onNavigate,
-  onInspectMemory,
+  onOpenMemory,
 }: CitedChunksListProps) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [showFull, setShowFull] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const enriched = enrichCitations(citations, memoryById);
+  const memoryIds = [...new Set([...citations.map((c) => c.memoryId), ...restoredMemoryIds])];
 
-  function toggleExpanded(key: string) {
-    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
-  }
-
-  if (citations.length === 0 && answeredFromChat) {
+  if (memoryIds.length === 0) {
     return (
-      <div className="mt-3 rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
-        Answered from this chat (no notes cited)
+      <div className="space-y-2 text-xs text-[var(--color-text-muted)]">
+        <p>No saved note matched this question. Flagged notes are left out until you review them.</p>
+        {onNavigate && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => onNavigate('capture')}>
+              Open Capture
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => onNavigate('vault')}>
+              Open Brain list
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
 
+  function card(memoryId: string, primary: boolean) {
+    const memory = memoryById.get(memoryId);
+    const passage = enriched.find((item) => item.citation.memoryId === memoryId);
+    if (!memory) {
+      return (
+        <SourceCard
+          title={memoriesLoaded ? 'Deleted note' : 'Loading note...'}
+          snippet={passage?.previewText ?? ''}
+          sourceLabel={memoriesLoaded ? 'No longer saved' : ''}
+        />
+      );
+    }
+    const snippet = passage
+      ? primary && showFull
+        ? passage.citation.text
+        : passage.previewText
+      : truncateChunkText(memory.summary || memory.sanitizedText).previewText;
+    return (
+      <SourceCard
+        title={memory.title}
+        snippet={snippet}
+        sourceLabel={memory.provenance.siteUrl || memory.title}
+        sourceType={memory.type}
+        protection={memory.protection === 'rules_only' ? 'rules_only' : undefined}
+        flagged={memory.injectionFlag}
+        onClick={onOpenMemory ? () => onOpenMemory(memoryId) : undefined}
+        className={CITED_EDGE + (primary && showFull ? ' [&_p:nth-of-type(2)]:line-clamp-none' : '')}
+      />
+    );
+  }
+
+  const [firstId, ...restIds] = memoryIds;
+  const firstPassage = enriched.find((item) => item.citation.memoryId === firstId);
+
   return (
-    <div className="mt-4 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-          Cited Chunks ({citations.length})
-        </h4>
-        <span className="rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300">
-          Local raw chunks (on-device only)
-        </span>
-      </div>
-
-      {citations.length === 0 ? (
-        <div className="space-y-2 rounded border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
-          <p>
-            No local chunks matched above the retrieval threshold. Flagged memories (
-            <span className="font-mono text-rose-300">injectionFlag</span>) are excluded from Ask
-            retrieval until cleared in the Vault.
-          </p>
-          {onNavigate && (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigate('capture')}
-                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
-              >
-                Open Capture
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('vault')}
-                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
-              >
-                Open Vault
-              </button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <ul className="space-y-2">
-          {enriched.map((item, index) => {
-            const key = item.citation.memoryId + ':' + item.citation.chunkIndex + ':' + index;
-            const isExpanded = Boolean(expanded[key]);
-            const displayedText = isExpanded ? item.citation.text : item.previewText;
-
-            return (
-              <li
-                key={key}
-                className="rounded border border-slate-800 bg-slate-950 p-3 text-xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-sky-300">
-                        [{index + 1}]
-                      </span>
-                      <span className="font-semibold text-slate-100">{item.title}</span>
-                      <span className="font-mono text-[11px] text-slate-400">
-                        {item.citation.memoryId} ({item.chunkLabel})
-                      </span>
-                    </div>
-
-                    {item.memory && (
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-400">
-                        <span>{item.memory.type}</span>
-                        <span>|</span>
-                        <span>{item.memory.provenance.channel}</span>
-                        <span
-                          className={
-                            item.memory.protection === 'full'
-                              ? 'rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300'
-                              : 'rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300'
-                          }
-                        >
-                          {item.memory.protection}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <span className="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-[11px] text-slate-200">
-                    score {item.scoreLabel}
-                  </span>
-                </div>
-
-                <pre className="mt-2 whitespace-pre-wrap rounded border border-slate-800/80 bg-slate-900/60 p-2.5 font-mono text-xs text-slate-200">
-                  {displayedText}
-                </pre>
-
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="min-w-0 flex-1 truncate font-mono text-slate-400">
-                    {item.memory?.provenance.siteUrl
-                      ? 'source: ' + item.memory.provenance.siteUrl
-                      : ''}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {item.isTruncated && (
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleExpanded(key)}
-                        className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
-                      >
-                        {isExpanded ? 'Collapse chunk' : 'Show full chunk'}
-                      </button>
-                    )}
-                    {(onInspectMemory || onNavigate) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onInspectMemory
-                            ? onInspectMemory(item.citation.memoryId)
-                            : onNavigate?.('vault')
-                        }
-                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
-                      >
-                        Inspect in Vault
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+    <div className="space-y-2">
+      {card(firstId, true)}
+      {firstPassage?.isTruncated && memoryById.has(firstId) && (
+        <Button variant="ghost" size="sm" aria-expanded={showFull} onClick={() => setShowFull((v) => !v)}>
+          {showFull ? 'Show less' : 'Show full passage'}
+        </Button>
       )}
+      {restIds.length > 0 && (
+        <>
+          <Button variant="ghost" size="sm" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Hide other sources' : 'Show ' + restIds.length + ' more source' + (restIds.length === 1 ? '' : 's')}
+          </Button>
+          {showAll && restIds.map((id) => <div key={id}>{card(id, false)}</div>)}
+        </>
+      )}
+      <Details summary="Source details">
+        <ul className="space-y-2">
+          {enriched.map((item, index) => (
+            <li key={item.citation.memoryId + ':' + item.citation.chunkIndex + ':' + index}>
+              <p className="break-all font-mono">
+                [{index + 1}] {item.citation.memoryId} | {item.chunkLabel} | score {item.scoreLabel}
+                {item.memory ? ' | ' + item.memory.provenance.channel + ' | ' + item.memory.protection : ''}
+              </p>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[var(--color-text)]">
+                {item.citation.text}
+              </pre>
+            </li>
+          ))}
+          {restoredMemoryIds.map((id) => (
+            <li key={id} className="break-all font-mono">
+              {id}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2">Passages are your original text, shown on this device only.</p>
+      </Details>
     </div>
   );
 }

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Graph, GraphNode } from '@hybrid/contracts';
 import {
   classifyConstellationNode,
+  classifyPrivacyRing,
+  groupTopics,
+  TOPIC_COLOR_COUNT,
   cloneGraphForForce,
   computeConstellationFitView,
   computeLabelFontSize,
@@ -161,5 +164,46 @@ describe('computeConstellationFitView and computeLabelFontSize (S2)', () => {
     expect(computeConstellationFitView({ x: [Number.NaN, 10], y: [0, 10] }, 640, 460)).toBeNull();
     expect(computeLabelFontSize(0)).toBe(CONSTELLATION_LABEL_SCREEN_PX);
     expect(computeLabelFontSize(Number.NaN)).toBe(CONSTELLATION_LABEL_SCREEN_PX);
+  });
+});
+
+describe('classifyPrivacyRing', () => {
+  const pending = { status: 'pending' as const };
+  it('puts secrets above suggestions', () => {
+    expect(classifyPrivacyRing([{ category: 'api_key' }], [pending])).toBe('secret');
+    for (const category of ['payment_card', 'tin', 'philsys', 'id_number', 'env_secret']) {
+      expect(classifyPrivacyRing([{ category }], [])).toBe('secret');
+    }
+  });
+  it('leaves emails and phones out of "Has secrets"', () => {
+    expect(classifyPrivacyRing([{ category: 'email' }, { category: 'phone' }], [])).toBe('none');
+  });
+  it('counts only pending suggestions', () => {
+    expect(classifyPrivacyRing([], [pending])).toBe('suggestion');
+    expect(classifyPrivacyRing([], [{ status: 'dismissed' }, { status: 'accepted' }])).toBe('none');
+  });
+});
+
+describe('groupTopics', () => {
+  const node = (id: string) => ({ id, label: 'Label ' + id, type: 'note' as const, channel: 'app' as const, protection: 'full' as const });
+  const link = (source: string, target: string) => ({ source, target });
+  const graph = {
+    nodes: ['a', 'b', 'c', 'd', 'e', 'f', 'z'].map(node),
+    links: [link('a', 'b'), link('b', 'c'), link('a', 'c'), link('d', 'e'), link('e', 'f'), link('d', 'f')],
+  };
+  it('separates unconnected clusters, and an unlinked note is Other', () => {
+    const { topicById, groups } = groupTopics(graph);
+    expect(new Set(['a', 'b', 'c'].map((id) => topicById.get(id))).size).toBe(1);
+    expect(topicById.get('a')).not.toBe(topicById.get('d'));
+    expect(topicById.get('z')).toBe(TOPIC_COLOR_COUNT);
+    expect(groups.map((g) => g.name)).toEqual(['Label a', 'Label d', 'Other']);
+  });
+  it('is stable when node and link order change', () => {
+    const shuffled = { nodes: [...graph.nodes].reverse(), links: [...graph.links].reverse() };
+    expect([...groupTopics(shuffled).topicById].sort()).toEqual([...groupTopics(graph).topicById].sort());
+  });
+  it('handles an empty graph and ignores links to missing nodes', () => {
+    expect(groupTopics({ nodes: [], links: [] }).groups).toEqual([]);
+    expect(groupTopics({ nodes: [node('a')], links: [link('a', 'gone')] }).topicById.get('a')).toBe(TOPIC_COLOR_COUNT);
   });
 });

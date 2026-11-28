@@ -18,10 +18,10 @@ function renderRuns(runs: readonly MarkdownTextRun[]) {
       <mark
         key={idx}
         title="Unknown placeholder: absent from local entity registry (G5)"
-        className="mx-0.5 inline-flex items-baseline gap-1 rounded border border-amber-400/60 bg-amber-500/20 px-1 py-0.5 font-mono text-xs text-amber-200"
+        className="mx-0.5 inline-flex items-baseline gap-1 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-1 py-0.5 font-mono text-xs text-[var(--color-warning)]"
       >
         {run.text}
-        <span className="font-sans text-[10px] font-semibold uppercase text-amber-300">
+        <span className="font-sans text-xs font-semibold uppercase text-[var(--color-warning)]">
           unknown
         </span>
       </mark>
@@ -37,7 +37,7 @@ function renderTokens(tokens: readonly MarkdownInlineToken[]) {
     switch (token.kind) {
       case 'bold':
         return (
-          <strong key={idx} className="font-semibold text-slate-50">
+          <strong key={idx} className="font-semibold text-[var(--color-text)]">
             {content}
           </strong>
         );
@@ -51,7 +51,7 @@ function renderTokens(tokens: readonly MarkdownInlineToken[]) {
         return (
           <code
             key={idx}
-            className="rounded bg-slate-800 px-1 py-0.5 font-mono text-xs text-slate-100"
+            className="rounded-[var(--radius-sm)] bg-[var(--color-surface-hover)] px-1 py-0.5 font-mono text-xs text-[var(--color-text)]"
           >
             {content}
           </code>
@@ -65,7 +65,7 @@ function renderTokens(tokens: readonly MarkdownInlineToken[]) {
 export function SafeMarkdown({
   text,
   unknownPlaceholders = [],
-  className = 'space-y-2 text-sm text-slate-100',
+  className = 'space-y-2 text-sm text-[var(--color-text)]',
 }: SafeMarkdownProps) {
   const blocks = parseSafeMarkdown(text, unknownPlaceholders);
 
@@ -79,7 +79,7 @@ export function SafeMarkdown({
         switch (block.type) {
           case 'heading':
             return (
-              <p key={idx} className="font-semibold text-slate-50">
+              <p key={idx} className="font-semibold text-[var(--color-text)]">
                 {renderTokens(block.tokens)}
               </p>
             );

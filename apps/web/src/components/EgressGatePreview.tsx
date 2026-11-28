@@ -9,6 +9,7 @@ import type {
 import { PRIVACY_CLAIM } from '../app/branding';
 import { useServices } from '../app/services';
 import { TracePanel } from '../features/trace/TracePanel';
+import { formatRanLine } from '../features/trace/traceHelpers';
 import { SafeMarkdown } from './SafeMarkdown';
 import {
   allocateGatePlaceholder,
@@ -23,7 +24,9 @@ import {
   segmentPayloadPlaceholders,
   segmentTextWithFindings,
   suggestionDismissKey,
+  summarizeHiddenItems,
 } from './egressGateHelpers';
+import { Button, Chip, Details } from './ui';
 
 export interface EgressGatePreviewProps {
   preview: EgressPreview;
@@ -51,7 +54,7 @@ function renderSegmentedPlaceholders(text: string) {
     seg.isPlaceholder ? (
       <span
         key={idx}
-        className="rounded bg-emerald-500/20 px-1 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40"
+        className="rounded-[var(--radius-sm)] bg-[var(--color-success-bg)] px-1 py-0.5 text-[var(--color-success)] ring-1 ring-[var(--color-success-border)]"
       >
         {seg.text}
       </span>
@@ -85,6 +88,7 @@ export function EgressGatePreview({
     () => new Set()
   );
 
+  const [showPayload, setShowPayload] = useState(false);
   const mountedRef = useRef(true);
   const opSeqRef = useRef(0);
   const prevDraftIdRef = useRef(preview.draftId);
@@ -115,6 +119,7 @@ export function EgressGatePreview({
       setLastScanNote(null);
       setGateError(null);
       setDismissedSuggestionKeys(new Set());
+      setShowPayload(false);
       gateKeyToPlaceholderRef.current.clear();
       gatePlaceholderToValueRef.current.clear();
       gatePlaceholderCategoryRef.current.clear();
@@ -188,6 +193,19 @@ export function EgressGatePreview({
         : [],
     [gateState.hasUnresolved, gateState.sortedUnresolved, lastScannedText]
   );
+
+  // The exact text opens by itself when it needs attention: unresolved findings, or edits waiting for a re-scan.
+  const mustShowPayload = gateState.hasUnresolved || gateState.needsRescan;
+  useEffect(() => {
+    if (mustShowPayload) {
+      setShowPayload(true);
+    }
+  }, [mustShowPayload]);
+
+  const hiddenSummary = summarizeHiddenItems(
+    Object.fromEntries(gateState.sortedCategories.map((item) => [item.category, item.count]))
+  );
+  const earlierTurnCount = payloadHistory.earlierTurns.length;
 
   async function runRescan(nextText: string, successNote?: string) {
     if (isBusy) {
@@ -351,7 +369,7 @@ export function EgressGatePreview({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           handleCancel();
@@ -362,119 +380,88 @@ export function EgressGatePreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-sky-500/40 bg-slate-900 shadow-2xl shadow-slate-950"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
       >
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-5 py-4">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 id="egress-gate-title" className="text-base font-semibold text-sky-300">
-                Egress Gate Approval
-              </h3>
-              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-200">
-                {purposeBadgeLabel(purpose)}
-              </span>
-            </div>
-            <p className="font-mono text-xs text-slate-400">
-              draft {preview.draftId} | {preview.redactedCount} automated redaction
-              {preview.redactedCount === 1 ? '' : 's'} | {preview.payload.length} outbound chars
-            </p>
+            <h3 id="egress-gate-title" className="font-serif-display text-xl font-semibold text-[var(--color-text)]">
+              Before sending to the cloud
+            </h3>
+            <Chip tone="info">{purposeBadgeLabel(purpose)}</Chip>
           </div>
 
-          <button
-            type="button"
+          <Button variant="secondary" size="sm"
             aria-label="Close Egress Gate modal"
             disabled={isBusy}
             onClick={handleCancel}
-            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
           >
             Close
-          </button>
+          </Button>
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs text-slate-300">
-            {PRIVACY_CLAIM}
-          </div>
-
-          <section aria-label="Redaction counts by category" className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Scrubbed Categories
-            </div>
-            {gateState.sortedCategories.length > 0 ? (
-              <div className="flex flex-wrap gap-2 text-xs">
-                {gateState.sortedCategories.map((item) => (
-                  <span
-                    key={item.category}
-                    className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 font-mono text-slate-200"
-                  >
-                    {item.category}: {item.count}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <span className="inline-block rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-400">
-                0 automated redactions
-              </span>
-            )}
+          <section aria-label="Redaction counts by category" className="space-y-1">
+            <p className="font-serif-display text-lg text-[var(--color-text)]">{hiddenSummary}</p>
+            <p className="text-xs text-[var(--color-text-muted)]">{PRIVACY_CLAIM}</p>
+            {earlierTurnCount > 0 || payloadHistory.rawHistoryBlock !== null ? (
+              <p className="text-sm text-[var(--color-text)]">
+                {earlierTurnCount > 0
+                  ? 'Includes ' + earlierTurnCount + ' earlier chat turn' + (earlierTurnCount === 1 ? '' : 's') + '.'
+                  : 'Includes earlier chat turns.'}
+              </p>
+            ) : null}
           </section>
 
           {questionRulesOnly && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
-              <div className="font-semibold text-amber-200">
-                Question scrubbed in rules_only mode
+            <div className="rounded-[var(--radius-lg)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3.5 text-xs text-[var(--color-warning)]">
+              <div className="font-semibold text-[var(--color-warning)]">
+                Your question got basic privacy only
               </div>
-              <p className="mt-1 text-amber-200/90">
-                Gemini Nano is not active on this device, so your question was scrubbed by local
-                rules alone. Review it carefully for names, addresses, or codenames before approving.
+              <p className="mt-1 text-[var(--color-warning)]">
+                On-device AI is not running, so names, addresses, or project names in your question
+                may not be hidden. Read the exact text before you approve.
               </p>
             </div>
           )}
 
           {preview.rulesOnlyMemoryIds.length > 0 && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-100">
-              <div className="font-semibold text-amber-200">
-                Rules-only protection warning ({preview.rulesOnlyMemoryIds.length} memor
-                {preview.rulesOnlyMemoryIds.length === 1 ? 'y' : 'ies'})
+            <div className="rounded-[var(--radius-lg)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3.5 text-xs text-[var(--color-warning)]">
+              <div className="font-semibold text-[var(--color-warning)]">
+                {preview.rulesOnlyMemoryIds.length} note
+                {preview.rulesOnlyMemoryIds.length === 1 ? ' has' : 's have'} basic privacy only
               </div>
-              <p className="mt-1 text-amber-200/90">
-                The on-device Gemini Nano entity pass did not run on:{' '}
-                <span className="font-mono">
-                  {preview.rulesOnlyMemoryIds
-                    .map((id) => {
-                      const title = memoryTitles?.get(id);
-                      return title ? title + ' (' + id + ')' : id;
-                    })
-                    .join(', ')}
+              <p className="mt-1">
+                Names or project names may still be visible in:{' '}
+                <span className="font-semibold">
+                  {preview.rulesOnlyMemoryIds.map((id) => memoryTitles?.get(id) ?? id).join(', ')}
                 </span>
-                . Secrets, contacts, IDs, and addresses were scrubbed by rules, while unstructured
-                names or project codenames should be reviewed and redacted manually below before
-                sending.
+                . Keys, contacts, IDs and addresses were hidden. Check the exact text and redact
+                anything else before sending.
               </p>
             </div>
           )}
 
           {visibleSuggestions.length > 0 && (
             <section
-              aria-label="Soft-tier suggestions"
-              className="space-y-2.5 rounded-lg border border-purple-500/40 bg-purple-950/20 p-3.5 text-xs text-purple-100"
+              aria-label="Possible private info"
+              className="space-y-2.5 rounded-[var(--radius-lg)] border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] p-3.5 text-xs text-[var(--color-soft)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-purple-200">
-                  Soft-tier suggestions ({visibleSuggestions.length})
+                <div className="font-semibold text-[var(--color-soft)]">
+                  Possible private info ({visibleSuggestions.length})
                 </div>
-                <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[11px] font-medium text-purple-200">
-                  Never blocks Approve
+                <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-soft)]">
+                  Does not block sending
                 </span>
               </div>
 
-              <p className="text-purple-200/90">
-                Review Nano soft-tier spans in the outbound payload. Account IDs and previously
-                redacted registry entities are pre-redacted and can be dismissed to restore the
-                original text; new names and addresses remain unredacted unless you accept.
+              <p className="text-[var(--color-soft)]">
+                Names and addresses stay visible unless you accept hiding them. Items already hidden
+                can be restored with Dismiss.
               </p>
 
               {gateState.needsRescan && (
-                <p className="text-[11px] text-amber-300">
+                <p className="text-xs text-[var(--color-warning)]">
                   Re-scan your edited text before applying payload suggestion edits.
                 </p>
               )}
@@ -485,46 +472,39 @@ export function EgressGatePreview({
                   return (
                     <li
                       key={s.start + '-' + s.end + '-' + String(s.redacted)}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-slate-950/90 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
                     >
-                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                        <span className="text-slate-100">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                        <span className="text-[var(--color-text)]">
                           {s.redacted ? spanText : '"' + spanText + '"'}
                         </span>
-                        <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-200">
+                        <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 text-[var(--color-soft)]">
                           {s.category}
                         </span>
-                        <span className="text-slate-400">
-                          [{s.start}..{s.end}]
-                        </span>
                         {s.redacted ? (
-                          <span className="text-emerald-300">
-                            Pre-redacted (original: &quot;{s.original}&quot;)
+                          <span className="text-[var(--color-success)]">
+                            Hidden (original: &quot;{s.original}&quot;)
                           </span>
                         ) : (
-                          <span className="text-slate-400">unredacted</span>
+                          <span className="text-[var(--color-text-muted)]">still visible</span>
                         )}
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
                         {!s.redacted && (
-                          <button
-                            type="button"
+                          <Button variant="secondary" size="sm"
                             disabled={isBusy || gateState.needsRescan}
                             onClick={() => handleAcceptSuggestion(s)}
-                            className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Accept
-                          </button>
+                          </Button>
                         )}
-                        <button
-                          type="button"
+                        <Button variant="secondary" size="sm"
                           disabled={isBusy || (s.redacted && gateState.needsRescan)}
                           onClick={() => handleDismissSuggestion(s)}
-                          className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Dismiss
-                        </button>
+                        </Button>
                       </div>
                     </li>
                   );
@@ -537,26 +517,24 @@ export function EgressGatePreview({
             <section
               role="alert"
               aria-label="Unresolved re-scan findings"
-              className="space-y-3 rounded-lg border border-rose-500/50 bg-rose-950/35 p-4 text-xs text-rose-100"
+              className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-xs text-[var(--color-danger)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-rose-200">
-                  Unresolved re-scan findings ({preview.unresolved.length}): Approve and Send is
-                  disabled.
+                <div className="font-semibold text-[var(--color-danger)]">
+                  Private text found ({preview.unresolved.length}): Approve and Send is off until you
+                  hide it.
                 </div>
                 {draftText === lastScannedText && (
-                  <button
-                    type="button"
+                  <Button variant="danger" size="sm"
                     disabled={isBusy}
                     onClick={handleRedactFindingsAndRescan}
-                    className="rounded-md border border-rose-400/60 bg-rose-900/50 px-2.5 py-1 text-xs font-semibold text-rose-100 hover:bg-rose-800/60 disabled:opacity-50"
                   >
                     Redact findings & re-scan
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded border border-rose-500/40 bg-slate-950 p-2.5 font-mono text-xs text-slate-200">
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-danger-border)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
                 {unresolvedSegments.map((seg, idx) =>
                   seg.finding ? (
                     <mark
@@ -571,7 +549,7 @@ export function EgressGatePreview({
                         seg.finding.end +
                         '])'
                       }
-                      className="rounded bg-rose-500/35 px-0.5 text-rose-100 ring-1 ring-rose-400/70"
+                      className="rounded-[var(--radius-sm)] bg-[var(--color-danger-bg)] px-0.5 text-[var(--color-danger)] ring-1 ring-[var(--color-danger-border)]"
                     >
                       {seg.text}
                     </mark>
@@ -581,7 +559,8 @@ export function EgressGatePreview({
                 )}
               </pre>
 
-              <ul className="space-y-1 font-mono text-[11px] text-rose-200">
+              <Details summary="Details">
+              <ul className="space-y-1 font-mono text-xs text-[var(--color-danger)]">
                 {gateState.sortedUnresolved.map((f, idx) => {
                   const snippet = extractFindingSnippet(lastScannedText, f);
                   return (
@@ -592,17 +571,24 @@ export function EgressGatePreview({
                   );
                 })}
               </ul>
+              </Details>
             </section>
           )}
 
+          <Details
+            summary="Show exactly what is sent"
+            open={showPayload}
+            onOpenChange={setShowPayload}
+          >
+            <div className="space-y-4 text-[var(--color-text)]">
           {payloadHistory.rawHistoryBlock !== null && (
             <section
               aria-label="Earlier chat turns in outbound payload"
-              className="space-y-2 rounded-lg border border-sky-500/35 bg-sky-950/20 p-3.5 text-xs text-sky-100"
+              className="space-y-2 rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] p-3.5 text-xs text-[var(--color-primary-strong)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-sky-200">Earlier chat turns being sent</div>
-                <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-200">
+                <div className="font-semibold text-[var(--color-primary-strong)]">Earlier chat turns being sent</div>
+                <span className="rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-2 py-0.5 text-xs font-medium text-[var(--color-primary-strong)]">
                   {payloadHistory.earlierTurns.length > 0
                     ? payloadHistory.earlierTurns.length +
                       ' turn' +
@@ -610,7 +596,7 @@ export function EgressGatePreview({
                     : 'Included'}
                 </span>
               </div>
-              <p className="text-sky-200/90">
+              <p className="text-[var(--color-primary-strong)]">
                 Included automatically in the outbound payload below. Review or redact any details
                 in the inline editor before approving.
               </p>
@@ -619,15 +605,15 @@ export function EgressGatePreview({
                   {payloadHistory.earlierTurns.map((turn, idx) => (
                     <li
                       key={idx}
-                      className="space-y-1 rounded border border-sky-500/30 bg-slate-950/90 p-2.5 font-mono text-[11px] text-slate-200"
+                      className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]"
                     >
                       <div className="whitespace-pre-wrap">
-                        <span className="font-semibold text-sky-300">Q: </span>
+                        <span className="font-semibold text-[var(--color-primary-strong)]">Q: </span>
                         {renderSegmentedPlaceholders(turn.question)}
                       </div>
                       {turn.answer && (
-                        <div className="whitespace-pre-wrap text-slate-300">
-                          <span className="font-semibold text-emerald-300">A: </span>
+                        <div className="whitespace-pre-wrap text-[var(--color-text-muted)]">
+                          <span className="font-semibold text-[var(--color-success)]">A: </span>
                           {renderSegmentedPlaceholders(turn.answer)}
                         </div>
                       )}
@@ -635,7 +621,7 @@ export function EgressGatePreview({
                   ))}
                 </ol>
               ) : (
-                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded border border-sky-500/30 bg-slate-950/90 p-2.5 font-mono text-[11px] text-slate-200">
+                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
                   {renderSegmentedPlaceholders(payloadHistory.rawHistoryBlock)}
                 </pre>
               )}
@@ -644,32 +630,32 @@ export function EgressGatePreview({
 
           <section aria-label="Exact outbound payload" className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-200">
-                Exact outbound payload (last clean mint)
+              <span className="text-xs font-medium text-[var(--color-text)]">
+                Exactly what is sent (last checked copy)
               </span>
               {gateState.hasUnresolved ? (
-                <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
+                <span className="rounded-full border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-danger)]">
                   Blocked by findings
                 </span>
               ) : gateState.needsRescan ? (
-                <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                <span className="rounded-full border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-warning)]">
                   Re-scan required
                 </span>
               ) : (
-                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                <span className="rounded-full border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-success)]">
                   Ready to send
                 </span>
               )}
             </div>
 
-            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200">
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-text)]">
               {payloadSegments.length === 0
                 ? '(empty payload)'
                 : payloadSegments.map((seg, idx) =>
                     seg.isPlaceholder ? (
                       <span
                         key={idx}
-                        className="rounded bg-emerald-500/20 px-1 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40"
+                        className="rounded-[var(--radius-sm)] bg-[var(--color-success-bg)] px-1 py-0.5 text-[var(--color-success)] ring-1 ring-[var(--color-success-border)]"
                       >
                         {seg.text}
                       </span>
@@ -684,28 +670,24 @@ export function EgressGatePreview({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="egress-gate-editor"
-                className="text-xs font-medium text-slate-200"
+                className="text-xs font-medium text-[var(--color-text)]"
               >
-                Inline editor (manual redaction)
+                Edit or hide more
               </label>
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
+                <Button variant="secondary" size="sm"
                   disabled={isBusy || !hasSelection}
                   onClick={handleManualRedactSelection}
-                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Redact selection
-                </button>
+                </Button>
                 {gateState.canRevert && (
-                  <button
-                    type="button"
+                  <Button variant="secondary" size="sm"
                     disabled={isBusy}
                     onClick={() => void runRescan(preview.payload)}
-                    className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 disabled:opacity-40"
                   >
                     Revert to last clean payload
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -725,84 +707,96 @@ export function EgressGatePreview({
               onKeyUp={syncSelectionFromTextarea}
               onMouseUp={syncSelectionFromTextarea}
               onKeyDown={handleEditorKeyDown}
-              className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 disabled:opacity-60"
+              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text)] disabled:opacity-60"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--color-text-muted)]">
                 Highlight text and click Redact selection, or edit directly. Ctrl+Enter to re-scan.
               </span>
               {gateState.needsRescan && !gateState.hasUnresolved && (
-                <span className="text-amber-300">
+                <span className="text-[var(--color-warning)]">
                   Edited text must be re-scanned before Approve and Send unlocks.
                 </span>
               )}
               {!gateState.needsRescan && !gateState.hasUnresolved && lastScanNote && (
-                <span className="text-emerald-300">{lastScanNote}</span>
+                <span className="text-[var(--color-success)]">{lastScanNote}</span>
               )}
             </div>
           </section>
 
+            </div>
+          </Details>
+
           {gateError && (
             <div
               role="alert"
-              className="space-y-1 rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
+              className="space-y-1 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger)]"
             >
-              <div>{gateError}</div>
-              <div className="text-[11px] text-rose-200/85">
-                Your local draft is intact and nothing new was sent. Edit, retry Approve and Send,
-                or Cancel to return.
+              <div>The request could not continue.</div>
+              <div className="text-xs text-[var(--color-danger)]">
+                Your draft is still here and nothing new was sent. Edit, try Approve and Send again,
+                or Cancel.
               </div>
+              <Details summary="Details">
+                <p className="break-all font-mono">{gateError}</p>
+              </Details>
             </div>
           )}
+          <Details summary="Details">
+            <p className="break-all font-mono">
+              draft {preview.draftId} | {preview.redactedCount} automated redaction
+              {preview.redactedCount === 1 ? '' : 's'} | {preview.payload.length} outbound chars
+            </p>
+            {gateState.sortedCategories.length > 0 && (
+              <p className="mt-1 font-mono">
+                {gateState.sortedCategories.map((c) => c.category + ': ' + c.count).join(', ')}
+              </p>
+            )}
+            {preview.rulesOnlyMemoryIds.length > 0 && (
+              <p className="mt-1 break-all font-mono">rules_only: {preview.rulesOnlyMemoryIds.join(', ')}</p>
+            )}
+          </Details>
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-900/95 px-5 py-3.5">
-          <div className="text-xs text-slate-300">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3.5">
+          <div className="text-xs text-[var(--color-text-muted)]">
             {gateState.approveDisabledReason ? (
               <span
                 className={
                   gateState.hasUnresolved
-                    ? 'font-medium text-rose-300'
-                    : 'font-medium text-amber-300'
+                    ? 'font-medium text-[var(--color-danger)]'
+                    : 'font-medium text-[var(--color-warning)]'
                 }
               >
                 {gateState.approveDisabledReason}
               </span>
             ) : (
-              <span className="text-slate-400">
-                Approving writes this exact payload to local{' '}
-                <span className="font-mono text-slate-300">egressLogs</span> before calling the
-                cloud model.
+              <span className="text-[var(--color-text-muted)]">
+                Approving saves a record of this exact text on your device, then sends it.
               </span>
             )}
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <Button variant="secondary" size="sm"
               disabled={isBusy}
               onClick={handleCancel}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button variant="secondary" size="sm"
               disabled={!gateState.canRescan}
               onClick={() => void runRescan(draftText)}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busyAction === 'rescan' ? 'Re-scanning...' : 'Re-scan edited text'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button variant="primary" size="sm"
               disabled={!gateState.canApprove}
               onClick={() => void handleApprove()}
-              className="rounded-md bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busyAction === 'approve' ? 'Sending...' : 'Approve and Send'}
-            </button>
+            </Button>
           </div>
         </footer>
       </div>
@@ -829,21 +823,18 @@ export function EgressResultView({
 }: EgressResultViewProps) {
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-emerald-500/40 bg-slate-900/80 p-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-emerald-300">Cloud Response (Re-hydrated)</h3>
-          <span className="font-mono text-slate-400">
-            log {result.log.id} | {result.log.redactedCount} redacted
-          </span>
-        </div>
+      <div className="space-y-2">
+        <p className="text-xs font-semibold text-[var(--color-info)]">
+          Cloud answer. Your private details were put back on this device.
+        </p>
         <SafeMarkdown
           text={result.answer.text}
           unknownPlaceholders={result.answer.unknownPlaceholders}
-          className="mt-2 space-y-2 text-sm text-slate-100"
+          className="mt-2 space-y-2 text-sm text-[var(--color-text)]"
         />
         {result.answer.unknownPlaceholders.length > 0 && (
-          <div className="mt-3 rounded border border-amber-500/40 bg-amber-950/30 p-2.5 text-amber-200">
-            Unknown placeholder(s) returned by model and kept un-hydrated locally (G5):{' '}
+          <div className="mt-3 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-2.5 text-[var(--color-warning)]">
+            Some hidden items could not be put back and are marked in the answer:{' '}
             <span className="font-mono">
               {result.answer.unknownPlaceholders.map((p) => p.placeholder).join(', ')}
             </span>
@@ -851,13 +842,21 @@ export function EgressResultView({
         )}
       </div>
       {showTrace && (
-        <TracePanel
-          inference={result.result}
-          previousInference={previousInference}
-          citationCount={citationCount}
-          redactedCount={result.log.redactedCount}
-          isOffline={isOffline}
-        />
+        <>
+          <p className="text-xs text-[var(--color-text-muted)]">{formatRanLine(result.result)}</p>
+          <Details summary="Details">
+            <p className="mb-2 break-all font-mono">
+              log {result.log.id} | {result.log.redactedCount} redacted
+            </p>
+            <TracePanel
+              inference={result.result}
+              previousInference={previousInference}
+              citationCount={citationCount}
+              redactedCount={result.log.redactedCount}
+              isOffline={isOffline}
+            />
+          </Details>
+        </>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import type { AskService, Citation, InferenceResult, LocalStatus, MemoryItem } from '@hybrid/contracts';
+import type { AskService, Citation, LocalStatus, MemoryItem } from '@hybrid/contracts';
 
 export const CLOUD_DEFAULT_STORAGE_KEY = 'hybrid.ask.cloudByDefault';
 
@@ -411,66 +411,6 @@ export function readAskHistory(ask: AskService): AskExchangeSnapshot[] {
     citationIds: [...item.citationIds],
     source: item.source ?? 'ON_DEVICE',
   }));
-}
-
-export interface AskTurnTraceBadge {
-  label: 'ON_DEVICE' | 'IN_CLOUD' | 'ON_DEVICE -> IN_CLOUD';
-  tone: 'local' | 'cloud' | 'hybrid';
-  latencySummary: string | null;
-}
-
-function formatLatencyLabel(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) {
-    return '0 ms';
-  }
-  return Math.round(ms) + ' ms';
-}
-
-export function getTurnTraceBadge(input: {
-  localInference: InferenceResult | null;
-  cloudInference: InferenceResult | null;
-  restoredSource?: 'ON_DEVICE' | 'IN_CLOUD' | null;
-  restoredFromHistory?: boolean;
-}): AskTurnTraceBadge | null {
-  const {
-    localInference,
-    cloudInference,
-    restoredSource = null,
-    restoredFromHistory = false,
-  } = input;
-  if (localInference && cloudInference) {
-    return {
-      label: 'ON_DEVICE -> IN_CLOUD',
-      tone: 'hybrid',
-      latencySummary:
-        formatLatencyLabel(localInference.latencyMs) +
-        ' -> ' +
-        formatLatencyLabel(cloudInference.latencyMs),
-    };
-  }
-  if (cloudInference) {
-    return {
-      label: cloudInference.inferenceSource ?? 'IN_CLOUD',
-      tone: 'cloud',
-      latencySummary: formatLatencyLabel(cloudInference.latencyMs),
-    };
-  }
-  if (localInference) {
-    return {
-      label: localInference.inferenceSource ?? 'ON_DEVICE',
-      tone: 'local',
-      latencySummary: formatLatencyLabel(localInference.latencyMs),
-    };
-  }
-  const historySource = restoredSource ?? (restoredFromHistory ? 'ON_DEVICE' : null);
-  if (historySource) {
-    return {
-      label: historySource,
-      tone: historySource === 'IN_CLOUD' ? 'cloud' : 'local',
-      latencySummary: null,
-    };
-  }
-  return null;
 }
 
 export interface TurnGroundingMeta {

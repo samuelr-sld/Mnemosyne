@@ -3,6 +3,7 @@ import { createMockServices, resetMockScenarios } from '../../mocks';
 import {
   buildTraceStrip,
   formatInferenceSource,
+  formatRanLine,
   formatLatencyMs,
   normalizeRequestedMode,
 } from './traceHelpers';
@@ -239,5 +240,19 @@ describe('AskService to Trace integration with mockServices', () => {
     services.ask.newConversation();
     const afterReset = await services.ask.askLocal('How are embeddings configured?');
     expect(afterReset.answer).not.toContain('Continuing from prior exchange');
+  });
+});
+
+describe('formatRanLine', () => {
+  it('shows the real source and latency in seconds', () => {
+    expect(formatRanLine({ inferenceSource: 'ON_DEVICE', latencyMs: 1792 })).toBe('Ran on your device · 1.8 s');
+    expect(formatRanLine({ inferenceSource: 'IN_CLOUD', latencyMs: 2400 })).toBe('Ran in cloud · 2.4 s');
+  });
+  it('never assumes a missing source, even with a restored one', () => {
+    expect(formatRanLine({ inferenceSource: null, latencyMs: 100 }, 'ON_DEVICE')).toBe('Source not reported · 0.1 s');
+    expect(formatRanLine(null)).toBe('Source not reported');
+  });
+  it('gives a reopened chat the stored source and no number', () => {
+    expect(formatRanLine(null, 'IN_CLOUD')).toBe('Ran in cloud');
   });
 });
