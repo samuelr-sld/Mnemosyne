@@ -12,6 +12,7 @@ import { createAskService } from './askService';
 import { createEgressService } from './egressService';
 import { createGraphService } from './graphService';
 import { createExtensionSend, createInboxService } from './inboxService';
+import { createNetworkStatus } from './network';
 import { nanoStatus } from './nanoStatus';
 import { rehydrate } from './rehydrate';
 import { createSynthesizeService } from './synthesizeService';
@@ -43,10 +44,11 @@ export function createNanoRun(timeoutMs = 60_000) {
 
 const nano = createNanoRun();
 const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
+const network = createNetworkStatus();
 const egress = createEgressService({
   db,
   nano,
-  runCloud: (p) => runCloudCapable(p, 'ONLY_IN_CLOUD'),
+  runCloud: (p) => network.watch(() => runCloudCapable(p, 'ONLY_IN_CLOUD')),
   rehydrate: (t, gateAliases) => rehydrate(db, t, gateAliases),
   chat: ask.chat,
   // Warm the App Check token when the gate opens (G2), online only: offline must make zero requests. A failure here is
@@ -84,4 +86,5 @@ export const services: Services = useMocks
       synthesize: createSynthesizeService({ db, egress }),
       inbox,
       graph: createGraphService({ db }),
+      network,
     };
