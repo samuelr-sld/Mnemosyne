@@ -337,6 +337,12 @@ export interface GraphService {
 
 // ---- What services/index.ts switches between mock and real ------------------------------------
 
+// Contract change 009: navigator.onLine, plus a short offline window after a cloud call fails at the network level.
+export interface NetworkStatus {
+  isOffline(): boolean;
+  subscribe(listener: () => void): Unsubscribe; // fires when the state changes
+}
+
 export interface Services {
   memory: MemoryService;
   ask: AskService;
@@ -344,4 +350,5 @@ export interface Services {
   synthesize: SynthesizeService;
   inbox: InboxService;
   graph: GraphService;
+  network?: NetworkStatus; // 009; optional only until the mock has it. Absent means navigator.onLine.
 }
