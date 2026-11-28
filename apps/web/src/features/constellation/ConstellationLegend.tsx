@@ -8,6 +8,7 @@ import {
   type TopicGroup,
   truncateNodeLabel,
 } from './constellationHelpers';
+import { NOTHING_TO_REVIEW_ALPHA } from './drawNode';
 
 const SOURCE_ICONS: Record<ConstellationNodeGroup, typeof CodeIcon> = {
   typed: CodeIcon,
@@ -48,7 +49,13 @@ function Mark({ text, square = false }: { text: string; square?: boolean }) {
   );
 }
 
-export function ConstellationLegend({ groups }: { groups: readonly TopicGroup[] }) {
+export function ConstellationLegend({
+  groups,
+  defaultCollapsed = false,
+}: {
+  groups: readonly TopicGroup[];
+  defaultCollapsed?: boolean;
+}) {
   const legend: LegendGroup[] = [
     {
       title: 'Fill: topic (named after its most connected note)',
@@ -64,7 +71,7 @@ export function ConstellationLegend({ groups }: { groups: readonly TopicGroup[] 
       items: [
         { id: 'secret', label: PRIVACY_RING_LABEL.secret, icon: <RingSample kind="double" color="var(--color-ring-secret)" /> },
         { id: 'suggestion', label: PRIVACY_RING_LABEL.suggestion, icon: <RingSample kind="dashed" color="var(--color-ring-suggestion)" /> },
-        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <RingSample kind="thin" color="var(--color-ring-none)" /> },
+        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <RingSample kind="thin" color={'color-mix(in srgb, var(--color-canvas-label) ' + NOTHING_TO_REVIEW_ALPHA * 100 + '%, transparent)'} /> },
       ],
     },
     {
@@ -84,5 +91,5 @@ export function ConstellationLegend({ groups }: { groups: readonly TopicGroup[] 
       ],
     },
   ];
-  return <Legend groups={legend} collapsible />;
+  return <Legend groups={legend} collapsible defaultCollapsed={defaultCollapsed} />;
 }

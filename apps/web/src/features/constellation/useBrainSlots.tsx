@@ -3,6 +3,8 @@ import type { AppRoute } from '../../app/router';
 import { SynthesizeView } from '../synthesize/SynthesizeView';
 import { ConstellationView } from './ConstellationView';
 
+const SYNTHESIZE_BAR_ID = 'brain-synthesize-bar';
+
 export interface BrainSlotsProps {
   refreshKey: number;
   isOffline: boolean;
@@ -40,19 +42,22 @@ export function useBrainSlots({
         selectedMemoryIds={selectedMemoryIds}
         onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
         onOpenMemory={onFocusMemory}
+        onSynthesize={() => document.getElementById(SYNTHESIZE_BAR_ID)?.scrollIntoView({ block: 'nearest' })}
         focusMemoryId={pendingFocusMemoryId}
         onFocusConsumed={onFocusConsumed}
         onNavigate={onNavigate}
       />
     ),
     synthesizeBarSlot: (
-      <SynthesizeView
-        refreshKey={refreshKey}
-        isOffline={isOffline}
-        onNavigate={onNavigate}
-        selectedMemoryIds={selectedMemoryIds}
-        onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
-      />
+      <div id={SYNTHESIZE_BAR_ID}>
+        <SynthesizeView
+          refreshKey={refreshKey}
+          isOffline={isOffline}
+          onNavigate={onNavigate}
+          selectedMemoryIds={selectedMemoryIds}
+          onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
+        />
+      </div>
     ),
   };
 }

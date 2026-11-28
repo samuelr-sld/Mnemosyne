@@ -1,5 +1,8 @@
 import { TOPIC_COLOR_COUNT, type ConstellationNodeGroup, type PrivacyRing } from './constellationHelpers';
 
+/** Opacity of the canvas label colour that gives the grey "Nothing to review" ring. The legend uses the same. */
+export const NOTHING_TO_REVIEW_ALPHA = 0.45;
+
 export interface CanvasPalette {
   bg: string;
   edge: string;
@@ -8,7 +11,7 @@ export interface CanvasPalette {
   selected: string;
   cited: string;
   topics: string[]; // TOPIC_COLOR_COUNT colours, then "Other"
-  ring: Record<'secret' | 'suggestion' | 'none', string>;
+  ring: Record<'secret' | 'suggestion', string>;
 }
 
 /** A canvas cannot use classes, so it reads FE-1's CSS tokens. Both themes give the canvas-* tokens one dark set. */
@@ -26,7 +29,7 @@ export function readCanvasPalette(el: Element): CanvasPalette {
       ...Array.from({ length: TOPIC_COLOR_COUNT }, (_, i) => token('topic-' + (i + 1))),
       token('topic-other'),
     ],
-    ring: { secret: token('ring-secret'), suggestion: token('ring-suggestion'), none: token('ring-none') },
+    ring: { secret: token('ring-secret'), suggestion: token('ring-suggestion') },
   };
 }
 
@@ -92,7 +95,10 @@ export function drawConstellationNode(ctx: CanvasRenderingContext2D, palette: Ca
     strokeCircle(r + px(4.5), palette.ring.suggestion, 2.5);
     ctx.setLineDash([]);
   } else if (n.ring === 'none') {
-    strokeCircle(r + px(4), palette.ring.none, 1.25);
+    // Faint grey: this state needs no action, so it must not compete with the two that do.
+    ctx.globalAlpha = NOTHING_TO_REVIEW_ALPHA;
+    strokeCircle(r + px(4), palette.label, 1.25);
+    ctx.globalAlpha = 1;
   }
 
   if (n.cited) {

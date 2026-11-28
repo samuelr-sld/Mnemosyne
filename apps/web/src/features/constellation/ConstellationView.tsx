@@ -37,7 +37,9 @@ import {
 
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
-const CANVAS_HEIGHT = 460;
+// The map fills the screen below the shell header and Brain's title row, and never drops under 460px.
+const CANVAS_HEIGHT_CLASS = 'h-[max(460px,calc(100dvh-14rem))]';
+const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
 // Above this, only topic names, hover, selected and cited notes are labelled, so labels do not pile up.
 const LABEL_ALL_LIMIT = 8;
@@ -56,6 +58,8 @@ export interface ConstellationViewProps {
   /** Multi-select for Synthesize / Safe Copy. Without a change handler the map is single-select. */
   selectedMemoryIds?: readonly string[];
   onSelectedMemoryIdsChange?: (ids: string[]) => void;
+  /** Brings the Synthesize bar below the map into view. */
+  onSynthesize?: () => void;
   /** Opens the note in Brain's side panel. */
   onOpenMemory?: (memoryId: string) => void;
   /** Deep link: centre on this memory once, then call onFocusConsumed. */
@@ -79,6 +83,7 @@ export function ConstellationView({
   highlightedMemoryIds = [],
   selectedMemoryIds = [],
   onSelectedMemoryIdsChange,
+  onSynthesize,
   onOpenMemory,
   focusMemoryId = null,
   onFocusConsumed,
@@ -96,6 +101,9 @@ export function ConstellationView({
   const [staleFocus, setStaleFocus] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [canvasWidth, setCanvasWidth] = useState(640);
+  const [canvasHeight, setCanvasHeight] = useState(460);
+  // The legend floats over the map, so it starts closed where it would cover the notes.
+  const [legendStartsOpen] = useState(() => window.innerWidth >= 1100);
 
   const mountedRef = useRef(true);
   const buildSeqRef = useRef(0);
@@ -179,9 +187,12 @@ export function ConstellationView({
       return;
     }
     const updateSize = () => {
-      const width = Math.floor(el.getBoundingClientRect().width);
+      const { width, height } = el.getBoundingClientRect();
       if (width > 0) {
-        setCanvasWidth(width);
+        setCanvasWidth(Math.floor(width));
+      }
+      if (height > 0) {
+        setCanvasHeight(Math.floor(height));
       }
     };
     updateSize();
@@ -251,15 +262,17 @@ export function ConstellationView({
         return;
       }
       const bbox = fg.getGraphBbox();
-      const fit = computeConstellationFitView(bbox, canvasWidth, CANVAS_HEIGHT);
+      const inset = legendStartsOpen && canvasWidth >= 800 ? LEGEND_INSET_PX : 0;
+      const fit = computeConstellationFitView(bbox, canvasWidth - inset, canvasHeight);
       if (fit) {
-        fg.centerAt(fit.centerX, fit.centerY, durationMs);
+        // Shift the graph right of the legend.
+        fg.centerAt(fit.centerX - inset / 2 / fit.zoom, fit.centerY, durationMs);
         fg.zoom(fit.zoom, durationMs);
         return;
       }
       fg.zoomToFit(durationMs, CONSTELLATION_FIT_PADDING_PX);
     },
-    [canvasWidth]
+    [canvasHeight, canvasWidth, legendStartsOpen]
   );
 
   /** Centres the deep-linked node once the layout has positions. Returns true when nothing is left pending. */
@@ -470,35 +483,15 @@ export function ConstellationView({
       ) : (
         data && (
           <>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {onSelectedMemoryIdsChange && (
-                <Button
-                  variant={selectMode ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-pressed={selectMode}
-                  title="Shift or Ctrl and click also selects"
-                  onClick={() => setSelectMode((prev) => !prev)}
-                >
-                  Select notes
-                </Button>
-              )}
-              <Button variant="secondary" size="sm" onClick={() => void loadGraph()}>
-                Refresh
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => fitConstellationView(300)}>
-                Fit view
-              </Button>
-            </div>
-
-            {/* The map is dark in both themes, so everything on it resolves the dark tokens. */}
-            <div data-theme="dark" className="space-y-3">
+            {/* The map is dark in both themes, so everything on it resolves the dark tokens. The controls float over it. */}
+            <div data-theme="dark" className="relative">
               <div
                 ref={containerRef}
-                className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-canvas-bg)]"
+                className={CANVAS_HEIGHT_CLASS + ' overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-canvas-bg)]'}
               >
                 <Suspense
                   fallback={
-                    <div className="flex h-[460px] items-center justify-center text-sm text-[var(--color-text-muted)]">
+                    <div className="flex h-full items-center justify-center text-sm text-[var(--color-text-muted)]">
                       Loading the map...
                     </div>
                   }
@@ -507,7 +500,7 @@ export function ConstellationView({
                     ref={fgRef}
                     graphData={forceData}
                     width={canvasWidth}
-                    height={CANVAS_HEIGHT}
+                    height={canvasHeight}
                     minZoom={CONSTELLATION_FIT_MIN_ZOOM}
                     maxZoom={6}
                     backgroundColor={palette.bg}
@@ -540,26 +533,38 @@ export function ConstellationView({
                   />
                 </Suspense>
               </div>
-              <ConstellationLegend groups={topics.groups} />
-            </div>
 
-            {summary.nodeCount === 1 ? (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                Save one more memory to see how notes connect.
-              </p>
-            ) : (
-              summary.isolatedCount > 0 && (
-                <p className="text-xs text-[var(--color-text-muted)]">
-                  {summary.isolatedCount} note{summary.isolatedCount === 1 ? ' is' : 's are'} not
-                  connected yet.
-                </p>
-              )
-            )}
+              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3">
+                <div className="flex min-h-0 flex-1 flex-wrap items-start justify-between gap-2">
+            <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
+              {onSelectedMemoryIdsChange && (
+                <Button
+                  variant={selectMode ? 'primary' : 'secondary'}
+                  size="sm"
+                  aria-pressed={selectMode}
+                  title="Shift or Ctrl and click also selects"
+                  onClick={() => setSelectMode((prev) => !prev)}
+                >
+                  Select notes
+                </Button>
+              )}
+              {onSynthesize && selectedMemoryIds.length > 0 && (
+                <Button variant="primary" size="sm" onClick={onSynthesize}>
+                  Synthesize or Safe Copy ({selectedMemoryIds.length})
+                </Button>
+              )}
+              <Button variant="secondary" size="sm" onClick={() => void loadGraph()}>
+                Refresh
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => fitConstellationView(300)}>
+                Fit view
+              </Button>
+            </div>
 
             {activeNode && (
               <section
                 aria-label="Selected Constellation node"
-                className="space-y-2 rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
+                className="pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-text)]">
@@ -599,8 +604,15 @@ export function ConstellationView({
               </section>
             )}
 
+                </div>
+
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div className="pointer-events-auto max-h-[45dvh] w-full max-w-[290px] overflow-y-auto">
+                    <ConstellationLegend groups={topics.groups} defaultCollapsed={!legendStartsOpen} />
+                  </div>
             {/* Keyboard and screen reader equivalent of the canvas. */}
             <Details
+              className="pointer-events-auto w-full max-w-sm !bg-[var(--color-surface-elevated)]"
               summary={'All notes (' + data.nodes.length + ')'}
               badge={summary.highlightedCount > 0 ? <Chip tone="accent">{summary.highlightedCount} cited</Chip> : undefined}
             >
@@ -641,10 +653,26 @@ export function ConstellationView({
                   );
                 })}
               </ul>
+            {summary.nodeCount === 1 ? (
+              <p className="mt-2">
+                Save one more memory to see how notes connect.
+              </p>
+            ) : (
+              summary.isolatedCount > 0 && (
+                <p className="mt-2">
+                  {summary.isolatedCount} note{summary.isolatedCount === 1 ? ' is' : 's are'} not
+                  connected yet.
+                </p>
+              )
+            )}
+
               <p className="mt-2 font-mono">
                 {summary.nodeCount} nodes, {summary.linkCount} links
               </p>
             </Details>
+                </div>
+              </div>
+            </div>
           </>
         )
       )}
