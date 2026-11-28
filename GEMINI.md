@@ -213,15 +213,16 @@ apps/web/src/
   memory/               # BE: Dexie schema (memories, entities, chunks, egressLogs), embedWorker, parsers, chunker
   services/             # BE: Memory/Ask/Egress/Synthesize/Inbox/GraphService; index.ts mock/real switch
   sw.ts                 # BE: service worker (Workbox precache)
-  features/             # FE: capture, vault, ask, synthesize, constellation, safeCopy, trace/TracePanel.tsx
-  app/ components/ mocks/   # FE (mocks implement every service interface)
-apps/extension/         # MV3: serviceWorker.ts, manifest.json (BE); popup/, guard/ (FE)
+  features/capture, vault, inbox                     # FE-1
+  features/ask, synthesize, constellation, trace      # FE-2 (with components/EgressGatePreview*, EvalSlideModal*)
+  app/ components/ (shared parts) index.css mocks/     # FE-1: app shell, navigation, design tokens, shared components
+apps/extension/         # MV3: serviceWorker.ts, manifest.json (BE); popup/, guard/ (FE-1)
 packages/contracts/     # BE: shared types frozen at v1: SanitizedText, MemoryItem, Chunk, Entity, EgressLog,
                         # OutboxItem, ShieldResult, InferenceResult, extension message protocol
 packages/shield/        # BE: rules pass, union-span merge, mintSanitized(), scanForGuard(), aliasForClipboard()
 eval/runner/, eval/results/   # BE; the dataset, its scripts, hash and card belong to Sam (see Secrets)
 firebase.json           # BE
-docs/spikes/            # 00-nano, 01-outbox, 02-newline: BE; 03-guard: FE
+docs/spikes/            # 00-nano, 01-outbox, 02-newline: BE; 03-guard: FE-1
 docs/contract-changes/  # contract-change notes (G8)
 ```
 
@@ -310,7 +311,7 @@ without asking.
   `eval/results/` are committed. Never hard-code dataset values or ids into a rule: a fix must be a general
   rule. Report every tuned score as in-sample next to the held-out baseline. The runner takes a
   `--dataset <path>` argument; Shield tests still use hand-written fixtures. Never change the deny rules in
-  `.claude/settings.json` or the `eval/` entry in `.geminiignore` yourself, and the FE agent never reads
+  `.claude/settings.json` or the `eval/` entry in `.geminiignore` yourself, and the FE agents never read
   `eval/`.
 
 ## Evaluation targets (Shield)
@@ -333,6 +334,30 @@ merge.
 - Cut rule: if CP3 slips by more than half a day, cut the Constellation first, then move E2 to the CP4
   window (roadmap Section 6).
 
+## UI/UX redesign (Phase 5, approved by Sam 2026-11-28)
+
+After CP4 Sam approved a full redesign of every screen and the navigation, split across two FE lanes:
+FE-1 (Gemini, Antigravity) and FE-2 (Claude Code). The feature freeze still holds for logic.
+
+- **What must survive:** every function, state and guardrail in the page flows handoff
+  (https://claude.ai/artifact/JoB6fcqFuJc5tsicxBDxxP, ask Sam for access). Layout, words and look are open.
+- **Look:** from Sam's design references, posted on the board. Do not invent a direction before they arrive.
+- **Skills, required:** run the `ui-ux-pro-max` skill's design-system search before building, and use it for
+  every colour, type, spacing, layout and accessibility decision. FE-2 also uses the `frontend-design` skill.
+  FE-1's copy is in `.agents/skills/ui-ux-pro-max/` (local, gitignored); FE-2's comes from the installed plugin.
+- **Order:** FE-1 first ships the design system (tokens in `index.css`, shared components in `components/`)
+  and the app shell with navigation, as one PR. FE-2 builds its screens on it after it merges and never
+  defines its own colours, fonts or button styles; a missing shared part is requested from FE-1 on the board.
+- **No logic changes:** services, contracts, `packages/`, `memory/`, `ai/`, `sw.ts` and the extension service
+  worker are untouched. UI talks to the service interfaces exactly as today.
+- **Keep for tests and judges:** element ids, aria-labels and roles that tests use (for example
+  `ask-question-input`), the Trace panel, the Egress Gate exact payload view, the raw vs sanitized view, and
+  the guardrail UI rules in the FE-1 and FE-2 lane sections.
+- **Words:** plain language on the main view (no `ONLY_ON_DEVICE`, "soft tier", offsets or IndexedDB in
+  primary text); technical detail goes in an advanced or details view, never removed.
+- **Done means:** typecheck, lint and tests pass; every state in the handoff for your screens is designed
+  (empty, loading, error, offline, no Nano); works at 1280px and 768px; screenshots on the board; Sam merges.
+
 ## Open questions (do not decide these in code)
 
 - Non-generative local embeddings outside Firebase AI Logic: open (spec Section 15); `USE_BM25_FALLBACK`
@@ -351,13 +376,16 @@ merge.
 - Never put secrets, eval dataset contents or per-prompt results on the board. Aggregates only.
 - Date every entry (YYYY-MM-DD). No em-dashes.
 
-## Lane: you are the FE agent
+## Lane: you are the FE-1 agent
 
-A separate BE agent (Claude Code, in another worktree) works in parallel. Sam is the integrator.
+The BE agent and the FE-2 agent (both Claude Code, in other worktrees) work in parallel. Sam is the
+integrator. For the redesign, read the "UI/UX redesign" section first: you build the design system and app
+shell first, then Capture, Vault, Inbox and the extension popup and guard. FE-2 owns Ask, Synthesize,
+Constellation, Trace and the Egress Gate; do not edit those.
 
-- **You own** the paths tagged FE in the Architecture tree, and the spike note `docs/spikes/03-guard`
+- **You own** the paths tagged FE-1 in the Architecture tree, and the spike note `docs/spikes/03-guard`
   with its harness.
-- **You never edit** paths tagged BE, `packages/shield` (importing `scanForGuard` and `aliasForClipboard` is
+- **You never edit** paths tagged BE or FE-2, `packages/shield` (importing `scanForGuard` and `aliasForClipboard` is
   expected), the Dexie schema, `hybridRouter.ts`, service worker logic, `eval/`, or `README.md`.
 - **Contracts are read-only for you.** Types and service interfaces come from `packages/contracts`. If you
   need a change, write a note in `docs/contract-changes/` and stop; Sam approves it (G8).
@@ -377,6 +405,9 @@ A separate BE agent (Claude Code, in another worktree) works in parallel. Sam is
   credentials, and never send a real chat message.
 
 ## Gemini CLI notes
+
+- Skills: use `ui-ux-pro-max` from `.agents/skills/ui-ux-pro-max/` (run its `scripts/search.py` with
+  `--design-system` before building). It is a local copy, gitignored; never commit it.
 
 - You are a Gemini model, and this app also calls Gemini models. Do not confuse the two: your own
   capabilities say nothing about what Gemini Nano or `gemini-3.5-flash-lite` can do in the browser.
