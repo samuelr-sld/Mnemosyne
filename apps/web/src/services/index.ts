@@ -1,6 +1,6 @@
 import type { Services } from '@hybrid/contracts';
 import { ensureAppCheck } from '../ai/firebase';
-import { initializeLocalModel,runCloudCapable, runLocalOnly } from '../ai/hybridRouter';
+import { initializeLocalModel,runCloudCapable, runLocalOnly, warmLocalModel } from '../ai/hybridRouter';
 import { chatLimits, loadRemoteConfig } from '../ai/remoteConfig';
 import { db } from '../memory/db';
 import { createEmbedder } from '../memory/embedClient';
@@ -43,7 +43,14 @@ export function createNanoRun(timeoutMs = 60_000) {
 }
 
 const nano = createNanoRun();
-const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: initializeLocalModel });
+// In idle time and never awaited, so neither the page nor a capture waits for it.
+const warmNano = () =>
+  requestIdleCallback(() => {
+    nanoStatus()
+      .then((state) => (state === 'ready' ? warmLocalModel() : undefined))
+      .catch((e: Error) => console.warn('on-device warm-up failed: ' + e.name));
+  });
+const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: (onProgress) => initializeLocalModel(onProgress).then(() => void warmNano()) });
 const network = createNetworkStatus();
 const egress = createEgressService({
   db,
@@ -75,6 +82,8 @@ if (!useMocks && typeof window !== 'undefined') {
   embed(['warm-up']).catch((e: Error) => console.warn(e.message));
   // Not awaited: the defaults apply until it settles. It makes no request while offline.
   loadRemoteConfig().catch((e: Error) => console.warn('remote config not loaded: ' + e.message));
+  // shortcut: a download still running at app start is not warmed when it finishes, unless this tab started it.
+  warmNano();
 }
 
 export const services: Services = useMocks
