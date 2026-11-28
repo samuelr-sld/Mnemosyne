@@ -28,10 +28,12 @@ import {
   formatFileSize,
   getCaptureButtonLabels,
   getCaptureStageDisplay,
+  isCaptureInProgress,
   isCapturePipelineFailed,
   segmentRawTextWithDetections,
   stageProgressPercent,
   validateCaptureUrl,
+  warnBeforeUnload,
   type CapturePipelineState,
   type CaptureStageStatus,
   type CaptureSubmitSource,
@@ -98,6 +100,7 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
 
   const mountedRef = useRef(true);
   const captureSeqRef = useRef(0);
+  const captureInProgress = isCaptureInProgress(pipeline);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -105,6 +108,16 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!captureInProgress) {
+      return undefined;
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', warnBeforeUnload);
+    };
+  }, [captureInProgress]);
 
   const savedId = savedItem?.id ?? null;
   useEffect(() => {

@@ -8,9 +8,11 @@ import {
   failCapturePipeline,
   getCaptureButtonLabels,
   getCaptureStageDisplay,
+  isCaptureInProgress,
   isCapturePipelineFailed,
   stageProgressPercent,
   validateCaptureUrl,
+  warnBeforeUnload,
 } from './captureHelpers';
 
 describe('captureHelpers pipeline state', () => {
@@ -242,5 +244,89 @@ describe('captureHelpers NanoReport labels and mock nano statuses', () => {
     if (prepared.status === 'ready') {
       expect(prepared.preview.payload).not.toContain(failedMem.nano!.error!);
     }
+  });
+});
+
+describe('isCaptureInProgress and warnBeforeUnload (S6)', () => {
+  it('returns false when no capture pipeline exists and true across every unfinished stage', () => {
+    expect(isCaptureInProgress(null)).toBe(false);
+
+    let state = createInitialPipelineState();
+    expect(isCaptureInProgress(state)).toBe(true);
+
+    state = applyCaptureProgress(state, { stage: 'parse' });
+    expect(isCaptureInProgress(state)).toBe(true);
+
+    state = applyCaptureProgress(state, { stage: 'rules' });
+    expect(isCaptureInProgress(state)).toBe(true);
+
+    state = applyCaptureProgress(state, { stage: 'nano', done: 0, total: 2 });
+    expect(isCaptureInProgress(state)).toBe(true);
+    state = applyCaptureProgress(state, { stage: 'nano', done: 2, total: 2 });
+    expect(isCaptureInProgress(state)).toBe(true);
+
+    state = applyCaptureProgress(state, { stage: 'embed', done: 0, total: 2 });
+    expect(isCaptureInProgress(state)).toBe(true);
+    state = applyCaptureProgress(state, { stage: 'embed', done: 2, total: 2 });
+    expect(isCaptureInProgress(state)).toBe(true);
+
+    state = applyCaptureProgress(state, { stage: 'store' });
+    expect(isCaptureInProgress(state)).toBe(true);
+  });
+
+  it('returns false once capture completes (full, skipped, failed nano, or immediate completion)', () => {
+    let base = createInitialPipelineState();
+    base = applyCaptureProgress(base, { stage: 'parse' });
+    base = applyCaptureProgress(base, { stage: 'rules' });
+    base = applyCaptureProgress(base, { stage: 'nano', done: 1, total: 1 });
+    base = applyCaptureProgress(base, { stage: 'embed', done: 1, total: 1 });
+    base = applyCaptureProgress(base, { stage: 'store' });
+
+    expect(isCaptureInProgress(completeCapturePipeline(base, 'full', { status: 'done' }))).toBe(
+      false
+    );
+    expect(
+      isCaptureInProgress(completeCapturePipeline(base, 'rules_only', { status: 'skipped' }))
+    ).toBe(false);
+    expect(
+      isCaptureInProgress(
+        completeCapturePipeline(base, 'rules_only', {
+          status: 'failed',
+          error: 'UnknownError',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isCaptureInProgress(completeCapturePipeline(createInitialPipelineState(), 'rules_only'))
+    ).toBe(false);
+  });
+
+  it('returns false once capture fails at parse, embed, or store', () => {
+    const parseFailed = failCapturePipeline(
+      applyCaptureProgress(createInitialPipelineState(), { stage: 'parse' })
+    );
+    expect(isCaptureInProgress(parseFailed)).toBe(false);
+
+    let atEmbed = applyCaptureProgress(createInitialPipelineState(), { stage: 'parse' });
+    atEmbed = applyCaptureProgress(atEmbed, { stage: 'rules' });
+    atEmbed = applyCaptureProgress(atEmbed, { stage: 'embed', done: 0, total: 2 });
+    expect(isCaptureInProgress(failCapturePipeline(atEmbed))).toBe(false);
+
+    let atStore = applyCaptureProgress(atEmbed, { stage: 'store' });
+    atStore = failCapturePipeline(atStore);
+    expect(isCaptureInProgress(atStore)).toBe(false);
+  });
+
+  it('calls preventDefault and sets returnValue to empty string in warnBeforeUnload', () => {
+    let prevented = false;
+    const fakeEvent = {
+      returnValue: 'initial',
+      preventDefault() {
+        prevented = true;
+      },
+    };
+    warnBeforeUnload(fakeEvent);
+    expect(prevented).toBe(true);
+    expect(fakeEvent.returnValue).toBe('');
   });
 });
