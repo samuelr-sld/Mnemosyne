@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fallbackSummary, hideValues } from './summary';
+import { fallbackSummary, hasPlaceholder, hideValues } from './summary';
 
 const maria = [{ value: 'Maria Lopez', category: 'person_name' }];
 
@@ -21,6 +21,18 @@ describe('hideValues', () => {
       { value: '12 Mabini St', category: 'address' },
     ]);
     expect(out).toBe('a project meets at a place. The project is late.');
+  });
+});
+
+describe('hasPlaceholder', () => {
+  it('matches a tag that is or contains a placeholder, in the shapes Nano returns', () => {
+    for (const tag of ['[API_KEY_1]', '#[API_KEY_1]', '#[api_key_1]', 'key-[EMAIL_2]', '[ api key 1 ]', 'api_key_1', '#EMAIL_12', '[api_key_1']) {
+      expect(hasPlaceholder(tag), tag).toBe(true);
+    }
+  });
+
+  it('keeps ordinary tags, label tags included', () => {
+    for (const tag of ['release', '#deploy', 'api-key', 'note', 'sprint_3_review', 'es2022', 'q4']) expect(hasPlaceholder(tag), tag).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@ import { mintSanitized, redact } from '@hybrid/shield';
 import type { StoredMemory } from './db';
 import { firstLine, ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
 import { parseFile, parseLink } from './parsers';
-import { fallbackSummary, hideValues } from './summary';
+import { fallbackSummary, hasPlaceholder, hideValues } from './summary';
 
 // Real MemoryService over Dexie (P1-BE-06). Parsers live in parsers.ts (P1-BE-03).
 
@@ -55,8 +55,10 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
         }
         if (typeof parsed?.summary === 'string' && parsed.summary.trim()) patch.summary = hideValues(parsed.summary.trim(), hidden);
         if (Array.isArray(parsed?.tags)) {
-          // A tag that held a hidden value is dropped, not reworded.
-          patch.tags = parsed.tags.filter((t): t is string => typeof t === 'string' && hideValues(t, hidden) === t).slice(0, 5);
+          // A tag that held a hidden value or a placeholder is dropped, not reworded.
+          patch.tags = parsed.tags
+            .filter((t): t is string => typeof t === 'string' && !hasPlaceholder(t) && hideValues(t, hidden) === t)
+            .slice(0, 5);
         }
       } catch {
         // Nano unavailable or bad output: the fallback and the first-line title stay.
