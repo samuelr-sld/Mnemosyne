@@ -159,6 +159,28 @@ export function isCapturePipelineFailed(pipeline: CapturePipelineState | null): 
   );
 }
 
+/**
+ * Return true while a capture pipeline has started and at least one stage is
+ * still pending or active (and the pipeline has not aborted with an error).
+ */
+export function isCaptureInProgress(pipeline: CapturePipelineState | null): boolean {
+  if (pipeline === null || isCapturePipelineFailed(pipeline)) {
+    return false;
+  }
+  return CAPTURE_STAGES.some((stage) => {
+    const status = pipeline[stage].status;
+    return status === 'pending' || status === 'active';
+  });
+}
+
+/** Standard beforeunload handler that prompts before reloading or closing the tab. */
+export function warnBeforeUnload(
+  event: Pick<BeforeUnloadEvent, 'preventDefault' | 'returnValue'>
+): void {
+  event.preventDefault();
+  event.returnValue = '';
+}
+
 /** Compute stage card detail label and optional local-only secondary error text. */
 export function getCaptureStageDisplay(
   stage: CaptureStage,
