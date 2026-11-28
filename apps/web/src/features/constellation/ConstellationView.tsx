@@ -263,7 +263,8 @@ export function ConstellationView({
       }
       const bbox = fg.getGraphBbox();
       const inset = legendStartsOpen && canvasWidth >= 800 ? LEGEND_INSET_PX : 0;
-      const fit = computeConstellationFitView(bbox, canvasWidth - inset, canvasHeight);
+      // The height trim keeps nodes and labels clear of the floating toolbar and note list.
+      const fit = computeConstellationFitView(bbox, canvasWidth - inset, canvasHeight - 120);
       if (fit) {
         // Shift the graph right of the legend.
         fg.centerAt(fit.centerX - inset / 2 / fit.zoom, fit.centerY, durationMs);
@@ -606,13 +607,13 @@ export function ConstellationView({
 
                 </div>
 
-                <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div className="pointer-events-auto max-h-[45dvh] w-full max-w-[290px] overflow-y-auto">
+                <div className="flex items-end justify-between gap-2">
+                  <div className="pointer-events-auto max-h-[45dvh] w-full min-w-0 max-w-[290px] overflow-y-auto">
                     <ConstellationLegend groups={topics.groups} defaultCollapsed={!legendStartsOpen} />
                   </div>
             {/* Keyboard and screen reader equivalent of the canvas. */}
             <Details
-              className="pointer-events-auto w-full max-w-sm !bg-[var(--color-surface-elevated)]"
+              className="pointer-events-auto w-full min-w-0 max-w-sm !bg-[var(--color-surface-elevated)]"
               summary={'All notes (' + data.nodes.length + ')'}
               badge={summary.highlightedCount > 0 ? <Chip tone="accent">{summary.highlightedCount} cited</Chip> : undefined}
             >
