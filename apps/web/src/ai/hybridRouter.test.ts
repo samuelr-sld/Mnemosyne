@@ -12,7 +12,7 @@ vi.mock('./firebase', () => ({
   ensureAppCheck: () => (calls.push('appcheck'), Promise.resolve({})),
 }));
 
-import { initializeLocalModel, runCloudCapable, runLocalOnly } from './hybridRouter';
+import { initializeLocalModel, runCloudCapable, runLocalOnly, warmLocalModel } from './hybridRouter';
 
 const fakeModel = (source: string | undefined) => ({
   generateContent: async () => (calls.push('generate'), { response: { text: () => 'hi', inferenceSource: source } }),
@@ -46,6 +46,44 @@ describe('runLocalOnly', () => {
     expect(calls).toEqual(['generate']);
     expect(r).toMatchObject({ text: 'hi', requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE' });
     expect(r.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('on-device model reuse (S5)', () => {
+  // Each test uses its own schema: idle models are kept for the life of the module.
+  const made = () => getGenerativeModel.mock.calls.length;
+  beforeEach(() => void getGenerativeModel.mockImplementation(() => fakeModel('on_device')));
+
+  it('reuses one model per schema for calls in sequence', async () => {
+    await runLocalOnly('a', { title: 'one' });
+    await runLocalOnly('b', { title: 'one' });
+    expect(made()).toBe(1);
+    await runLocalOnly('c', { title: 'two' });
+    expect(made()).toBe(2);
+  });
+
+  it('never shares a model between two calls in flight, then reuses both', async () => {
+    const schema = { title: 'parallel' };
+    await Promise.all([runLocalOnly('a', schema), runLocalOnly('b', schema)]);
+    expect(made()).toBe(2);
+    await Promise.all([runLocalOnly('c', schema), runLocalOnly('d', schema)]);
+    expect(made()).toBe(2);
+  });
+
+  it('keeps the model after a failed call', async () => {
+    const schema = { title: 'failing' };
+    const generateContent = vi.fn().mockRejectedValueOnce(new Error('UnknownError')).mockResolvedValue({ response: { text: () => 'ok' } });
+    getGenerativeModel.mockReturnValue({ generateContent });
+    await expect(runLocalOnly('a', schema)).rejects.toThrow('UnknownError');
+    await expect(runLocalOnly('a', schema)).resolves.toMatchObject({ text: 'ok' });
+    expect(made()).toBe(1);
+  });
+
+  it('warms through an on-device only call, without App Check', async () => {
+    // A model without a schema may already be idle from an earlier test, so watch the calls, not how many were made.
+    await warmLocalModel();
+    expect(getGenerativeModel.mock.calls.every(([, p]) => p.mode === 'only_on_device')).toBe(true);
+    expect(calls).not.toContain('appcheck');
   });
 });
 
