@@ -34,33 +34,29 @@ export interface LegendProps {
 
 export const DEFAULT_CONSTELLATION_LEGEND_GROUPS: LegendGroup[] = [
   {
-    title: 'Topics (fill)',
-    items: [
-      { id: 'cluster-1', label: 'Architecture', swatchColor: 'var(--color-cluster-1)' },
-      { id: 'cluster-2', label: 'Operations', swatchColor: 'var(--color-cluster-2)' },
-      { id: 'cluster-3', label: 'Research', swatchColor: 'var(--color-cluster-3)' },
-      { id: 'cluster-4', label: 'Product', swatchColor: 'var(--color-cluster-4)' },
-      { id: 'cluster-5', label: 'General', swatchColor: 'var(--color-cluster-5)' },
-    ],
-  },
-  {
     title: 'Privacy (ring + icon)',
     items: [
       {
-        id: 'privacy-safe',
-        label: 'Private / safe',
-        ringColor: 'var(--color-success)',
+        id: 'privacy-none',
+        label: 'Nothing to review',
+        ringColor: 'var(--color-ring-none)',
         icon: <ShieldCheckIcon size={13} className="text-[var(--color-success)]" />,
       },
       {
-        id: 'privacy-review',
+        id: 'privacy-suggestion',
         label: 'Possible private info',
-        ringColor: 'var(--color-soft)',
+        ringColor: 'var(--color-ring-suggestion)',
         icon: <InfoIcon size={13} className="text-[var(--color-soft)]" />,
       },
       {
+        id: 'privacy-secret',
+        label: 'Has secrets',
+        ringColor: 'var(--color-ring-secret)',
+        icon: <ShieldAlertIcon size={13} className="text-[var(--color-danger)]" />,
+      },
+      {
         id: 'privacy-flagged',
-        label: 'Has secrets or flagged',
+        label: 'Flagged',
         ringColor: 'var(--color-danger)',
         icon: <ShieldAlertIcon size={13} className="text-[var(--color-danger)]" />,
       },
