@@ -1,22 +1,252 @@
 @import "tailwindcss";
 
-:root {
-  --surface-bg: #020617;
-  --surface-card: #0f172a;
-  --surface-elevated: #1e293b;
-  --border-subtle: #1e293b;
-  --border-strong: #334155;
-  --accent-primary: #38bdf8;
-  --badge-full: #10b981;
-  --badge-rules-only: #f59e0b;
-  --tier-hard: #f43f5e;
-  --tier-soft: #a855f7;
-  --source-device: #22c55e;
-  --source-cloud: #38bdf8;
+@theme {
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-surface-elevated: var(--color-surface-elevated);
+  --color-surface-hover: var(--color-surface-hover);
+  --color-text: var(--color-text);
+  --color-text-muted: var(--color-text-muted);
+  --color-primary: var(--color-primary);
+  --color-primary-strong: var(--color-primary-strong);
+  --color-primary-strong-hover: var(--color-primary-strong-hover);
+  --color-on-primary: var(--color-on-primary);
+  --color-secondary: var(--color-secondary);
+  --color-accent-tint: var(--color-accent-tint);
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-strong);
+  --color-border-accent: var(--color-border-accent);
+  --color-focus-ring: var(--color-focus-ring);
+  --color-danger: var(--color-danger);
+  --color-danger-bg: var(--color-danger-bg);
+  --color-danger-border: var(--color-danger-border);
+  --color-warning: var(--color-warning);
+  --color-warning-bg: var(--color-warning-bg);
+  --color-warning-border: var(--color-warning-border);
+  --color-success: var(--color-success);
+  --color-success-bg: var(--color-success-bg);
+  --color-success-border: var(--color-success-border);
+  --color-info: var(--color-info);
+  --color-info-bg: var(--color-info-bg);
+  --color-info-border: var(--color-info-border);
+  --color-soft: var(--color-soft);
+  --color-soft-bg: var(--color-soft-bg);
+  --color-soft-border: var(--color-soft-border);
+}
+
+/*
+ * Mnemosyne: The Gilded Marble System
+ * Light theme (default) and Obsidian Onyx dark theme.
+ * All foreground/background pairs verified >= 4.5:1 WCAG AA (large/UI borders >= 3:1).
+ */
+:root,
+[data-theme="light"] {
+  --color-bg: #FCFBF7;
+  --color-surface: #F3EFE6;
+  --color-surface-elevated: #FFFFFF;
+  --color-surface-hover: #EAE4D6;
+
+  --color-text: #1A1814;
+  --color-text-muted: #6E6A61;
+
+  /* #9A7328 for icons, borders, fills only; #85621F for bronze text and button fills */
+  --color-primary: #9A7328;
+  --color-primary-strong: #85621F;
+  --color-primary-strong-hover: #6F5119;
+  --color-on-primary: #FCFBF7;
+
+  /* #D4AF37 for decorative borders, active markers, node rings, highlights only */
+  --color-secondary: #D4AF37;
+  --color-accent-tint: #F7F1DF;
+
+  --color-border: #DFD8C8;
+  --color-border-strong: #8C8577;
+  --color-border-accent: #D4AF37;
+  --color-focus-ring: #85621F;
+  --color-scrim: rgba(26, 24, 20, 0.56);
+  --color-canvas-bg: #14120F;
+  --color-canvas-dot: rgba(181, 175, 164, 0.20);
+  --color-canvas-edge: rgba(181, 175, 164, 0.32);
+  --color-canvas-edge-active: #D4AF37;
+  --color-canvas-label: #FCFBF7;
+  --color-node-selected: #FCFBF7;
+  --color-node-cited: #D4AF37;
+  --color-topic-1: #5B9BD5;
+  --color-topic-2: #52B788;
+  --color-topic-3: #B57EDC;
+  --color-topic-4: #E08A5E;
+  --color-topic-5: #5BB0B8;
+  --color-topic-6: #D4849A;
+  --color-topic-other: #8F897E;
+  --color-ring-secret: #F28B82;
+  --color-ring-suggestion: #CFA0E0;
+  --color-ring-none: #6FC99A;
+  --color-shell-dot: rgba(138, 128, 108, 0.28);
+
+  --shadow-card: 0 1px 2px rgba(26, 24, 20, 0.05), 0 6px 20px rgba(26, 24, 20, 0.04);
+  --shadow-elevated: 0 10px 32px rgba(26, 24, 20, 0.09), 0 1px 3px rgba(26, 24, 20, 0.06);
+
+  /* Semantic tokens: marble-friendly hues clearly distinct from gold */
+  --color-danger: #A32A29;
+  --color-danger-bg: #FBECEB;
+  --color-danger-border: #D98C8B;
+  --color-danger-solid: #A32A29;
+
+  --color-warning: #9A4315;
+  --color-warning-bg: #FDF0E6;
+  --color-warning-border: #DDA17D;
+
+  --color-success: #236345;
+  --color-success-bg: #E8F3EC;
+  --color-success-border: #8EC0A6;
+
+  --color-info: #25557A;
+  --color-info-bg: #EAF2F8;
+  --color-info-border: #8DB4D1;
+
+  --color-soft: #6B3B7B;
+  --color-soft-bg: #F4ECF7;
+  --color-soft-border: #BE99CC;
+
+  /* Topic cluster fills for Constellation */
+  --color-cluster-1: #2F6690;
+  --color-cluster-2: #2F7A57;
+  --color-cluster-3: #7A4988;
+  --color-cluster-4: #B05A36;
+  --color-cluster-5: #387278;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 9999px;
+
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+
+  /* Legacy aliases kept so un-migrated views remain readable if mounted directly */
+  --surface-bg: var(--color-bg);
+  --surface-card: var(--color-surface);
+  --surface-elevated: var(--color-surface-elevated);
+  --border-subtle: var(--color-border);
+  --border-strong: var(--color-border-strong);
+  --accent-primary: var(--color-primary-strong);
+  --badge-full: var(--color-success);
+  --badge-rules-only: var(--color-warning);
+  --tier-hard: var(--color-danger);
+  --tier-soft: var(--color-soft);
+  --source-device: var(--color-success);
+  --source-cloud: var(--color-info);
+}
+
+[data-theme="dark"] {
+  --color-bg: #14120F;
+  --color-surface: #1D1A16;
+  --color-surface-elevated: #26221C;
+  --color-surface-hover: #2E2922;
+
+  --color-text: #FCFBF7;
+  --color-text-muted: #B5AFA4;
+
+  --color-primary: #D4AF37;
+  --color-primary-strong: #D4AF37;
+  --color-primary-strong-hover: #E2C15A;
+  --color-on-primary: #14120F;
+
+  --color-secondary: #C9A233;
+  --color-accent-tint: rgba(212, 175, 55, 0.14);
+
+  --color-border: #312C24;
+  --color-border-strong: #6E6658;
+  --color-border-accent: #D4AF37;
+  --color-focus-ring: #D4AF37;
+  --color-scrim: rgba(10, 9, 7, 0.76);
+  --color-canvas-bg: #14120F;
+  --color-canvas-dot: rgba(181, 175, 164, 0.18);
+  --color-canvas-edge: rgba(181, 175, 164, 0.30);
+  --color-canvas-edge-active: #D4AF37;
+  --color-canvas-label: #FCFBF7;
+  --color-node-selected: #FCFBF7;
+  --color-node-cited: #D4AF37;
+  --color-topic-1: #5B9BD5;
+  --color-topic-2: #52B788;
+  --color-topic-3: #B57EDC;
+  --color-topic-4: #E08A5E;
+  --color-topic-5: #5BB0B8;
+  --color-topic-6: #D4849A;
+  --color-topic-other: #8F897E;
+  --color-ring-secret: #F28B82;
+  --color-ring-suggestion: #CFA0E0;
+  --color-ring-none: #6FC99A;
+  --color-shell-dot: rgba(181, 175, 164, 0.18);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 12px 36px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
+
+  --color-danger: #F28B82;
+  --color-danger-bg: #331A19;
+  --color-danger-border: #8F3A38;
+  --color-danger-solid: #D9655E;
+
+  --color-warning: #ED9B66;
+  --color-warning-bg: #332014;
+  --color-warning-border: #8C512B;
+
+  --color-success: #6FC99A;
+  --color-success-bg: #152B20;
+  --color-success-border: #2E6E4D;
+
+  --color-info: #7CB8E4;
+  --color-info-bg: #162736;
+  --color-info-border: #356287;
+
+  --color-soft: #CFA0E0;
+  --color-soft-bg: #2B1B33;
+  --color-soft-border: #6F4582;
+
+  --color-cluster-1: #5B9BD5;
+  --color-cluster-2: #52B788;
+  --color-cluster-3: #B57EDC;
+  --color-cluster-4: #E08A5E;
+  --color-cluster-5: #5BB0B8;
 }
 
 body {
-  background-color: var(--surface-bg);
-  color: #f8fafc;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  transition:
+    background-color var(--duration-normal) ease,
+    color var(--duration-normal) ease;
+}
+
+.font-serif-display {
+  font-family: var(--font-serif);
+}
+
+.bg-constellation-dots {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(circle, var(--color-shell-dot) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -3,6 +3,7 @@ import {
   clampFraction,
   formatDownloadPercent,
   getOnDeviceAIStatusCopy,
+  getPlainPrivacyStatusCopy,
 } from './onDeviceAI';
 
 describe('onDeviceAI helpers', () => {
@@ -71,6 +72,39 @@ describe('onDeviceAI helpers', () => {
       progressLabel: null,
       showEnableButton: false,
       showAskWithCloudAction: true,
+    });
+  });
+
+  it('maps every LocalStatus | null to plain-language header copy (Addendum 3)', () => {
+    expect(getPlainPrivacyStatusCopy(null, null)).toEqual({
+      label: 'Checking privacy mode...',
+      tone: 'neutral',
+      progressLabel: null,
+      showEnableAction: false,
+    });
+    expect(getPlainPrivacyStatusCopy('ready', null)).toEqual({
+      label: 'Private mode ready',
+      tone: 'success',
+      progressLabel: null,
+      showEnableAction: false,
+    });
+    expect(getPlainPrivacyStatusCopy('needs_download', null)).toEqual({
+      label: 'Basic privacy',
+      tone: 'warning',
+      progressLabel: null,
+      showEnableAction: true,
+    });
+    expect(getPlainPrivacyStatusCopy('downloading', 0.426)).toEqual({
+      label: 'Setting up...',
+      tone: 'warning',
+      progressLabel: '43%',
+      showEnableAction: false,
+    });
+    expect(getPlainPrivacyStatusCopy('unavailable', null)).toEqual({
+      label: 'Basic privacy',
+      tone: 'warning',
+      progressLabel: null,
+      showEnableAction: false,
     });
   });
 });
