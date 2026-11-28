@@ -3,11 +3,11 @@
   "name": "Mnemosyne",
   "short_name": "Mnemosyne",
   "description": "Mnemosyne: local privacy firewall and private memory between developers and cloud AI.",
-  "start_url": "/capture",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#0f172a",
+  "background_color": "#FCFBF7",
+  "theme_color": "#FCFBF7",
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -20,6 +20,18 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "screenshots": [

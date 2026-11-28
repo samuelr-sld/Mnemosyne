@@ -79,6 +79,62 @@ export function getOnDeviceAIStatusCopy(
   };
 }
 
+export interface PlainPrivacyStatusCopy {
+  label: string;
+  tone: 'neutral' | 'success' | 'warning';
+  progressLabel: string | null;
+  showEnableAction: boolean;
+}
+
+/**
+ * Plain-language header privacy indicator (Addendum 3).
+ * Technical Nano details live in Settings > Advanced.
+ */
+export function getPlainPrivacyStatusCopy(
+  status: LocalStatus | null,
+  downloadFraction: number | null
+): PlainPrivacyStatusCopy {
+  if (status === null) {
+    return {
+      label: 'Checking privacy mode...',
+      tone: 'neutral',
+      progressLabel: null,
+      showEnableAction: false,
+    };
+  }
+  if (status === 'ready') {
+    return {
+      label: 'Private mode ready',
+      tone: 'success',
+      progressLabel: null,
+      showEnableAction: false,
+    };
+  }
+  if (status === 'downloading') {
+    return {
+      label: 'Setting up...',
+      tone: 'warning',
+      progressLabel:
+        downloadFraction !== null ? formatDownloadPercent(downloadFraction) + '%' : null,
+      showEnableAction: false,
+    };
+  }
+  if (status === 'needs_download') {
+    return {
+      label: 'Basic privacy',
+      tone: 'warning',
+      progressLabel: null,
+      showEnableAction: true,
+    };
+  }
+  return {
+    label: 'Basic privacy',
+    tone: 'warning',
+    progressLabel: null,
+    showEnableAction: false,
+  };
+}
+
 export function useOnDeviceAI(ask: AskService, refreshKey: number): OnDeviceAIState {
   const [status, setStatus] = useState<LocalStatus | null>(null);
   const [downloadFraction, setDownloadFraction] = useState<number | null>(null);
