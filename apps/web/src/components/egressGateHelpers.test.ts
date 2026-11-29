@@ -17,6 +17,8 @@ import {
   segmentRehydratedText,
   segmentTextWithFindings,
   suggestionDismissKey,
+  plainCategoryLabel,
+  summarizeHiddenItems,
 } from './egressGateHelpers';
 
 function makePreview(overrides: Partial<EgressPreview> = {}): EgressPreview {
@@ -675,5 +677,25 @@ describe('multi-turn Ask payload history parsing and mock EgressService integrat
       ]);
       services.egress.cancel(afterCloud.preview.draftId);
     }
+  });
+});
+
+describe('summarizeHiddenItems', () => {
+  it('lists counts in plain words, largest first', () => {
+    expect(summarizeHiddenItems({ api_key: 1, person_name: 3 })).toBe('3 names and 1 key hidden before sending');
+    expect(summarizeHiddenItems({ email: 2, phone: 1, tin: 1 })).toBe(
+      '2 email addresses, 1 phone number and 1 tax ID hidden before sending'
+    );
+  });
+  it('says nothing was hidden for empty or zero counts', () => {
+    expect(summarizeHiddenItems({})).toBe('Nothing was hidden automatically');
+    expect(summarizeHiddenItems({ email: 0 })).toBe('Nothing was hidden automatically');
+  });
+  it('names one category in plain words, never as a code', () => {
+    expect(plainCategoryLabel('person_name')).toBe('name');
+    expect(plainCategoryLabel('mystery_code')).toBe('private item');
+  });
+  it('counts unknown categories instead of dropping them', () => {
+    expect(summarizeHiddenItems({ mystery: 2 })).toBe('2 other private items hidden before sending');
   });
 });

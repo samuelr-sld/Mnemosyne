@@ -52,7 +52,7 @@ describe('synthesizeHelpers selection and actions', () => {
     });
     expect(noInstruction.canSafeCopy).toBe(true);
     expect(noInstruction.canSynthesize).toBe(false);
-    expect(noInstruction.synthesizeDisabledReason).toMatch(/instruction/i);
+    expect(noInstruction.synthesizeDisabledReason).toMatch(/what to do/i);
   });
 
   it('formats singular and plural selected memory counts', () => {

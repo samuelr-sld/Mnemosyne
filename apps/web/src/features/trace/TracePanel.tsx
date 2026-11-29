@@ -18,10 +18,10 @@ export interface TracePanelProps {
 }
 
 const STEP_CARD_CLASSES: Record<TraceStepStatus, string> = {
-  idle: 'border-slate-800 bg-slate-950/70',
-  active: 'border-sky-500/50 bg-sky-950/25',
-  done: 'border-emerald-500/30 bg-slate-950/80',
-  error: 'border-rose-500/50 bg-rose-950/25',
+  idle: 'border-[var(--color-border)] bg-[var(--color-bg)]',
+  active: 'border-[var(--color-border-accent)] bg-[var(--color-accent-tint)]',
+  done: 'border-[var(--color-success-border)] bg-[var(--color-bg)]',
+  error: 'border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]',
 };
 
 export function TracePanel({
@@ -47,72 +47,72 @@ export function TracePanel({
 
   const sourceChipClass =
     summary.inferenceSource === 'ON_DEVICE'
-      ? 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono font-medium text-emerald-300'
+      ? 'rounded-full bg-[var(--color-success-bg)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-success)]'
       : summary.inferenceSource === 'IN_CLOUD'
-        ? 'rounded-full bg-sky-500/20 px-2.5 py-0.5 font-mono font-medium text-sky-300'
-        : 'rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono font-medium text-amber-300';
+        ? 'rounded-full bg-[var(--color-accent-tint)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-primary-strong)]'
+        : 'rounded-full bg-[var(--color-warning-bg)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-warning)]';
 
   return (
     <section
       aria-label="Inference trace panel"
-      className="rounded-lg border border-slate-800 bg-slate-900/80 p-4"
+      className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
-          <h3 className="text-sm font-semibold text-slate-100">{title ?? 'Trace Strip'}</h3>
-          <span className="text-[11px] text-slate-400">Real pipeline events only</span>
+          <h3 className="text-sm font-semibold text-[var(--color-text)]">{title ?? 'Trace Strip'}</h3>
+          <span className="text-xs text-[var(--color-text-muted)]">Real pipeline events only</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
             className={
               isOffline
-                ? 'inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-300'
-                : 'inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300'
+                ? 'inline-flex items-center gap-1.5 rounded-full border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-2.5 py-0.5 font-medium text-[var(--color-warning)]'
+                : 'inline-flex items-center gap-1.5 rounded-full border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-2.5 py-0.5 font-medium text-[var(--color-success)]'
             }
           >
             <span
               aria-hidden="true"
               className={
                 isOffline
-                  ? 'h-1.5 w-1.5 rounded-full bg-amber-400'
-                  : 'h-1.5 w-1.5 rounded-full bg-emerald-400'
+                  ? 'h-1.5 w-1.5 rounded-full bg-[var(--color-warning)]'
+                  : 'h-1.5 w-1.5 rounded-full bg-[var(--color-success)]'
               }
             />
             {isOffline ? 'Network: Offline' : 'Network: Online'}
           </span>
 
           {lifecycle === 'running' && (
-            <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 font-medium text-sky-300">
+            <span className="rounded-full bg-[var(--color-accent-tint)] px-2.5 py-0.5 font-medium text-[var(--color-primary-strong)]">
               Running...
             </span>
           )}
 
           {lifecycle === 'error' && (
-            <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 font-medium text-rose-300">
+            <span className="rounded-full bg-[var(--color-danger-bg)] px-2.5 py-0.5 font-medium text-[var(--color-danger)]">
               Error
             </span>
           )}
 
           {transition !== null && (
-            <span className="rounded-full border border-sky-500/50 bg-sky-500/20 px-2.5 py-0.5 font-mono font-medium text-sky-200">
+            <span className="rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-primary-strong)]">
               {transition.label}
             </span>
           )}
 
           {redactedCount !== undefined && (
-            <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+            <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-2.5 py-0.5 font-mono text-[var(--color-text)]">
               {redactedCount} redacted
             </span>
           )}
 
           {inference !== null && (
             <>
-              <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+              <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-2.5 py-0.5 font-mono text-[var(--color-text)]">
                 {summary.requestedMode}
               </span>
               <span className={sourceChipClass}>{summary.sourceLabel}</span>
-              <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 font-mono text-slate-200">
+              <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-hover)] px-2.5 py-0.5 font-mono text-[var(--color-text)]">
                 {summary.latencyLabel}
               </span>
             </>
@@ -121,7 +121,7 @@ export function TracePanel({
       </div>
 
       {transition !== null && (
-        <div className="mb-3 rounded border border-sky-500/30 bg-slate-950/80 px-3 py-2 font-mono text-[11px] text-slate-300">
+        <div className="mb-3 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-muted)]">
           Cycle: {transition.fromMode} ({transition.fromSource}, {transition.fromLatencyLabel}) {'->'}{' '}
           {transition.toMode} ({transition.toSource}, {transition.toLatencyLabel})
         </div>
@@ -133,16 +133,16 @@ export function TracePanel({
           return (
             <li
               key={step.id}
-              className={'rounded border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
+              className={'rounded-[var(--radius-sm)] border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
             >
-              <div className="text-[11px] uppercase tracking-wide text-slate-400">
+              <div className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                 {index + 1}. {step.name}
               </div>
               <div
                 className={
                   isModelOrAnswer
-                    ? 'mt-0.5 font-mono text-xs font-medium text-slate-200'
-                    : 'mt-0.5 text-xs font-medium text-slate-200'
+                    ? 'mt-0.5 font-mono text-xs font-medium text-[var(--color-text)]'
+                    : 'mt-0.5 text-xs font-medium text-[var(--color-text)]'
                 }
               >
                 {step.detail}
@@ -151,8 +151,8 @@ export function TracePanel({
                 <div
                   className={
                     step.status === 'error'
-                      ? 'mt-0.5 text-[11px] text-rose-300'
-                      : 'mt-0.5 text-[11px] text-slate-400'
+                      ? 'mt-0.5 text-xs text-[var(--color-danger)]'
+                      : 'mt-0.5 text-xs text-[var(--color-text-muted)]'
                   }
                 >
                   {step.meta}

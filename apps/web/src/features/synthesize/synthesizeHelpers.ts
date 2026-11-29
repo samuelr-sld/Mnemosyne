@@ -133,7 +133,7 @@ export function computeSynthesizeActions(input: {
   } else if (input.selectedCount === 0) {
     synthesizeDisabledReason = 'Select at least one memory to synthesize or Safe Copy.';
   } else if (!hasInstruction) {
-    synthesizeDisabledReason = 'Enter a synthesis instruction before opening the Egress Gate.';
+    synthesizeDisabledReason = 'Say what to do with these notes first.';
   }
 
   return {

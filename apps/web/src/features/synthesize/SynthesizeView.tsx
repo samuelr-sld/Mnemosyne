@@ -11,6 +11,8 @@ import {
   summarizeSynthesizeSelection,
   type SafeCopyPendingSuggestion,
 } from './synthesizeHelpers';
+import { Button, Chip, Details } from '../../components/ui';
+import { plainCategoryLabel } from '../../components/egressGateHelpers';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -24,20 +26,39 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+export interface SynthesizeViewProps {
+  refreshKey: number;
+  isOffline: boolean;
+  onNavigate?: (route: AppRoute) => void;
+  /** Selection owned by Brain (map or list). Without it the view shows its own picker. */
+  selectedMemoryIds?: string[];
+  onSelectedMemoryIdsChange?: (ids: string[]) => void;
+}
+
 export function SynthesizeView({
   refreshKey,
   isOffline,
   onNavigate,
-}: {
-  refreshKey: number;
-  isOffline: boolean;
-  onNavigate?: (route: AppRoute) => void;
-}) {
+  selectedMemoryIds,
+  onSelectedMemoryIdsChange,
+}: SynthesizeViewProps) {
   const { egress, memory, synthesize } = useServices();
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [listVersion, setListVersion] = useState(0);
   const [isLoadingMemories, setIsLoadingMemories] = useState(true);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // shortcut: the local selection and picker serve App.tsx until FE-1 calls useBrainSlots; delete them then.
+  const [localIds, setLocalIds] = useState<string[]>([]);
+  const selectedIds = selectedMemoryIds ?? localIds;
+  const selectionRef = useRef({ ids: selectedIds, onChange: onSelectedMemoryIdsChange });
+  selectionRef.current = { ids: selectedIds, onChange: onSelectedMemoryIdsChange };
+  const setSelectedIds = useCallback((next: string[] | ((prev: string[]) => string[])) => {
+    const { ids, onChange } = selectionRef.current;
+    const value = typeof next === 'function' ? next(ids) : next;
+    if (value.join('\n') === ids.join('\n')) {
+      return;
+    }
+    (onChange ?? setLocalIds)(value);
+  }, []);
   const [instruction, setInstruction] = useState('');
   const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
   const [blockedAction, setBlockedAction] = useState<'prepare' | 'safeCopy'>('prepare');
@@ -53,6 +74,7 @@ export function SynthesizeView({
   const [reviewingSuggestionKey, setReviewingSuggestionKey] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
@@ -102,14 +124,15 @@ export function SynthesizeView({
       setSelectedIds((prev) => reconcileSelectedMemoryIds(prev, list));
     } catch (err) {
       if (mountedRef.current && seq === listSeqRef.current) {
-        setStatusNote(err instanceof Error ? err.message : 'Failed to load Vault memories.');
+        setStatusNote('Your notes could not be loaded.');
+        setErrorDetail(err instanceof Error ? err.message : null);
       }
     } finally {
       if (mountedRef.current && seq === listSeqRef.current) {
         setIsLoadingMemories(false);
       }
     }
-  }, [memory]);
+  }, [memory, setSelectedIds]);
 
   useEffect(() => {
     void loadMemories();
@@ -137,7 +160,8 @@ export function SynthesizeView({
       })
       .catch((err) => {
         if (mountedRef.current && seq === suggestionsSeqRef.current) {
-          setStatusNote(err instanceof Error ? err.message : 'Failed to load suggestions.');
+          setStatusNote('Possible private info could not be loaded.');
+        setErrorDetail(err instanceof Error ? err.message : null);
         }
       });
   }, [safeCopyReviewOpen, selectedIds, memories, listVersion, memory]);
@@ -182,29 +206,35 @@ export function SynthesizeView({
     setSafeCopySuggestions([]);
     setReviewingSuggestionKey(null);
     setStatusNote(null);
+    setErrorDetail(null);
   }
+
+  const selectionKey = selectedIds.join('\n');
+  const previousSelectionKeyRef = useRef(selectionKey);
+  useEffect(() => {
+    if (previousSelectionKeyRef.current !== selectionKey) {
+      previousSelectionKeyRef.current = selectionKey;
+      resetSelectionSideEffects();
+    }
+  });
 
   function toggleId(id: string) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-    resetSelectionSideEffects();
   }
 
   function selectAllClean() {
     setSelectedIds(selectionSummary.cleanSelectableIds);
-    resetSelectionSideEffects();
   }
 
   function clearSelection() {
     setSelectedIds([]);
-    resetSelectionSideEffects();
   }
 
   function removeFlaggedFromSelection() {
     const flaggedSet = new Set(flaggedIds);
     setSelectedIds((prev) => prev.filter((id) => !flaggedSet.has(id)));
-    resetSelectionSideEffects();
   }
 
   async function handlePrepare(ackOverride?: string[]) {
@@ -214,6 +244,7 @@ export function SynthesizeView({
     const seq = ++opSeqRef.current;
     cancelActivePreview();
     setStatusNote(null);
+    setErrorDetail(null);
     setEgressResult(null);
     setSafeCopyOut(null);
     setSafeCopyReviewOpen(false);
@@ -235,11 +266,8 @@ export function SynthesizeView({
         setFlaggedIds(prepared.flaggedMemoryIds);
         setFlagAckChecked(false);
         setPreview(null);
-        setStatusNote(
-          'Egress blocked: memory ' +
-            prepared.flaggedMemoryIds.join(', ') +
-            ' is flagged and requires acknowledgement.'
-        );
+        setStatusNote(null);
+    setErrorDetail(null);
         return;
       }
       setFlaggedIds([]);
@@ -247,7 +275,8 @@ export function SynthesizeView({
       setPreview(prepared.preview);
     } catch (err) {
       if (mountedRef.current && seq === opSeqRef.current) {
-        setStatusNote(err instanceof Error ? err.message : 'Synthesize prepare failed.');
+        setStatusNote('Synthesize could not be prepared.');
+        setErrorDetail(err instanceof Error ? err.message : null);
       }
     } finally {
       if (mountedRef.current && seq === opSeqRef.current) {
@@ -264,6 +293,7 @@ export function SynthesizeView({
     cancelActivePreview();
     setSafeCopyReviewOpen(false);
     setStatusNote(null);
+    setErrorDetail(null);
     setEgressResult(null);
     setIsBusy(true);
 
@@ -277,11 +307,8 @@ export function SynthesizeView({
         setFlaggedIds(result.flaggedMemoryIds);
         setFlagAckChecked(false);
         setSafeCopyOut(null);
-        setStatusNote(
-          'Safe Copy blocked: acknowledge flagged memory ' +
-            result.flaggedMemoryIds.join(', ') +
-            ' first.'
-        );
+        setStatusNote(null);
+    setErrorDetail(null);
         return;
       }
       setFlaggedIds([]);
@@ -308,7 +335,8 @@ export function SynthesizeView({
       );
     } catch (err) {
       if (mountedRef.current && seq === opSeqRef.current) {
-        setStatusNote(err instanceof Error ? err.message : 'Safe Copy failed.');
+        setStatusNote('Safe Copy did not work.');
+        setErrorDetail(err instanceof Error ? err.message : null);
       }
     } finally {
       if (mountedRef.current && seq === opSeqRef.current) {
@@ -329,6 +357,7 @@ export function SynthesizeView({
     const seq = ++opSeqRef.current;
     cancelActivePreview();
     setStatusNote(null);
+    setErrorDetail(null);
     setEgressResult(null);
     setIsBusy(true);
 
@@ -337,7 +366,8 @@ export function SynthesizeView({
       pending = await loadSafeCopyPendingSuggestions(selectedIds, memories, memory.suggestions);
     } catch (err) {
       if (mountedRef.current && seq === opSeqRef.current) {
-        setStatusNote(err instanceof Error ? err.message : 'Failed to load suggestions.');
+        setStatusNote('Possible private info could not be loaded.');
+        setErrorDetail(err instanceof Error ? err.message : null);
         setIsBusy(false);
       }
       return;
@@ -366,12 +396,14 @@ export function SynthesizeView({
     }
     const key = item.memoryId + ':' + item.suggestion.start;
     setStatusNote(null);
+    setErrorDetail(null);
     setReviewingSuggestionKey(key);
     try {
       await memory.reviewSuggestion(item.memoryId, item.suggestion.start, action);
     } catch (err) {
       if (mountedRef.current) {
-        setStatusNote(err instanceof Error ? err.message : 'Failed to review suggestion.');
+        setStatusNote('That change was not saved.');
+        setErrorDetail(err instanceof Error ? err.message : null);
       }
     } finally {
       if (mountedRef.current) {
@@ -395,70 +427,59 @@ export function SynthesizeView({
     );
   }
 
+  const controlled = selectedMemoryIds !== undefined;
+
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">Synthesize & Safe Copy</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Select memories to prepare a gated cloud synthesis or sanitized Safe Copy export.
-              Flagged memories trigger a blocking acknowledgement before egress.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 text-xs">
-            <button
-              type="button"
+    // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
+    <div data-theme={controlled ? undefined : 'dark'} className="space-y-3">
+      <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">
+            {formatSelectedMemoriesCount(selectionSummary.selectedCount)}
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm"
               disabled={isBusy || selectionSummary.cleanSelectableIds.length === 0}
               onClick={selectAllClean}
-              className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
             >
               Select all clean ({selectionSummary.cleanSelectableIds.length})
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button variant="ghost" size="sm"
               disabled={isBusy || selectedIds.length === 0}
               onClick={clearSelection}
-              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               Clear selection
-            </button>
+            </Button>
           </div>
         </div>
 
         {isOffline && (
-          <div className="mt-4 rounded border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
-            Browser is offline. Cloud synthesis is disabled, while Safe Copy remains available
-            locally.
+          <div className="mt-4 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning)]">
+            You are offline. Synthesize needs a connection. Safe Copy still works.
           </div>
         )}
 
-        <div className="mt-4">
-          {isLoadingMemories ? (
-            <div
-              role="status"
-              className="rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400"
-            >
-              Loading local Vault memories...
-            </div>
-          ) : memories.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300">
-              <span>
-                No memories in your Vault yet. Capture notes, code, files, or links first, then
-                return here to synthesize them through the Egress Gate or export a redacted Safe
-                Copy.
-              </span>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('capture')}
-                  className="shrink-0 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-                >
-                  Open Capture
-                </button>
-              )}
-            </div>
-          ) : (
+        {isLoadingMemories ? (
+          <p role="status" className="mt-3 text-sm text-[var(--color-text-muted)]">
+            Loading your notes...
+          </p>
+        ) : memories.length === 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--color-text-muted)]">
+            <span>No saved notes yet. Capture one, then synthesize it or make a Safe Copy.</span>
+            {onNavigate && (
+              <Button variant="primary" size="sm" onClick={() => onNavigate('capture')} className="shrink-0">
+                Open Capture
+              </Button>
+            )}
+          </div>
+        ) : controlled ? (
+          selectedIds.length === 0 && (
+            <p className="mt-2 text-sm text-[var(--color-text-muted)]">
+              Select notes on the map, or open "All notes" below it, to synthesize them or make a Safe
+              Copy.
+            </p>
+          )
+        ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
               {memories.map((item) => {
                 const checked = selectedIds.includes(item.id);
@@ -467,8 +488,8 @@ export function SynthesizeView({
                     key={item.id}
                     className={
                       checked
-                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/50 bg-sky-950/20 px-3 py-2 text-xs'
-                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs hover:border-slate-700'
+                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
+                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs hover:border-[var(--color-border)]'
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -478,104 +499,79 @@ export function SynthesizeView({
                         disabled={isBusy}
                         onChange={() => toggleId(item.id)}
                       />
-                      <span className="truncate font-medium text-slate-100">{item.title}</span>
-                      <span className="font-mono text-[11px] text-slate-400">{item.type}</span>
+                      <span className="truncate font-medium text-[var(--color-text)]">{item.title}</span>
                     </span>
 
-                    <span className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">
-                        {item.provenance.channel}
-                      </span>
-                      <span
-                        className={
-                          item.protection === 'full'
-                            ? 'rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300'
-                            : 'rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-amber-300'
-                        }
-                      >
-                        {item.protection}
-                      </span>
-                      {item.injectionFlag && (
-                        <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-rose-300">
-                          Flagged
-                        </span>
-                      )}
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {item.protection === 'rules_only' && <Chip tone="warning">Basic privacy</Chip>}
+                      {item.injectionFlag && <Chip tone="danger">Flagged</Chip>}
                     </span>
                   </label>
                 );
               })}
             </div>
-          )}
-        </div>
+        )}
 
         <label className="mt-4 block space-y-1 text-xs">
-          <span className="text-slate-300">Synthesis instruction</span>
+          <span className="text-[var(--color-text-muted)]">What should it do with these notes?</span>
           <input
             type="text"
             disabled={isBusy}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
             placeholder="Summarize deployment and escalation notes."
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
+            className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60"
           />
         </label>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <Button variant="primary" size="sm"
               disabled={!actions.canSynthesize}
               onClick={() => void handlePrepare()}
-              className="rounded-md bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {isBusy ? 'Preparing...' : 'Prepare Egress Gate'}
-            </button>
-            <button
-              type="button"
+              {isBusy ? 'Preparing...' : 'Synthesize'}
+            </Button>
+            <Button variant="secondary" size="sm"
               disabled={!actions.canSafeCopy || reviewingSuggestionKey !== null}
               onClick={() => void handleSafeCopyClick()}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Safe Copy
-            </button>
+            </Button>
           </div>
 
-          <span className="text-[11px] text-slate-400">
-            {!isLoadingMemories && memories.length === 0
-              ? 'Capture a memory first to use Synthesize or Safe Copy.'
-              : actions.synthesizeDisabledReason
-                ? actions.synthesizeDisabledReason
-                : formatSelectedMemoriesCount(selectionSummary.selectedCount)}
+          <span className="text-xs text-[var(--color-text-muted)]">
+            {selectedIds.length > 0 ? actions.synthesizeDisabledReason : null}
           </span>
         </div>
       </div>
 
       {safeCopyReviewOpen && (
         <section
-          aria-label="Safe Copy soft-tier suggestions"
-          className="space-y-3 rounded-lg border border-purple-500/40 bg-purple-950/20 p-4 text-xs text-purple-100"
+          aria-label="Safe Copy possible private info"
+          className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] p-4 text-xs text-[var(--color-soft)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="font-semibold text-purple-200">
-                Review soft-tier suggestions before Safe Copy
+              <div className="font-semibold text-[var(--color-soft)]">
+                Possible private info: review before Safe Copy
               </div>
-              <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-purple-200">
+              <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2.5 py-0.5 font-mono text-xs font-medium text-[var(--color-soft)]">
                 {safeCopySuggestions.length} pending
               </span>
             </div>
-            <span className="rounded-full border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[11px] font-medium text-purple-200">
-              Never blocks Safe Copy
+            <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-soft)]">
+              Does not block Safe Copy
             </span>
           </div>
 
-          <p className="text-purple-200/90">
-            Accepting redacts the span in the stored memory before copying; dismissing leaves it
-            unredacted. You can copy immediately with or without reviewing.
+          <p className="text-[var(--color-soft)]">
+            Accept hides it in the saved note before copying. Dismiss leaves it visible. You can
+            also copy without reviewing.
           </p>
 
           {safeCopySuggestions.length === 0 ? (
-            <p className="text-emerald-300">All soft-tier suggestions reviewed. Ready to copy.</p>
+            <p className="text-[var(--color-success)]">All reviewed. Ready to copy.</p>
           ) : (
             <ul className="space-y-2">
               {safeCopySuggestions.map((item) => {
@@ -584,36 +580,29 @@ export function SynthesizeView({
                 return (
                   <li
                     key={key}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-slate-950/90 px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-300">{item.memoryTitle}</span>
-                      <span className="font-mono text-slate-100">&quot;{item.snippet}&quot;</span>
-                      <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] text-purple-200">
-                        {item.suggestion.category}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-400">
-                        [{item.suggestion.start}..{item.suggestion.end}]
+                      <span className="font-medium text-[var(--color-text-muted)]">{item.memoryTitle}</span>
+                      <span className="font-mono text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
+                      <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-soft)]">
+                        {plainCategoryLabel(item.suggestion.category)}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
+                      <Button variant="secondary" size="sm"
                         disabled={isBusy || reviewingSuggestionKey !== null}
                         onClick={() => void handleReviewSafeCopySuggestion(item, 'accept')}
-                        className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {isReviewingThis ? 'Saving...' : 'Accept'}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button variant="secondary" size="sm"
                         disabled={isBusy || reviewingSuggestionKey !== null}
                         onClick={() => void handleReviewSafeCopySuggestion(item, 'dismiss')}
-                        className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Dismiss
-                      </button>
+                      </Button>
                     </div>
                   </li>
                 );
@@ -622,25 +611,21 @@ export function SynthesizeView({
           )}
 
           <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
+            <Button variant="primary" size="sm"
               disabled={isBusy || reviewingSuggestionKey !== null}
               onClick={() => void executeSafeCopy()}
-              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Copy to clipboard
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button variant="secondary" size="sm"
               disabled={isBusy || reviewingSuggestionKey !== null}
               onClick={() => {
                 setSafeCopyReviewOpen(false);
                 setSafeCopySuggestions([]);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -648,23 +633,21 @@ export function SynthesizeView({
       {flaggedIds.length > 0 && (
         <div
           role="alert"
-          className="space-y-3 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-100"
+          className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-xs text-[var(--color-danger)]"
         >
-          <div className="font-semibold text-rose-200">
+          <div className="font-semibold text-[var(--color-danger)]">
             Flagged memory acknowledgement required
           </div>
-          <p className="text-rose-200/90">
-            Flagged memories requiring acknowledgement:{' '}
-            <span className="font-mono">
-              {flaggedIds
-                .map((id) => {
-                  const title = memoryTitles.get(id);
-                  return title ? title + ' (' + id + ')' : id;
-                })
-                .join(', ')}
+          <p className="text-[var(--color-danger)]">
+            These notes contain text that tries to give the AI instructions:{' '}
+            <span className="font-semibold">
+              {flaggedIds.map((id) => memoryTitles.get(id) ?? id).join(', ')}
             </span>
           </p>
-          <label className="flex items-start gap-2 text-slate-200">
+          <Details summary="Details">
+            <p className="break-all font-mono">{flaggedIds.join(', ')}</p>
+          </Details>
+          <label className="flex items-start gap-2 text-[var(--color-text)]">
             <input
               type="checkbox"
               checked={flagAckChecked}
@@ -672,13 +655,12 @@ export function SynthesizeView({
               className="mt-0.5"
             />
             <span>
-              I acknowledge these memories contain flagged instruction-override text and want to
-              proceed with {blockedAction === 'safeCopy' ? 'Safe Copy' : 'the Egress Gate'}.
+              I know these notes are flagged. Continue to{' '}
+              {blockedAction === 'safeCopy' ? 'Safe Copy' : 'the review before sending'}.
             </span>
           </label>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <Button variant="primary" size="sm"
               disabled={!flagAckChecked || isBusy}
               onClick={() => {
                 setAcknowledgedFlagged(flaggedIds);
@@ -688,30 +670,26 @@ export function SynthesizeView({
                   void handlePrepare(flaggedIds);
                 }
               }}
-              className="rounded-md bg-rose-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Acknowledge flagged memories and continue
-            </button>
-            <button
-              type="button"
+              Confirm and continue
+            </Button>
+            <Button variant="secondary" size="sm"
               disabled={isBusy}
               onClick={removeFlaggedFromSelection}
-              className="rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
             >
               Remove flagged from selection
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button variant="secondary" size="sm"
               disabled={isBusy}
               onClick={() => {
                 setFlaggedIds([]);
                 setFlagAckChecked(false);
                 setStatusNote(null);
+    setErrorDetail(null);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -719,27 +697,30 @@ export function SynthesizeView({
       {statusNote && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-4 text-xs text-[var(--color-warning)]"
         >
-          <span>{statusNote}</span>
+          <div className="min-w-0 space-y-2">
+            <span>{statusNote}</span>
+            {errorDetail && (
+              <Details summary="Details">
+                <p className="break-all font-mono">{errorDetail}</p>
+              </Details>
+            )}
+          </div>
           <div className="flex shrink-0 gap-2">
             {actions.canSafeCopy && !statusNote.startsWith('Safe Copy') && (
-              <button
-                type="button"
+              <Button variant="secondary" size="sm"
                 disabled={isBusy || reviewingSuggestionKey !== null}
                 onClick={() => void handleSafeCopyClick()}
-                className="rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-800/50 disabled:opacity-50"
               >
                 Use Safe Copy locally
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
+            <Button variant="secondary" size="sm"
               onClick={() => setStatusNote(null)}
-              className="rounded border border-amber-400/40 bg-amber-950/60 px-2.5 py-1 text-xs text-amber-100 hover:bg-amber-900/50"
             >
               Dismiss
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -748,16 +729,14 @@ export function SynthesizeView({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-lg border border-emerald-500/50 bg-slate-900 px-4 py-3 text-xs text-emerald-200 shadow-lg shadow-slate-950"
+          className="fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
         >
           <span>{toastMessage}</span>
-          <button
-            type="button"
+          <Button variant="secondary" size="sm"
             onClick={() => setToastMessage(null)}
-            className="rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-800"
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
@@ -779,26 +758,28 @@ export function SynthesizeView({
       {egressResult && <EgressResultView result={egressResult} isOffline={isOffline} />}
 
       {safeCopyOut && (
-        <div className="rounded-lg border border-emerald-500/40 bg-slate-900/80 p-4 text-xs">
+        <div className="rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-emerald-300">Safe Copy Output</h3>
-              <span className="font-mono text-[11px] text-slate-400">
-                {safeCopyOut.log.id} | {safeCopyOut.log.redactedCount} redactions | purpose:{' '}
-                {safeCopyOut.log.purpose}
+              <h3 className="text-sm font-semibold text-[var(--color-success)]">Safe Copy</h3>
+              <span className="text-xs text-[var(--color-text-muted)]">
+                {safeCopyOut.log.redactedCount} item{safeCopyOut.log.redactedCount === 1 ? '' : 's'} hidden
               </span>
             </div>
-            <button
-              type="button"
+            <Button variant="secondary" size="sm"
               onClick={() => void handleCopyAgain()}
-              className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25"
             >
               Copy again
-            </button>
+            </Button>
           </div>
-          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-emerald-200">
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-success)]">
             {safeCopyOut.text}
           </pre>
+          <Details summary="Details" className="mt-2">
+            <p className="break-all font-mono">
+              {safeCopyOut.log.id} | purpose: {safeCopyOut.log.purpose}
+            </p>
+          </Details>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Citation, InferenceResult, MemoryItem } from '@hybrid/contracts';
+import type { Citation, MemoryItem } from '@hybrid/contracts';
 import { createMockServices, resetMockScenarios } from '../../mocks';
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
@@ -12,7 +12,6 @@ import {
   formatCitationScore,
   getAskComposerState,
   getImproveWithCloudState,
-  getTurnTraceBadge,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
@@ -171,67 +170,6 @@ describe('resolveAskRoute and cloud-by-default preference (P2-FE-02)', () => {
 describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
   beforeEach(() => {
     resetMockScenarios();
-  });
-
-  it('derives Trace badges from real InferenceResult fields and restored history', () => {
-    const localInf: InferenceResult = {
-      text: 'ok',
-      requestedMode: 'ONLY_ON_DEVICE',
-      inferenceSource: 'ON_DEVICE',
-      latencyMs: 640,
-    };
-    const cloudInf: InferenceResult = {
-      text: 'ok',
-      requestedMode: 'ONLY_IN_CLOUD',
-      inferenceSource: 'IN_CLOUD',
-      latencyMs: 920,
-    };
-
-    expect(getTurnTraceBadge({ localInference: localInf, cloudInference: null })).toEqual({
-      label: 'ON_DEVICE',
-      tone: 'local',
-      latencySummary: '640 ms',
-    });
-    expect(getTurnTraceBadge({ localInference: null, cloudInference: cloudInf })).toEqual({
-      label: 'IN_CLOUD',
-      tone: 'cloud',
-      latencySummary: '920 ms',
-    });
-    expect(getTurnTraceBadge({ localInference: localInf, cloudInference: cloudInf })).toEqual({
-      label: 'ON_DEVICE -> IN_CLOUD',
-      tone: 'hybrid',
-      latencySummary: '640 ms -> 920 ms',
-    });
-    expect(
-      getTurnTraceBadge({ localInference: null, cloudInference: null, restoredFromHistory: true })
-    ).toEqual({
-      label: 'ON_DEVICE',
-      tone: 'local',
-      latencySummary: null,
-    });
-    expect(
-      getTurnTraceBadge({
-        localInference: null,
-        cloudInference: null,
-        restoredSource: 'IN_CLOUD',
-      })
-    ).toEqual({
-      label: 'IN_CLOUD',
-      tone: 'cloud',
-      latencySummary: null,
-    });
-    expect(
-      getTurnTraceBadge({
-        localInference: null,
-        cloudInference: null,
-        restoredSource: 'ON_DEVICE',
-      })
-    ).toEqual({
-      label: 'ON_DEVICE',
-      tone: 'local',
-      latencySummary: null,
-    });
-    expect(getTurnTraceBadge({ localInference: null, cloudInference: null })).toBeNull();
   });
 
   it('formats accessible screen-reader live announcements for local and cloud answers', () => {

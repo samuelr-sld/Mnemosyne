@@ -1,13 +1,6 @@
-import type { Graph, GraphLink, GraphNode } from '@hybrid/contracts';
+import type { Detection, Graph, GraphLink, GraphNode, Suggestion } from '@hybrid/contracts';
 
 export type ConstellationNodeGroup = 'typed' | 'file' | 'link' | 'extension';
-
-export interface ConstellationGroupStyle {
-  label: string;
-  fill: string;
-  stroke: string;
-  badgeClass: string;
-}
 
 export const CONSTELLATION_GROUP_ORDER: readonly ConstellationNodeGroup[] = [
   'typed',
@@ -16,31 +9,11 @@ export const CONSTELLATION_GROUP_ORDER: readonly ConstellationNodeGroup[] = [
   'extension',
 ];
 
-export const CONSTELLATION_GROUP_STYLE: Record<ConstellationNodeGroup, ConstellationGroupStyle> = {
-  typed: {
-    label: 'Typed / Code',
-    fill: '#38bdf8',
-    stroke: '#bae6fd',
-    badgeClass: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
-  },
-  file: {
-    label: 'File (PDF / text)',
-    fill: '#34d399',
-    stroke: '#a7f3d0',
-    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-  },
-  link: {
-    label: 'Saved link',
-    fill: '#818cf8',
-    stroke: '#c7d2fe',
-    badgeClass: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
-  },
-  extension: {
-    label: 'Extension capture',
-    fill: '#a855f7',
-    stroke: '#e9d5ff',
-    badgeClass: 'border-purple-500/40 bg-purple-500/15 text-purple-300',
-  },
+export const CONSTELLATION_GROUP_LABEL: Record<ConstellationNodeGroup, string> = {
+  typed: 'Typed or code',
+  file: 'File',
+  link: 'Saved link',
+  extension: 'Extension capture',
 };
 
 /** Classify a memory node into its spec 8.2 source/channel color group. */
@@ -214,4 +187,114 @@ export function computeLabelFontSize(
 ): number {
   const safeScale = Number.isFinite(globalScale) && globalScale > 0 ? globalScale : 1;
   return screenPx / safeScale;
+}
+
+/** "Has secrets" categories as approved by Sam on 2026-11-28. Emails and phones stay out. */
+export const SECRET_CATEGORIES: ReadonlySet<string> = new Set([
+  'api_key',
+  'token',
+  'private_key',
+  'connection_string',
+  'env_secret',
+  'payment_card',
+  'tin',
+  'philsys',
+  'id_number',
+]);
+
+/** 'unknown': the privacy reads failed, so the map must not claim there is nothing to review. */
+export type PrivacyRing = 'secret' | 'suggestion' | 'none' | 'unknown';
+
+export const PRIVACY_RING_LABEL: Record<PrivacyRing, string> = {
+  secret: 'Has secrets',
+  suggestion: 'Possible private info',
+  none: 'Nothing to review',
+  unknown: 'Not checked',
+};
+
+export function classifyPrivacyRing(
+  detections: readonly Pick<Detection, 'category'>[],
+  suggestions: readonly Pick<Suggestion, 'status'>[]
+): PrivacyRing {
+  if (detections.some((d) => SECRET_CATEGORIES.has(d.category))) {
+    return 'secret';
+  }
+  return suggestions.some((s) => s.status === 'pending') ? 'suggestion' : 'none';
+}
+
+export const TOPIC_COLOR_COUNT = 5; // FE-1 has five cluster colours for both themes
+
+export interface TopicGroup {
+  index: number; // 0 to TOPIC_COLOR_COUNT - 1; TOPIC_COLOR_COUNT is "Other"
+  name: string; // the sanitized label of the group's most linked node
+}
+
+export interface TopicGrouping {
+  topicById: Map<string, number>;
+  groups: TopicGroup[];
+}
+
+/**
+ * Display-only topic clusters from the similarity links (label propagation). Deterministic: nodes are visited in
+ * id order and ties keep the current label, else take the smallest. Names come from GraphNode.label only.
+ */
+export function groupTopics(graph: Graph): TopicGrouping {
+  const ids = graph.nodes.map((n) => n.id).sort();
+  const neighbors = new Map<string, string[]>(ids.map((id) => [id, []]));
+  for (const { source, target } of graph.links) {
+    if (source !== target && neighbors.has(source) && neighbors.has(target)) {
+      neighbors.get(source)!.push(target);
+      neighbors.get(target)!.push(source);
+    }
+  }
+  const labelOfNode = new Map(ids.map((id) => [id, id]));
+  for (let round = 0; round < 10; round++) {
+    let changed = false;
+    for (const id of ids) {
+      const counts = new Map<string, number>();
+      for (const other of neighbors.get(id)!) {
+        const label = labelOfNode.get(other)!;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      if (counts.size === 0) {
+        continue;
+      }
+      const top = Math.max(...counts.values());
+      if (counts.get(labelOfNode.get(id)!) === top) {
+        continue;
+      }
+      labelOfNode.set(id, [...counts.keys()].filter((k) => counts.get(k) === top).sort()[0]);
+      changed = true;
+    }
+    if (!changed) {
+      break;
+    }
+  }
+
+  const members = new Map<string, string[]>();
+  for (const id of ids) {
+    const key = labelOfNode.get(id)!;
+    members.set(key, [...(members.get(key) ?? []), id]);
+  }
+  const ranked = [...members.values()].sort((a, b) => b.length - a.length || a[0].localeCompare(b[0]));
+  const nameById = new Map(graph.nodes.map((n) => [n.id, n.label]));
+  const topicById = new Map<string, number>();
+  const groups: TopicGroup[] = [];
+  ranked.forEach((group, rank) => {
+    // A note with no links is not a topic of its own.
+    const index = rank < TOPIC_COLOR_COUNT && group.length > 1 ? rank : TOPIC_COLOR_COUNT;
+    for (const id of group) {
+      topicById.set(id, index);
+    }
+    if (index < TOPIC_COLOR_COUNT) {
+      const hub = [...group].sort(
+        (a, b) => neighbors.get(b)!.length - neighbors.get(a)!.length || a.localeCompare(b)
+      )[0];
+      groups.push({ index, name: nameById.get(hub)! });
+    }
+  });
+  if ([...topicById.values()].includes(TOPIC_COLOR_COUNT)) {
+    groups.push({ index: TOPIC_COLOR_COUNT, name: 'Other' });
+  }
+  return { topicById, groups };
 }

@@ -604,3 +604,59 @@ export function segmentRehydratedText(answer: RehydratedText): RehydratedSegment
 
   return segments;
 }
+
+const HIDDEN_NOUNS: Record<string, readonly [string, string]> = {
+  person_name: ['name', 'names'],
+  address: ['address', 'addresses'],
+  project_codename: ['project name', 'project names'],
+  account_id: ['account ID', 'account IDs'],
+  api_key: ['key', 'keys'],
+  token: ['token', 'tokens'],
+  private_key: ['private key', 'private keys'],
+  connection_string: ['database link', 'database links'],
+  env_secret: ['secret setting', 'secret settings'],
+  email: ['email address', 'email addresses'],
+  phone: ['phone number', 'phone numbers'],
+  payment_card: ['card number', 'card numbers'],
+  tin: ['tax ID', 'tax IDs'],
+  philsys: ['national ID', 'national IDs'],
+  id_number: ['ID number', 'ID numbers'],
+  private_ip: ['private IP address', 'private IP addresses'],
+};
+
+/** Plain name for one finding's category; the code itself belongs in Details. */
+export function plainCategoryLabel(category: string): string {
+  return HIDDEN_NOUNS[category]?.[0] ?? 'private item';
+}
+
+/** Plain summary of the gate, built only from the preview's category counts, so it cannot claim more than was hidden. */
+export function summarizeHiddenItems(categoryCounts: Readonly<Record<string, number>>): string {
+  const parts: string[] = [];
+  let other = 0;
+  let total = 0;
+  for (const [category, count] of Object.entries(categoryCounts).sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+  )) {
+    if (count <= 0) {
+      continue;
+    }
+    total += count;
+    const noun = HIDDEN_NOUNS[category];
+    if (noun) {
+      parts.push(count + ' ' + noun[count === 1 ? 0 : 1]);
+    } else {
+      other += count;
+    }
+  }
+  if (total === 0) {
+    return 'Nothing was hidden automatically';
+  }
+  if (other > 0) {
+    parts.push(other + (other === 1 ? ' other private item' : ' other private items'));
+  }
+  const list =
+    parts.length === 1
+      ? parts[0]
+      : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+  return list + ' hidden before sending';
+}

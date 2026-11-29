@@ -273,3 +273,24 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
     ],
   };
 }
+
+/**
+ * The one-line "where did this run" under an answer. Reads real InferenceResult fields only (invariant 8):
+ * a null source is never assumed, and a reopened chat has a stored source but no latency.
+ */
+export function formatRanLine(
+  inference: Pick<InferenceResult, 'inferenceSource' | 'latencyMs'> | null,
+  restoredSource: InferenceResult['inferenceSource'] = null
+): string {
+  const source = inference ? inference.inferenceSource : restoredSource;
+  const where =
+    source === 'ON_DEVICE'
+      ? 'Ran on your device'
+      : source === 'IN_CLOUD'
+        ? 'Ran in cloud'
+        : 'Source not reported';
+  if (!inference || !Number.isFinite(inference.latencyMs) || inference.latencyMs < 0) {
+    return where;
+  }
+  return where + ' · ' + (inference.latencyMs / 1000).toFixed(1) + ' s';
+}

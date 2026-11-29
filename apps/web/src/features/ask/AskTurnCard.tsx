@@ -1,0 +1,162 @@
+import type { AskAnswer, Citation, EgressResult, MemoryItem } from '@hybrid/contracts';
+import type { AppRoute } from '../../app/router';
+import { EgressResultView } from '../../components/EgressGatePreview';
+import { SafeMarkdown } from '../../components/SafeMarkdown';
+import { Button, Card, Chip, Details } from '../../components/ui';
+import { formatRanLine } from '../trace/traceHelpers';
+import { TracePanel } from '../trace/TracePanel';
+import type { ImproveWithCloudState } from './askHelpers';
+import { CitedChunksList } from './CitedChunksList';
+
+export interface AskTurn {
+  id: string;
+  turnNumber: number;
+  question: string;
+  askedAt: number | null;
+  localAnswer: AskAnswer | null;
+  restoredAnswerText: string | null;
+  restoredCitationIds: string[];
+  restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
+  restoredFlagged?: boolean;
+  hasFlaggedMemory?: boolean;
+  answeredFromChat?: boolean;
+  cloudCitations: Citation[];
+  cloudResult: EgressResult | null;
+}
+
+export function QuestionBubble({ question }: { question: string }) {
+  return (
+    <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-4 py-2.5 text-sm text-[var(--color-text)]">
+      {question}
+    </p>
+  );
+}
+
+interface AskTurnCardProps {
+  turn: AskTurn;
+  memoryById: ReadonlyMap<string, MemoryItem>;
+  memoriesLoaded: boolean;
+  isOffline: boolean;
+  improveState: ImproveWithCloudState;
+  onImprove: () => void;
+  onNavigate: (route: AppRoute) => void;
+  onOpenMemory?: (memoryId: string) => void;
+}
+
+export function AskTurnCard({
+  turn,
+  memoryById,
+  memoriesLoaded,
+  isOffline,
+  improveState,
+  onImprove,
+  onNavigate,
+  onOpenMemory,
+}: AskTurnCardProps) {
+  const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
+  const citedCount = citations.length || turn.restoredCitationIds.length;
+  const hasRestoredAnswer = !turn.localAnswer && turn.restoredAnswerText !== null;
+  const reasonId = 'ask-improve-offline-' + turn.id;
+  const ranLine = turn.cloudResult
+    ? formatRanLine(turn.cloudResult.result)
+    : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
+
+  return (
+    <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3">
+      <QuestionBubble question={turn.question} />
+
+      <div className="max-w-[92%] space-y-2">
+        <Card variant="elevated" padding="sm" className="space-y-3">
+          {turn.restoredFlagged && <Chip tone="danger">Used a flagged note</Chip>}
+
+          {turn.localAnswer && (
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--color-text)]">
+              {turn.localAnswer.answer}
+            </p>
+          )}
+          {hasRestoredAnswer && (
+            <SafeMarkdown
+              text={turn.restoredAnswerText!}
+              className="space-y-2 text-sm leading-relaxed text-[var(--color-text)]"
+            />
+          )}
+          {turn.cloudResult && (
+            <EgressResultView result={turn.cloudResult} isOffline={isOffline} showTrace={false} />
+          )}
+
+          {citedCount > 0 || !turn.answeredFromChat ? (
+            (citedCount > 0 || turn.localAnswer) && (
+              <CitedChunksList
+                citations={citations}
+                restoredMemoryIds={citations.length === 0 ? turn.restoredCitationIds : []}
+                memoryById={memoryById}
+                memoriesLoaded={memoriesLoaded}
+                onNavigate={onNavigate}
+                onOpenMemory={onOpenMemory}
+              />
+            )
+          ) : (
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Answered from this chat (no notes cited)
+            </p>
+          )}
+        </Card>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[var(--color-text-muted)]">{ranLine}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={improveState.disabled}
+            title={improveState.reason ?? undefined}
+            aria-describedby={improveState.reason ? reasonId : undefined}
+            onClick={onImprove}
+          >
+            {turn.cloudResult
+              ? 'Re-run with cloud'
+              : turn.localAnswer || (hasRestoredAnswer && turn.restoredSource !== 'IN_CLOUD')
+                ? 'Improve with cloud'
+                : 'Ask cloud again'}
+          </Button>
+        </div>
+        {improveState.reason && (
+          <p id={reasonId} className="text-right text-xs text-[var(--color-warning)]">
+            {improveState.reason}
+          </p>
+        )}
+
+        <Details summary="Details">
+          <p className="font-mono">
+            Turn {turn.turnNumber}
+            {turn.askedAt !== null ? ' | ' + new Date(turn.askedAt).toLocaleTimeString() : ''}
+          </p>
+          {turn.cloudResult ? (
+            <div className="mt-2">
+              <TracePanel
+                title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
+                inference={turn.cloudResult.result}
+                previousInference={turn.localAnswer?.inference ?? null}
+                citationCount={citedCount}
+                redactedCount={turn.cloudResult.log.redactedCount}
+                isOffline={isOffline}
+              />
+            </div>
+          ) : turn.localAnswer ? (
+            <div className="mt-2">
+              <TracePanel
+                title="On-device trace"
+                inference={turn.localAnswer.inference}
+                citationCount={turn.localAnswer.citations.length}
+                isOffline={isOffline}
+              />
+            </div>
+          ) : (
+            <p className="mt-2">
+              This chat was reopened. The saved copy keeps where the answer ran, not its timing or trace.
+            </p>
+          )}
+        </Details>
+      </div>
+    </article>
+  );
+}
