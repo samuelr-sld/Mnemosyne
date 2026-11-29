@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Graph, GraphNode } from '@hybrid/contracts';
 import {
   clampPanCenter,
+  clampZoom,
   classifyConstellationNode,
   classifyPrivacyRing,
   groupTopics,
@@ -223,5 +224,17 @@ describe('clampPanCenter', () => {
 
   it('does nothing without a graph', () => {
     expect(clampPanCenter({ x: 500, y: 0 }, null)).toBeNull();
+  });
+});
+
+describe('clampZoom', () => {
+  it('leaves a zoom within the limits alone', () => {
+    expect(clampZoom(0.25, 0.25, 6)).toBeNull();
+    expect(clampZoom(2, 0.25, 6)).toBeNull();
+  });
+
+  it('pulls a stretched zoom back to the limit it passed', () => {
+    expect(clampZoom(7.5, 0.25, 6)).toBe(6);
+    expect(clampZoom(0.2, 0.25, 6)).toBe(0.25);
   });
 });

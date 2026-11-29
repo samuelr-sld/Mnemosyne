@@ -28,6 +28,7 @@ import { ConstellationLegend } from './ConstellationLegend';
 import { drawConstellationNode, readCanvasPalette } from './drawNode';
 import {
   clampPanCenter,
+  clampZoom,
   classifyConstellationNode,
   classifyPrivacyRing,
   cloneGraphForForce,
@@ -51,6 +52,10 @@ const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 const CANVAS_HEIGHT_CLASS = 'h-[max(360px,calc(100dvh-15rem))]';
 const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
+const MAX_ZOOM = 6;
+// How far past a limit a zoom may stretch before it springs back, and how long it must be still first.
+const ZOOM_STRETCH = 1.25;
+const ZOOM_SETTLE_MS = 120;
 // Above this, only topic names, hover, selected and cited notes are labelled, so labels do not pile up.
 const LABEL_ALL_LIMIT = 8;
 
@@ -342,6 +347,20 @@ export function ConstellationView({
     }
   }
 
+  // Restarted by every zoom step, so it fires only once the wheel or the spring itself has stopped.
+  const zoomTimerRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(zoomTimerRef.current), []);
+  function springZoomBack() {
+    window.clearTimeout(zoomTimerRef.current);
+    zoomTimerRef.current = window.setTimeout(() => {
+      const fg = fgRef.current;
+      const target = fg ? clampZoom(fg.zoom(), CONSTELLATION_FIT_MIN_ZOOM, MAX_ZOOM) : null;
+      if (fg && target !== null) {
+        fg.zoom(target, prefersReducedMotion() ? 0 : MOTION_DURATIONS.base);
+      }
+    }, ZOOM_SETTLE_MS);
+  }
+
   /** Nodes keep a fixed screen size, so the layout needs more room than the library default. Once per graph. */
   function spreadNodes() {
     const fg = fgRef.current;
@@ -541,8 +560,9 @@ export function ConstellationView({
                     graphData={forceData}
                     width={canvasWidth}
                     height={canvasHeight}
-                    minZoom={CONSTELLATION_FIT_MIN_ZOOM}
-                    maxZoom={6}
+                    minZoom={CONSTELLATION_FIT_MIN_ZOOM / ZOOM_STRETCH}
+                    maxZoom={MAX_ZOOM * ZOOM_STRETCH}
+                    onZoomEnd={springZoomBack}
                     backgroundColor="rgba(0,0,0,0)"
                     nodeId="id"
                     nodeLabel={(node) => nodeById.get(String(node.id ?? ''))?.label ?? ''}

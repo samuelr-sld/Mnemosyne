@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
 import type {
   EgressPreview,
   EgressResult,
@@ -28,7 +27,7 @@ import {
   plainCategoryLabel,
   summarizeHiddenItems,
 } from './egressGateHelpers';
-import { Button, Details, getTriggerTransformOrigin, runViewTransition } from './ui';
+import { Button, Details, getTriggerTransformOrigin, MOTION_DURATIONS, prefersReducedMotion } from './ui';
 
 export interface EgressGatePreviewProps {
   preview: EgressPreview;
@@ -63,6 +62,34 @@ function setOriginFromTrigger(dialog: HTMLDivElement | null) {
   }
 }
 
+/**
+ * The window closes at once; a copy of it, which takes no clicks, shrinks back toward the trigger.
+ * Nothing waits for the animation, and ids and roles are stripped so the copy never matches a query.
+ */
+function leaveTowardTrigger(overlay: HTMLDivElement | null) {
+  if (!overlay || prefersReducedMotion()) {
+    return;
+  }
+  const ghost = overlay.cloneNode(true) as HTMLDivElement;
+  for (const el of [ghost, ...ghost.querySelectorAll('*')]) {
+    for (const name of ['id', 'role', 'aria-label', 'aria-labelledby', 'aria-modal']) {
+      el.removeAttribute(name);
+    }
+  }
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('data-exit-copy', '');
+  ghost.classList.add('pointer-events-none', 'animate-crossfade-exit');
+  ghost.firstElementChild?.classList.replace('animate-popover', 'animate-popover-exit');
+  document.body.appendChild(ghost);
+  // A copy starts scrolled to the top; keep it where the reader was.
+  const scrolled = overlay.querySelectorAll('.overflow-y-auto');
+  ghost.querySelectorAll('.overflow-y-auto').forEach((el, i) => {
+    el.scrollTop = scrolled[i]?.scrollTop ?? 0;
+  });
+  window.setTimeout(() => ghost.remove(), MOTION_DURATIONS.exitBase);
+}
+
 export function EgressGatePreview({
   preview,
   onPreviewUpdate,
@@ -87,6 +114,7 @@ export function EgressGatePreview({
   );
 
   const [showPayload, setShowPayload] = useState(false);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
   const opSeqRef = useRef(0);
   const prevDraftIdRef = useRef(preview.draftId);
@@ -143,7 +171,8 @@ export function EgressGatePreview({
     gatePlaceholderToValueRef.current.clear();
     gatePlaceholderCategoryRef.current.clear();
     egress.cancel(preview.draftId);
-    void runViewTransition(() => flushSync(onCancel));
+    leaveTowardTrigger(overlayRef.current);
+    onCancel();
   }, [egress, isBusy, onCancel, preview.draftId]);
 
   useEffect(() => {
@@ -302,7 +331,8 @@ export function EgressGatePreview({
       gateKeyToPlaceholderRef.current.clear();
       gatePlaceholderToValueRef.current.clear();
       gatePlaceholderCategoryRef.current.clear();
-      void runViewTransition(() => flushSync(() => onApproved({ ...result, answer })));
+      leaveTowardTrigger(overlayRef.current);
+      onApproved({ ...result, answer });
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
         return;
@@ -367,6 +397,7 @@ export function EgressGatePreview({
 
   return (
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) {

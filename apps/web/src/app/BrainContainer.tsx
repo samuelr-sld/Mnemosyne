@@ -1,14 +1,10 @@
 import { useEffect } from 'react';
-import { flushSync } from 'react-dom';
 import type { BrainContainerProps } from './containerSlots';
 import {
   BrainIcon,
   Chip,
   ListIcon,
-  runViewTransition,
   SidePanel,
-  VIEW_TRANSITION_NAMES,
-  viewTransitionName,
 } from '../components/ui';
 
 export function BrainContainer({
@@ -35,9 +31,6 @@ export function BrainContainer({
 
   const panelOpen = focusedMemoryId !== null;
 
-  // The old and new views overlap, so switching never shows a blank frame.
-  const switchView = (mode: typeof viewMode) =>
-    void runViewTransition(() => flushSync(() => onViewModeChange(mode)));
 
   return (
     // The Brain page is the dotted canvas. AppShell drops its padding, so the title row and list inset themselves.
@@ -64,7 +57,7 @@ export function BrainContainer({
             <button
               type="button"
               aria-pressed={viewMode === 'constellation'}
-              onClick={() => switchView('constellation')}
+              onClick={() => onViewModeChange('constellation')}
               className={[
                 'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'constellation'
@@ -78,7 +71,7 @@ export function BrainContainer({
             <button
               type="button"
               aria-pressed={viewMode === 'list'}
-              onClick={() => switchView('list')}
+              onClick={() => onViewModeChange('list')}
               className={[
                 'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'list'
@@ -107,15 +100,13 @@ export function BrainContainer({
         </div>
       </div>
 
-      <div
-        style={viewTransitionName(VIEW_TRANSITION_NAMES.brainSurface)}
-        className="flex min-h-0 flex-1 overflow-hidden"
-      >
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {viewMode === 'constellation' ? (
             <div
               data-slot="brain-constellation"
-              className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto"
+              // A fade, not a View Transition: those drop clicks on the part that is moving.
+              className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto animate-[mn-crossfade-enter_var(--dur-base)_var(--ease-out)]"
             >
               {constellationSlot && <div className="min-h-0 flex-1">{constellationSlot}</div>}
 
@@ -128,7 +119,7 @@ export function BrainContainer({
           ) : (
             <div
               data-slot="brain-list"
-              className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
+              className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 animate-[mn-crossfade-enter_var(--dur-base)_var(--ease-out)]"
             >
               {listSlot}
             </div>
