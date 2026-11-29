@@ -558,7 +558,7 @@ export function ConstellationView({
                 </Button>
               )}
               {onSynthesize && selectedMemoryIds.length > 0 && (
-                <Button variant="primary" size="sm" onClick={onSynthesize}>
+                <Button variant="secondary" size="sm" onClick={onSynthesize}>
                   Synthesize or Safe Copy ({selectedMemoryIds.length})
                 </Button>
               )}
