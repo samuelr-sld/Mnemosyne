@@ -31,6 +31,8 @@ export interface AppShellProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  /** Allows the active page to opt out of <main> padding so a canvas spans edge to edge. */
+  fullBleed?: boolean;
   children: ReactNode;
 }
 
@@ -54,6 +56,7 @@ export function AppShell({
   theme,
   onToggleTheme,
   onOpenSettings,
+  fullBleed = false,
   children,
 }: AppShellProps) {
   const [expanded, setExpanded] = useState<boolean>(() =>
@@ -243,43 +246,56 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6">
+        <main
+          className={[
+            'group/main flex min-h-0 flex-1 flex-col overflow-hidden',
+            fullBleed ? 'p-0' : 'px-4 py-4 sm:px-6 has-[[data-full-bleed=true]]:p-0',
+          ].join(' ')}
+        >
           {onDeviceAI.error && (
             <div
-              role="alert"
-              className="mx-auto mb-4 w-full max-w-5xl rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-xs text-[var(--color-danger)]"
+              className={
+                fullBleed
+                  ? 'px-4 pt-4 sm:px-6'
+                  : 'group-has-[[data-full-bleed=true]]/main:px-4 group-has-[[data-full-bleed=true]]/main:pt-4 sm:group-has-[[data-full-bleed=true]]/main:px-6'
+              }
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-medium">
-                  <ShieldAlertIcon size={16} className="shrink-0" />
-                  <span>Private mode setup could not finish.</span>
+              <div
+                role="alert"
+                className="mx-auto mb-4 w-full max-w-5xl rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-xs text-[var(--color-danger)]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-medium">
+                    <ShieldAlertIcon size={16} className="shrink-0" />
+                    <span>Private mode setup could not finish.</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        onDeviceAI.status === 'needs_download'
+                          ? void onDeviceAI.enableLocal()
+                          : void onDeviceAI.refreshStatus()
+                      }
+                    >
+                      Try again
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+                      Open Settings
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      onDeviceAI.status === 'needs_download'
-                        ? void onDeviceAI.enableLocal()
-                        : void onDeviceAI.refreshStatus()
-                    }
-                  >
-                    Try again
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={onOpenSettings}>
-                    Open Settings
-                  </Button>
-                </div>
+                <Details summary="Details" className="mt-2.5 bg-[var(--color-bg)]">
+                  <p className="font-mono text-[11px] break-all text-[var(--color-text)]">
+                    {onDeviceAI.error}
+                  </p>
+                </Details>
               </div>
-              <Details summary="Details" className="mt-2.5 bg-[var(--color-bg)]">
-                <p className="font-mono text-[11px] break-all text-[var(--color-text)]">
-                  {onDeviceAI.error}
-                </p>
-              </Details>
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+          <div className="h-full min-h-0 flex-1">{children}</div>
         </main>
       </div>
     </div>

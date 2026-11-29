@@ -101,7 +101,7 @@ export function Legend({
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             aria-expanded={!collapsed}
-            className="focus-ring inline-flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+            className="focus-ring pressable inline-flex min-h-[24px] min-w-[24px] cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
           >
             <span>{collapsed ? 'Show' : 'Hide'}</span>
             <ChevronDownIcon
