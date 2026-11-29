@@ -10,21 +10,47 @@
     <main class="popup">
       <header class="header">
         <div class="brand">
-          <span class="badge-logo" aria-hidden="true">Mn</span>
+          <img
+            src="../icons/icon-32.png"
+            alt=""
+            aria-hidden="true"
+            class="brand-icon"
+          />
           <div>
             <h1 class="title">Mnemosyne</h1>
-            <p class="subtitle">Write-only capture outbox</p>
+            <p class="subtitle">Local privacy firewall</p>
           </div>
         </div>
         <span id="pending-badge" class="pending-pill" aria-live="polite">0 pending</span>
       </header>
+
+      <section class="site-card" aria-label="Site highlight setting">
+        <div class="site-meta">
+          <label for="site-guard-toggle" id="site-guard-label" class="site-label">
+            Highlight private info here
+          </label>
+          <p id="site-guard-host" class="site-host">Checking active tab...</p>
+        </div>
+        <button
+          id="site-guard-toggle"
+          type="button"
+          role="switch"
+          aria-checked="true"
+          aria-labelledby="site-guard-label"
+          class="switch-btn focus-ring"
+        >
+          <span class="switch-knob" aria-hidden="true"></span>
+        </button>
+      </section>
 
       <p class="notice">
         The extension can write to your second brain but can never read it.
       </p>
 
       <section class="actions">
-        <button id="save-page-btn" type="button" class="primary-btn">Save this page</button>
+        <button id="save-page-btn" type="button" class="primary-btn focus-ring pressable">
+          Save this page
+        </button>
         <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
       </section>
 

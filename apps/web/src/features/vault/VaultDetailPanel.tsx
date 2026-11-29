@@ -495,7 +495,7 @@ export function VaultDetailPanel({
 
                     <div className="flex shrink-0 gap-1.5">
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         disabled={reviewingSuggestionStart !== null}
                         onClick={() => void handleReviewSuggestion(s.start, 'accept', snippet)}
@@ -503,7 +503,7 @@ export function VaultDetailPanel({
                         {isReviewingThis ? 'Saving...' : 'Accept'}
                       </Button>
                       <Button
-                        variant="secondary"
+                        variant="ghost"
                         size="sm"
                         disabled={reviewingSuggestionStart !== null}
                         onClick={() => void handleReviewSuggestion(s.start, 'dismiss', snippet)}
