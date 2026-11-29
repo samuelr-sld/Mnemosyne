@@ -15,7 +15,11 @@ export {
   type LegendProps,
 } from './Legend';
 export { IconSwap, type IconSwapProps } from './IconSwap';
-export { SidePanel, type SidePanelProps } from './SidePanel';
+export {
+  SidePanel,
+  computeSidePanelDragOffset,
+  type SidePanelProps,
+} from './SidePanel';
 export {
   SourceCard,
   formatSourceTypeLabel,

@@ -11,6 +11,7 @@ import {
   PanelLeftIcon,
   SidePanel,
   SparklesIcon,
+  staggerStyle,
 } from '../components/ui';
 
 const STARTER_PROMPTS = [
@@ -107,7 +108,7 @@ export function HomeContainer({
         type="button"
         role="menuitem"
         onClick={() => handlePlusOpenChange(false)}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -121,7 +122,7 @@ export function HomeContainer({
         type="button"
         role="menuitem"
         onClick={() => handlePlusOpenChange(false)}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -135,7 +136,7 @@ export function HomeContainer({
         type="button"
         role="menuitem"
         onClick={() => handlePlusOpenChange(false)}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -225,16 +226,17 @@ export function HomeContainer({
                 </p>
 
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  {STARTER_PROMPTS.map((prompt) => (
-                    <Chip
-                      key={prompt}
-                      tone="neutral"
-                      size="md"
-                      icon={<SparklesIcon size={13} className="text-[var(--color-primary)]" />}
-                      onClick={() => handleQuestionChange(prompt)}
-                    >
-                      {prompt}
-                    </Chip>
+                  {STARTER_PROMPTS.map((prompt, index) => (
+                    <div key={prompt} className="stagger-row" style={staggerStyle(index, 'row')}>
+                      <Chip
+                        tone="neutral"
+                        size="md"
+                        icon={<SparklesIcon size={13} className="text-[var(--color-primary)]" />}
+                        onClick={() => handleQuestionChange(prompt)}
+                      >
+                        {prompt}
+                      </Chip>
+                    </div>
                   ))}
                 </div>
 

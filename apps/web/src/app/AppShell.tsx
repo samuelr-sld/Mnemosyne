@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { shouldShowInbox } from '../features/inbox/inboxHelpers';
 import { PRODUCT_NAME } from './branding';
@@ -11,7 +11,9 @@ import {
   Chip,
   Details,
   HomeIcon,
+  IconSwap,
   InboxIcon,
+  MOTION_DURATIONS,
   MoonIcon,
   PanelLeftIcon,
   SettingsIcon,
@@ -19,7 +21,9 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   SunIcon,
+  VIEW_TRANSITION_NAMES,
   WifiOffIcon,
+  viewTransitionName,
 } from '../components/ui';
 
 export interface AppShellProps {
@@ -29,7 +33,7 @@ export interface AppShellProps {
   onDeviceAI: OnDeviceAIState;
   isOffline: boolean;
   theme: ThemeMode;
-  onToggleTheme: () => void;
+  onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
   onOpenSettings: () => void;
   /** Allows the active page to opt out of <main> padding so a canvas spans edge to edge. */
   fullBleed?: boolean;
@@ -62,18 +66,42 @@ export function AppShell({
   const [expanded, setExpanded] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+  const [knobStretching, setKnobStretching] = useState(false);
+  const knobTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (knobTimerRef.current !== null) {
+        window.clearTimeout(knobTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleThemeClick(event: MouseEvent<HTMLButtonElement>) {
+    setKnobStretching(true);
+    if (knobTimerRef.current !== null) {
+      window.clearTimeout(knobTimerRef.current);
+    }
+    knobTimerRef.current = window.setTimeout(() => {
+      setKnobStretching(false);
+    }, MOTION_DURATIONS.base);
+    onToggleTheme(event);
+  }
 
   const visibleRoutes = PRIMARY_ROUTES.filter(
     (item) => item.id !== 'inbox' || shouldShowInbox(inboxStatus)
   );
   const plainStatus = getPlainPrivacyStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
 
-  const statusIcon =
-    plainStatus.tone === 'success' ? (
-      <ShieldCheckIcon size={13} />
-    ) : (
-      <ShieldIcon size={13} />
-    );
+  const statusIcon = (
+    <IconSwap iconKey={plainStatus.tone}>
+      {plainStatus.tone === 'success' ? (
+        <ShieldCheckIcon size={13} />
+      ) : (
+        <ShieldIcon size={13} />
+      )}
+    </IconSwap>
+  );
 
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--color-bg)] text-[var(--color-text)]">
@@ -95,7 +123,7 @@ export function AppShell({
               type="button"
               onClick={() => onNavigate('home')}
               aria-label={`${PRODUCT_NAME} Home`}
-              className="focus-ring flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left"
+              className="focus-ring pressable flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left"
             >
               <img
                 src="/brand/mnemosyne-logo.png"
@@ -127,7 +155,7 @@ export function AppShell({
                   }
                   title={expanded ? undefined : item.label}
                   className={[
-                    'focus-ring relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium transition-colors',
+                    'focus-ring pressable relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium transition-colors',
                     expanded ? 'justify-start' : 'justify-center px-0',
                     active
                       ? 'bg-[var(--color-surface-elevated)] text-[var(--color-text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--color-border-accent)]'
@@ -146,7 +174,7 @@ export function AppShell({
                   {item.id === 'inbox' && inboxStatus.pending > 0 && (
                     <span
                       className={[
-                        'inline-flex items-center justify-center rounded-full bg-[var(--color-primary-strong)] text-[10px] font-semibold text-[var(--color-on-primary)]',
+                        'tabular-nums inline-flex items-center justify-center rounded-full bg-[var(--color-primary-strong)] text-[10px] font-semibold text-[var(--color-on-primary)]',
                         expanded ? 'ml-auto px-2 py-0.5' : 'absolute top-1.5 right-1.5 h-4 min-w-[16px] px-1',
                       ].join(' ')}
                     >
@@ -162,18 +190,32 @@ export function AppShell({
         <div className="flex flex-col gap-1.5 border-t border-[var(--color-border)] p-3">
           <button
             type="button"
-            onClick={onToggleTheme}
+            onClick={handleThemeClick}
             aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             title={expanded ? undefined : theme === 'light' ? 'Dark theme' : 'Light theme'}
             className={[
-              'focus-ring flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
+              'focus-ring pressable flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
               expanded ? 'justify-start' : 'justify-center px-0',
             ].join(' ')}
           >
-            <span className="inline-flex shrink-0 items-center">
+            <IconSwap iconKey={theme} className="shrink-0">
               {theme === 'light' ? <MoonIcon size={18} /> : <SunIcon size={18} />}
-            </span>
-            {expanded && <span>{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>}
+            </IconSwap>
+            {expanded && (
+              <>
+                <span className="truncate">{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
+                <span
+                  aria-hidden="true"
+                  className="toggle-track ml-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-bg)] p-0.5"
+                >
+                  <span
+                    data-stretching={knobStretching ? 'true' : undefined}
+                    style={{ '--toggle-tx': theme === 'dark' ? '14px' : '0px' } as CSSProperties}
+                    className="toggle-knob block h-3.5 w-3.5 rounded-full bg-[var(--color-primary-strong)]"
+                  />
+                </span>
+              </>
+            )}
           </button>
 
           <button
@@ -182,7 +224,7 @@ export function AppShell({
             aria-label="Open Settings"
             title={expanded ? undefined : 'Settings'}
             className={[
-              'focus-ring flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
+              'focus-ring pressable flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
               expanded ? 'justify-start' : 'justify-center px-0',
             ].join(' ')}
           >
@@ -199,7 +241,7 @@ export function AppShell({
             aria-expanded={expanded}
             title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
             className={[
-              'focus-ring flex min-h-[36px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
+              'focus-ring pressable flex min-h-[36px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
               expanded ? 'justify-start' : 'justify-center px-0',
             ].join(' ')}
           >
@@ -295,7 +337,12 @@ export function AppShell({
             </div>
           )}
 
-          <div className="h-full min-h-0 flex-1">{children}</div>
+          <div
+            className="h-full min-h-0 flex-1"
+            style={viewTransitionName(VIEW_TRANSITION_NAMES.pageMain)}
+          >
+            {children}
+          </div>
         </main>
       </div>
     </div>

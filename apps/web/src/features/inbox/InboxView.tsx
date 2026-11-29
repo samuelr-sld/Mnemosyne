@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InboxStatus, MemoryItem } from '@hybrid/contracts';
 import { EXTENSION_WRITE_ONLY_CLAIM } from '../../app/branding';
 import type { AppRoute } from '../../app/router';
@@ -13,6 +13,7 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldIcon,
+  staggerStyle,
 } from '../../components/ui';
 import {
   countInboxCategories,
@@ -274,7 +275,7 @@ export function InboxView({
       {actionNotice && (
         <div
           role="status"
-          className="rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-4 py-3 text-xs font-medium text-[var(--color-success)]"
+          className="animate-enter animate-success-pulse rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-4 py-3 text-xs font-medium text-[var(--color-success)]"
         >
           {actionNotice}
         </div>
@@ -380,8 +381,13 @@ export function InboxView({
                 as="li"
                 variant="elevated"
                 padding="md"
-                style={{ '--row-index': index } as CSSProperties}
-                className="stagger-row space-y-3"
+                style={staggerStyle(index, 'row')}
+                className={[
+                  'stagger-row space-y-3',
+                  isJustDrained ? 'animate-success-pulse' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1.5">

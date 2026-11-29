@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MemoryItem } from '@hybrid/contracts';
 import type { OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
@@ -15,6 +15,7 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   formatSourceTypeLabel,
+  staggerStyle,
 } from '../../components/ui';
 import { VaultDetailPanel } from './VaultDetailPanel';
 import {
@@ -251,7 +252,7 @@ export function VaultView({
                 setConfirmRegenerate(false);
               }
             }}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
+            className="animate-clip-reveal flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
           >
             <span>{formatRegenerateConfirmCopy(items.length)}</span>
             <div className="flex shrink-0 gap-2">
@@ -316,7 +317,7 @@ export function VaultView({
       {actionNotice && (
         <div
           role="status"
-          className="rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-4 py-3 text-xs font-medium text-[var(--color-success)]"
+          className="animate-enter animate-success-pulse rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-4 py-3 text-xs font-medium text-[var(--color-success)]"
         >
           {actionNotice}
         </div>
@@ -404,7 +405,7 @@ export function VaultView({
                     <li
                       key={item.id}
                       className="stagger-row flex items-stretch gap-2"
-                      style={{ '--row-index': index } as CSSProperties}
+                      style={staggerStyle(index, 'row')}
                     >
                       {onToggleSelect && (
                         <label

@@ -25,6 +25,7 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   formatSourceTypeLabel,
+  staggerStyle,
 } from '../../components/ui';
 import {
   applyCaptureProgress,
@@ -407,7 +408,7 @@ export function CaptureView({
                 aria-selected={activeChannel === 'text'}
                 onClick={() => setActiveChannel('text')}
                 className={[
-                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
                   activeChannel === 'text'
                     ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -422,7 +423,7 @@ export function CaptureView({
                 aria-selected={activeChannel === 'file'}
                 onClick={() => setActiveChannel('file')}
                 className={[
-                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
                   activeChannel === 'file'
                     ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -437,7 +438,7 @@ export function CaptureView({
                 aria-selected={activeChannel === 'link'}
                 onClick={() => setActiveChannel('link')}
                 className={[
-                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
                   activeChannel === 'link'
                     ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -453,7 +454,7 @@ export function CaptureView({
                 type="button"
                 onClick={onClose}
                 aria-label="Close capture card"
-                className="focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+                className="focus-ring pressable inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
               >
                 <CloseIcon size={16} />
               </button>
@@ -533,7 +534,7 @@ export function CaptureView({
         )}
 
         {activeChannel === 'text' && (
-          <section aria-label="Paste or type capture" className="space-y-3 pt-1">
+          <section key="text" aria-label="Paste or type capture" className="animate-enter space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-[var(--color-text-muted)]">
                 Paste notes, code, logs, or .env templates for local privacy scrubbing.
@@ -546,7 +547,7 @@ export function CaptureView({
                     disabled={isSubmitting}
                     onClick={() => setTextKind(kind)}
                     className={[
-                      'focus-ring cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                      'focus-ring pressable cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors',
                       textKind === kind
                         ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                         : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -613,7 +614,7 @@ export function CaptureView({
         )}
 
         {activeChannel === 'file' && (
-          <section aria-label="Drop a file capture" className="space-y-3 pt-1">
+          <section key="file" aria-label="Drop a file capture" className="animate-enter space-y-3 pt-1">
             <p className="text-xs text-[var(--color-text-muted)]">
               PDFs and plain-text or code files (.txt, .md, .env, .json, .ts, .js) are read on your
               device with zero network requests.
@@ -663,7 +664,7 @@ export function CaptureView({
             {fileNotice && <p className="text-xs text-[var(--color-warning)]">{fileNotice}</p>}
 
             {stagedFile && (
-              <Card variant="subtle" padding="sm" className="space-y-3 text-xs">
+              <Card variant="subtle" padding="sm" className="animate-clip-reveal space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[var(--color-text)]">
@@ -705,7 +706,7 @@ export function CaptureView({
         )}
 
         {activeChannel === 'link' && (
-          <section aria-label="Save a link capture" className="space-y-3 pt-1">
+          <section key="link" aria-label="Save a link capture" className="animate-enter space-y-3 pt-1">
             <p className="text-xs text-[var(--color-text-muted)]">
               Saved as URL, title, and note only. The app never fetches links.
             </p>
@@ -767,7 +768,7 @@ export function CaptureView({
           padding="md"
           aria-label="Capture pipeline progress"
           aria-live="polite"
-          className="space-y-3"
+          className="animate-clip-reveal space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold text-[var(--color-text)]">
@@ -805,7 +806,8 @@ export function CaptureView({
               return (
                 <li
                   key={stage}
-                  className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5 text-xs"
+                  style={staggerStyle(index, 'row')}
+                  className="stagger-row rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="tabular-nums font-medium text-[var(--color-text)]">
@@ -892,7 +894,7 @@ export function CaptureView({
           variant="elevated"
           padding="md"
           aria-label="Captured memory result"
-          className="animate-enter animate-success-pulse space-y-3 text-xs"
+          className="animate-enter animate-success-pulse stagger-details space-y-3 text-xs"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">

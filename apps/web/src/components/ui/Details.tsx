@@ -42,7 +42,7 @@ export function Details({
         .filter(Boolean)
         .join(' ')}
     >
-      <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
+      <summary className="focus-ring pressable flex cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
         <span className="inline-flex items-center gap-1.5">
           <ChevronRightIcon
             size={14}
@@ -52,7 +52,10 @@ export function Details({
         </span>
         {badge && <span className="shrink-0">{badge}</span>}
       </summary>
-      <div className="border-t border-[var(--color-border)] px-3 py-2.5 text-xs text-[var(--color-text-muted)]">
+      <div
+        key={resolvedOpen ? 'open' : 'closed'}
+        className="animate-clip-reveal stagger-details border-t border-[var(--color-border)] px-3 py-2.5 text-xs text-[var(--color-text-muted)]"
+      >
         {children}
       </div>
     </details>
