@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   EgressPreview,
   EgressResult,
@@ -27,7 +28,7 @@ import {
   plainCategoryLabel,
   summarizeHiddenItems,
 } from './egressGateHelpers';
-import { Button, Details } from './ui';
+import { Button, Details, getTriggerTransformOrigin, runViewTransition } from './ui';
 
 export interface EgressGatePreviewProps {
   preview: EgressPreview;
@@ -52,6 +53,14 @@ function renderSegmentedPlaceholders(text: string) {
       <span key={idx}>{seg.text}</span>
     )
   );
+}
+
+/** Points the popover origin at the focused control, which is the one that opened the window. */
+function setOriginFromTrigger(dialog: HTMLDivElement | null) {
+  if (dialog && !dialog.style.getPropertyValue('--mn-origin')) {
+    const trigger = document.activeElement === document.body ? null : document.activeElement;
+    dialog.style.setProperty('--mn-origin', getTriggerTransformOrigin(trigger, dialog, 'center'));
+  }
 }
 
 export function EgressGatePreview({
@@ -134,7 +143,7 @@ export function EgressGatePreview({
     gatePlaceholderToValueRef.current.clear();
     gatePlaceholderCategoryRef.current.clear();
     egress.cancel(preview.draftId);
-    onCancel();
+    void runViewTransition(() => flushSync(onCancel));
   }, [egress, isBusy, onCancel, preview.draftId]);
 
   useEffect(() => {
@@ -293,7 +302,7 @@ export function EgressGatePreview({
       gateKeyToPlaceholderRef.current.clear();
       gatePlaceholderToValueRef.current.clear();
       gatePlaceholderCategoryRef.current.clear();
-      onApproved({ ...result, answer });
+      void runViewTransition(() => flushSync(() => onApproved({ ...result, answer })));
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
         return;
@@ -366,6 +375,7 @@ export function EgressGatePreview({
       }}
     >
       <div
+        ref={setOriginFromTrigger}
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"

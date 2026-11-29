@@ -1,6 +1,15 @@
 import { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import type { BrainContainerProps } from './containerSlots';
-import { BrainIcon, Chip, ListIcon, SidePanel } from '../components/ui';
+import {
+  BrainIcon,
+  Chip,
+  ListIcon,
+  runViewTransition,
+  SidePanel,
+  VIEW_TRANSITION_NAMES,
+  viewTransitionName,
+} from '../components/ui';
 
 export function BrainContainer({
   viewMode,
@@ -26,17 +35,17 @@ export function BrainContainer({
 
   const panelOpen = focusedMemoryId !== null;
 
-  const isMap = viewMode === 'constellation';
+  // The old and new views overlap, so switching never shows a blank frame.
+  const switchView = (mode: typeof viewMode) =>
+    void runViewTransition(() => flushSync(() => onViewModeChange(mode)));
 
   return (
-    // The Brain page is the dotted canvas. In Map view AppShell drops its padding, so only the title row is inset.
+    // The Brain page is the dotted canvas. AppShell drops its padding, so the title row and list inset themselves.
     <div
-      data-full-bleed={isMap ? 'true' : undefined}
+      data-full-bleed="true"
       className="bg-constellation-dots flex h-full min-h-0 flex-col gap-3"
     >
-      <div
-        className={'flex flex-wrap items-center justify-between gap-3' + (isMap ? ' px-4 pt-4 sm:px-6' : '')}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--color-text)]">
@@ -55,7 +64,7 @@ export function BrainContainer({
             <button
               type="button"
               aria-pressed={viewMode === 'constellation'}
-              onClick={() => onViewModeChange('constellation')}
+              onClick={() => switchView('constellation')}
               className={[
                 'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'constellation'
@@ -69,7 +78,7 @@ export function BrainContainer({
             <button
               type="button"
               aria-pressed={viewMode === 'list'}
-              onClick={() => onViewModeChange('list')}
+              onClick={() => switchView('list')}
               className={[
                 'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'list'
@@ -98,7 +107,10 @@ export function BrainContainer({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div
+        style={viewTransitionName(VIEW_TRANSITION_NAMES.brainSurface)}
+        className="flex min-h-0 flex-1 overflow-hidden"
+      >
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {viewMode === 'constellation' ? (
             <div

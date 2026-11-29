@@ -180,6 +180,21 @@ export function computeConstellationFitView(
   };
 }
 
+/**
+ * Where a released pan should spring back to, or null when the view centre is still over the notes.
+ */
+export function clampPanCenter(
+  center: { x: number; y: number },
+  bbox: GraphBbox | null | undefined
+): { x: number; y: number } | null {
+  if (!bbox) {
+    return null;
+  }
+  const x = Math.min(bbox.x[1], Math.max(bbox.x[0], center.x));
+  const y = Math.min(bbox.y[1], Math.max(bbox.y[0], center.y));
+  return x === center.x && y === center.y ? null : { x, y };
+}
+
 /** Return the canvas font size in graph coordinates so labels render at a fixed screen pixel size. */
 export function computeLabelFontSize(
   globalScale: number,
