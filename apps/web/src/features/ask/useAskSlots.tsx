@@ -685,7 +685,7 @@ export function useAskSlots({
     showAIPanel;
 
   const streamSlot = hasStream ? (
-    <div className="space-y-4">
+    <div className="space-y-4 tabular-nums">
       {showAIPanel && (
         <OnDeviceAIPanel ai={onDeviceAI} isOffline={isOffline} onNavigate={onNavigate} />
       )}
@@ -898,7 +898,6 @@ export function useAskSlots({
       {cloudGate && (
         <EgressGatePreview
           preview={cloudGate.preview}
-          purpose="cloud_ask"
           isOffline={isOffline}
           memoryTitles={memoryTitles}
           questionRulesOnly={onDeviceAI.status !== 'ready'}

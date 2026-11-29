@@ -38,10 +38,8 @@ import {
 
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
-// The map fills the screen below the shell header and Brain's title row, and never drops under 460px.
-const CANVAS_HEIGHT_CLASS = 'h-[max(460px,calc(100dvh-11rem))]';
-// shortcut: cancels BrainContainer's p-4 / sm:p-6 so the map covers its dotted area edge to edge; drop if FE-1 removes it.
-const BLEED_CLASS = '-mx-4 -mt-4 sm:-mx-6 sm:-mt-6';
+// The map fills the screen below the shell header and Brain's title row, and never drops under 360px.
+const CANVAS_HEIGHT_CLASS = 'h-[max(360px,calc(100dvh-15rem))]';
 const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
 // Above this, only topic names, hover, selected and cited notes are labelled, so labels do not pile up.
@@ -445,10 +443,7 @@ export function ConstellationView({
 
   return (
     // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
-    <div
-      data-theme={onOpenMemory ? undefined : 'dark'}
-      className={'space-y-3 ' + (onOpenMemory ? BLEED_CLASS : '')}
-    >
+    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3 tabular-nums">
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
@@ -563,7 +558,7 @@ export function ConstellationView({
                 </Button>
               )}
               {onSynthesize && selectedMemoryIds.length > 0 && (
-                <Button variant="primary" size="sm" onClick={onSynthesize}>
+                <Button variant="secondary" size="sm" onClick={onSynthesize}>
                   Synthesize or Safe Copy ({selectedMemoryIds.length})
                 </Button>
               )}
@@ -578,7 +573,7 @@ export function ConstellationView({
             {activeNode && (
               <section
                 aria-label="Selected Constellation node"
-                className="pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
+                className="animate-popover origin-top-left pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-text)]">
@@ -680,7 +675,7 @@ export function ConstellationView({
               )
             )}
 
-              <p className="mt-2 font-mono">
+              <p className="mt-2">
                 {summary.nodeCount} nodes, {summary.linkCount} links
               </p>
             </Details>

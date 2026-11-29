@@ -1,9 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { AppRoute } from '../../app/router';
 import { SynthesizeView } from '../synthesize/SynthesizeView';
 import { ConstellationView } from './ConstellationView';
-
-const SYNTHESIZE_BAR_ID = 'brain-synthesize-bar';
 
 export interface BrainSlotsProps {
   refreshKey: number;
@@ -34,6 +32,7 @@ export function useBrainSlots({
   onFocusConsumed,
   highlightedMemoryIds,
 }: BrainSlotsProps): BrainSlots {
+  const [synthesizeOpen, setSynthesizeOpen] = useState(false);
   return {
     constellationSlot: (
       <ConstellationView
@@ -42,22 +41,22 @@ export function useBrainSlots({
         selectedMemoryIds={selectedMemoryIds}
         onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
         onOpenMemory={onFocusMemory}
-        onSynthesize={() => document.getElementById(SYNTHESIZE_BAR_ID)?.scrollIntoView({ block: 'nearest' })}
+        onSynthesize={() => setSynthesizeOpen(true)}
         focusMemoryId={pendingFocusMemoryId}
         onFocusConsumed={onFocusConsumed}
         onNavigate={onNavigate}
       />
     ),
     synthesizeBarSlot: (
-      <div id={SYNTHESIZE_BAR_ID}>
-        <SynthesizeView
-          refreshKey={refreshKey}
-          isOffline={isOffline}
-          onNavigate={onNavigate}
-          selectedMemoryIds={selectedMemoryIds}
-          onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
-        />
-      </div>
+      <SynthesizeView
+        refreshKey={refreshKey}
+        isOffline={isOffline}
+        onNavigate={onNavigate}
+        selectedMemoryIds={selectedMemoryIds}
+        onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
+        open={synthesizeOpen}
+        onOpenChange={setSynthesizeOpen}
+      />
     ),
   };
 }

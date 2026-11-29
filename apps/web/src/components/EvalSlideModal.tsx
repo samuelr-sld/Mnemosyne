@@ -46,7 +46,7 @@ export function EvalSlideModal({ onClose }: EvalSlideModalProps) {
       aria-labelledby="eval-slide-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-sm"
     >
-      <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl">
+      <div className="animate-popover tabular-nums max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
           <div>
             <h2 id="eval-slide-title" className="text-lg font-bold text-[var(--color-text)]">
@@ -116,7 +116,7 @@ export function EvalSlideModal({ onClose }: EvalSlideModalProps) {
 
         <div className="mt-5 grid gap-4 lg:grid-cols-12">
           <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 lg:col-span-7">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+            <h3 className="text-xs font-semibold text-[var(--color-text-muted)]">
               Headline metrics (held out vs in-sample)
             </h3>
             <table className="mt-3 w-full text-left text-xs">
@@ -151,7 +151,7 @@ export function EvalSlideModal({ onClose }: EvalSlideModalProps) {
 
           <div className="space-y-4 lg:col-span-5">
             <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <h3 className="text-xs font-semibold text-[var(--color-text-muted)]">
                 full vs rules_only (both in-sample, code 2957a4c)
               </h3>
               <table className="mt-3 w-full text-left text-xs">
@@ -181,7 +181,7 @@ export function EvalSlideModal({ onClose }: EvalSlideModalProps) {
             </div>
 
             <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <h3 className="text-xs font-semibold text-[var(--color-text-muted)]">
                 Key category recall (held out -&gt; full in-sample)
               </h3>
               <ul className="mt-2.5 space-y-1.5 text-xs">

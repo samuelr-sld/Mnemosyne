@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type CSSProperties } from 'react';
 import { DEFAULT_ASK_LIMITS, formatChatUpdatedAt, type SavedChatSummary } from './askHelpers';
 import { Button } from '../../components/ui';
 
@@ -49,7 +49,7 @@ export function ChatListPanel({
   return (
     <aside
       aria-label="Saved chats"
-      className="space-y-3"
+      className="space-y-3 tabular-nums"
     >
       <Button variant="secondary" size="sm"
         disabled={disabled}
@@ -67,12 +67,12 @@ export function ChatListPanel({
         {isLoading && chats.length === 0 ? (
           <p
             role="status"
-            className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 text-xs text-[var(--color-text-muted)]"
+            className="py-2 text-xs text-[var(--color-text-muted)]"
           >
             Loading saved chats...
           </p>
         ) : chats.length === 0 ? (
-          <p className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 text-xs text-[var(--color-text-muted)]">
+          <p className="py-2 text-xs text-[var(--color-text-muted)]">
             No saved chats yet. Your first answer starts a local chat.
           </p>
         ) : (
@@ -85,10 +85,11 @@ export function ChatListPanel({
                 return (
                   <li
                     key={chat.id}
+                    style={{ '--row-index': index } as CSSProperties}
                     className={
                       isActive
-                        ? 'rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] p-2'
-                        : 'rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2'
+                        ? 'stagger-row rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] p-2'
+                        : 'stagger-row rounded-[var(--radius-sm)] p-2 hover:bg-[var(--color-surface-hover)]'
                     }
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -104,14 +105,13 @@ export function ChatListPanel({
                           onSelectChat(chat.id);
                         }}
                         onKeyDown={(e) => handleListItemKeyDown(e, index)}
-                        className="focus-ring min-h-[40px] min-w-0 flex-1 cursor-pointer rounded-[var(--radius-sm)] text-left disabled:cursor-not-allowed disabled:opacity-50"
+                        className="focus-ring pressable min-h-[40px] min-w-0 flex-1 cursor-pointer rounded-[var(--radius-sm)] text-left disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <div className="truncate text-xs font-medium text-[var(--color-text)]">
                           {chat.title || 'Untitled chat'}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--color-text-muted)]">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
                           <span>{formatChatUpdatedAt(chat.updatedAt)}</span>
-                          <span>|</span>
                           <span>
                             {chat.turnCount}/{maxChatTurns}
                           </span>

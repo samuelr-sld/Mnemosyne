@@ -24,7 +24,7 @@ export function OnDeviceAIPanel({
   return (
     <section
       aria-label="On-device AI status"
-      className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
+      className="tabular-nums rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -121,7 +121,7 @@ export function OnDeviceAIPanel({
             <>
               <div className="flex items-center justify-between text-xs text-[var(--color-primary-strong)]">
                 <span>Downloading on-device AI</span>
-                <span className="font-mono">{percent}%</span>
+                <span>{percent}%</span>
               </div>
               <div
                 role="progressbar"
@@ -132,7 +132,7 @@ export function OnDeviceAIPanel({
                 className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-surface-hover)]"
               >
                 <div
-                  className="h-full bg-[var(--color-primary-strong)] transition-all"
+                  className="h-full bg-[var(--color-primary-strong)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)]"
                   style={{ width: percent + '%' }}
                 />
               </div>

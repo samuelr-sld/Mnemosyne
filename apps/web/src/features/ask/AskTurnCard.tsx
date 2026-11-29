@@ -2,7 +2,7 @@ import type { AskAnswer, Citation, EgressResult, MemoryItem } from '@hybrid/cont
 import type { AppRoute } from '../../app/router';
 import { EgressResultView } from '../../components/EgressGatePreview';
 import { SafeMarkdown } from '../../components/SafeMarkdown';
-import { Button, Card, Chip, Details } from '../../components/ui';
+import { Button, Chip, Details } from '../../components/ui';
 import { formatRanLine } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
 import type { ImproveWithCloudState } from './askHelpers';
@@ -62,11 +62,11 @@ export function AskTurnCard({
     : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
 
   return (
-    <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3">
+    <article aria-label={'Ask turn ' + turn.turnNumber} className="animate-enter space-y-3 tabular-nums">
       <QuestionBubble question={turn.question} />
 
       <div className="max-w-[92%] space-y-2">
-        <Card variant="elevated" padding="sm" className="space-y-3">
+        <div className="space-y-3">
           {turn.restoredFlagged && <Chip tone="danger">Used a flagged note</Chip>}
 
           {turn.localAnswer && (
@@ -100,7 +100,7 @@ export function AskTurnCard({
               Answered from this chat (no notes cited)
             </p>
           )}
-        </Card>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-[var(--color-text-muted)]">{ranLine}</p>

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EgressPreview, EgressResult, MemoryItem, SafeCopyResult } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
@@ -33,6 +34,9 @@ export interface SynthesizeViewProps {
   /** Selection owned by Brain (map or list). Without it the view shows its own picker. */
   selectedMemoryIds?: string[];
   onSelectedMemoryIdsChange?: (ids: string[]) => void;
+  /** Given with onOpenChange, the view is a bar that opens and closes. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function SynthesizeView({
@@ -41,6 +45,8 @@ export function SynthesizeView({
   onNavigate,
   selectedMemoryIds,
   onSelectedMemoryIdsChange,
+  open = false,
+  onOpenChange,
 }: SynthesizeViewProps) {
   const { egress, memory, synthesize } = useServices();
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -428,10 +434,19 @@ export function SynthesizeView({
   }
 
   const controlled = selectedMemoryIds !== undefined;
+  // As Brain's bar it starts as one row, so the map keeps its height. Children stay mounted while hidden.
+  const collapsed = onOpenChange !== undefined && !open;
 
   return (
     // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={controlled ? undefined : 'dark'} className="space-y-3">
+    <div
+      data-theme={controlled ? undefined : 'dark'}
+      className={
+        collapsed
+          ? '[&>*:not(:first-child)]:hidden [&>:first-child>*:not(:first-child)]:hidden'
+          : 'space-y-3 tabular-nums' + (onOpenChange ? ' max-h-[50dvh] overflow-y-auto' : '')
+      }
+    >
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">
@@ -450,6 +465,11 @@ export function SynthesizeView({
             >
               Clear selection
             </Button>
+            {onOpenChange && (
+              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => onOpenChange(!open)}>
+                {collapsed ? 'Open Synthesize' : 'Hide Synthesize'}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -481,15 +501,16 @@ export function SynthesizeView({
           )
         ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-              {memories.map((item) => {
+              {memories.map((item, rowIndex) => {
                 const checked = selectedIds.includes(item.id);
                 return (
                   <label
                     key={item.id}
+                    style={{ '--row-index': rowIndex } as CSSProperties}
                     className={
                       checked
-                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
-                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs hover:border-[var(--color-border)]'
+                        ? 'stagger-row flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
+                        : 'stagger-row flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-xs hover:bg-[var(--color-surface-hover)]'
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -556,7 +577,7 @@ export function SynthesizeView({
               <div className="font-semibold text-[var(--color-soft)]">
                 Possible private info: review before Safe Copy
               </div>
-              <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2.5 py-0.5 font-mono text-xs font-medium text-[var(--color-soft)]">
+              <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-soft)]">
                 {safeCopySuggestions.length} pending
               </span>
             </div>
@@ -580,12 +601,12 @@ export function SynthesizeView({
                 return (
                   <li
                     key={key}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 py-1"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-[var(--color-text-muted)]">{item.memoryTitle}</span>
-                      <span className="font-mono text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
-                      <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-soft)]">
+                      <span className="text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
+                      <span className="text-xs text-[var(--color-soft)]">
                         {plainCategoryLabel(item.suggestion.category)}
                       </span>
                     </div>
@@ -729,7 +750,7 @@ export function SynthesizeView({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
+          className="animate-enter fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
         >
           <span>{toastMessage}</span>
           <Button variant="secondary" size="sm"
@@ -743,7 +764,6 @@ export function SynthesizeView({
       {preview && (
         <EgressGatePreview
           preview={preview}
-          purpose="synthesis"
           isOffline={isOffline}
           memoryTitles={memoryTitles}
           onPreviewUpdate={setPreview}
@@ -758,7 +778,7 @@ export function SynthesizeView({
       {egressResult && <EgressResultView result={egressResult} isOffline={isOffline} />}
 
       {safeCopyOut && (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] p-4 text-xs">
+        <div className="animate-success-pulse rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-[var(--color-success)]">Safe Copy</h3>
