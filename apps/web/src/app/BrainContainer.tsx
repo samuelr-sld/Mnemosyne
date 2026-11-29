@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { BrainContainerProps } from './containerSlots';
 import { BrainIcon, Chip, ListIcon, SidePanel } from '../components/ui';
 
@@ -26,8 +26,16 @@ export function BrainContainer({
 
   const panelOpen = focusedMemoryId !== null;
 
+  // The page itself is the dotted canvas. AppShell clips its children, so the dots go on its <main>.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const main = rootRef.current?.closest('main');
+    main?.classList.add('bg-constellation-dots');
+    return () => main?.classList.remove('bg-constellation-dots');
+  }, []);
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div>
@@ -90,12 +98,12 @@ export function BrainContainer({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]/40 shadow-[var(--shadow-card)]">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {viewMode === 'constellation' ? (
             <div
               data-slot="brain-constellation"
-              className="bg-constellation-dots relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto p-4 sm:p-6"
+              className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto"
             >
               {constellationSlot && <div className="min-h-0 flex-1">{constellationSlot}</div>}
 
