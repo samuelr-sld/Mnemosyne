@@ -33,11 +33,15 @@ export type PopoverOrigin =
 export interface ViewTransitionOptions {
   types?: string[];
   skipIfReducedMotion?: boolean;
+  direction?: 'enter' | 'exit';
 }
 
 interface ViewTransitionHandleLike {
   finished?: Promise<unknown>;
+  skipTransition?: () => void;
 }
+
+let activeTransition: ViewTransitionHandleLike | null = null;
 
 type StartViewTransitionFn = (
   arg:
@@ -79,6 +83,7 @@ export function viewTransitionName(name: string | null | undefined): CSSProperti
 /**
  * Run a DOM state update inside document.startViewTransition when supported
  * and motion is enabled, falling back cleanly to running update directly.
+ * Active transitions never block subsequent clicks or key presses.
  */
 export async function runViewTransition(
   update: () => void | Promise<void>,
@@ -97,27 +102,93 @@ export async function runViewTransition(
     return;
   }
 
-  let transition: ViewTransitionHandleLike | undefined;
-  try {
-    if (options?.types && options.types.length > 0) {
-      try {
-        transition = startFn.call(document, { update, types: options.types });
-      } catch {
-        transition = startFn.call(document, update);
-      }
-    } else {
-      transition = startFn.call(document, update);
+  if (activeTransition) {
+    try {
+      activeTransition.skipTransition?.();
+    } catch {
+      // Ignore errors while superseding an in-flight transition.
     }
-  } catch {
-    await update();
-    return;
+    activeTransition = null;
   }
 
-  if (transition && transition.finished) {
+  const docEl = document.documentElement;
+  if (options?.direction === 'exit' && docEl?.dataset) {
+    docEl.dataset.vtDirection = 'exit';
+  }
+
+  let transition: ViewTransitionHandleLike | undefined;
+  let settled = false;
+  let listenersAttached = false;
+
+  const detachListeners = () => {
+    if (
+      !listenersAttached ||
+      typeof window === 'undefined' ||
+      typeof window.removeEventListener !== 'function'
+    ) {
+      return;
+    }
+    listenersAttached = false;
+    window.removeEventListener('pointerdown', skipOnInput, { capture: true });
+    window.removeEventListener('keydown', skipOnInput, { capture: true });
+  };
+
+  function skipOnInput() {
     try {
-      await transition.finished;
+      transition?.skipTransition?.();
     } catch {
-      // Skipped or superseded transitions are expected and non-fatal.
+      // Ignore skipTransition failures from already-finished transitions.
+    }
+    detachListeners();
+  }
+
+  try {
+    try {
+      if (options?.types && options.types.length > 0) {
+        try {
+          transition = startFn.call(document, { update, types: options.types });
+        } catch {
+          transition = startFn.call(document, update);
+        }
+      } else {
+        transition = startFn.call(document, update);
+      }
+    } catch {
+      await update();
+      return;
+    }
+
+    if (transition) {
+      activeTransition = transition;
+      queueMicrotask(() => {
+        if (
+          settled ||
+          typeof window === 'undefined' ||
+          typeof window.addEventListener !== 'function'
+        ) {
+          return;
+        }
+        window.addEventListener('pointerdown', skipOnInput, { capture: true });
+        window.addEventListener('keydown', skipOnInput, { capture: true });
+        listenersAttached = true;
+      });
+
+      if (transition.finished) {
+        try {
+          await transition.finished;
+        } catch {
+          // Skipped or superseded transitions are expected and non-fatal.
+        }
+      }
+    }
+  } finally {
+    settled = true;
+    detachListeners();
+    if (transition && activeTransition === transition) {
+      activeTransition = null;
+    }
+    if (options?.direction === 'exit' && docEl?.dataset?.vtDirection === 'exit') {
+      delete docEl.dataset.vtDirection;
     }
   }
 }

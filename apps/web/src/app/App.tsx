@@ -13,7 +13,6 @@ import {
   FileTextIcon,
   LinkIcon,
   MOTION_DURATIONS,
-  VIEW_TRANSITION_NAMES,
   runViewTransition,
   useAnimatedPresence,
 } from '../components/ui';
@@ -67,6 +66,10 @@ export function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showEvalSlide, setShowEvalSlide] = useState(false);
+  const [evalTriggerOrigin, setEvalTriggerOrigin] = useState<{ px: string; pct: string }>({
+    px: '50% 50%',
+    pct: 'center',
+  });
 
   const onDeviceAI = useOnDeviceAI(services.ask, refreshKey);
   const refreshOnDeviceAI = onDeviceAI.refreshStatus;
@@ -88,10 +91,16 @@ export function App() {
             ? 'inbox'
             : 'home';
       if (nextPrimary !== route) {
+        const root = document.documentElement;
+        root.dataset.vtScope = 'page';
         void runViewTransition(() => {
           flushSync(() => {
             navigate(nextRoute, hash);
           });
+        }).finally(() => {
+          if (root.dataset.vtScope === 'page') {
+            delete root.dataset.vtScope;
+          }
         });
       } else {
         navigate(nextRoute, hash);
@@ -100,28 +109,9 @@ export function App() {
     [navigate, route]
   );
 
-  const handleToggleTheme = useCallback(
-    (event?: MouseEvent<HTMLButtonElement>) => {
-      const root = document.documentElement;
-      if (event?.currentTarget) {
-        const rect = event.currentTarget.getBoundingClientRect();
-        root.style.setProperty('--clip-x', `${Math.round(rect.left + rect.width / 2)}px`);
-        root.style.setProperty('--clip-y', `${Math.round(rect.top + rect.height / 2)}px`);
-      } else {
-        root.style.setProperty('--clip-x', '50%');
-        root.style.setProperty('--clip-y', '50%');
-      }
-      root.style.setProperty('view-transition-name', VIEW_TRANSITION_NAMES.themeMask);
-      void runViewTransition(() => {
-        flushSync(() => {
-          toggleTheme();
-        });
-      }).finally(() => {
-        root.style.removeProperty('view-transition-name');
-      });
-    },
-    [toggleTheme]
-  );
+  const handleToggleTheme = useCallback(() => {
+    toggleTheme();
+  }, [toggleTheme]);
 
   const openMemoryInBrain = useCallback(
     (memoryId: string) => {
@@ -227,7 +217,28 @@ export function App() {
     highlightedMemoryIds,
   });
 
+  const handleOpenEvalSlide = useCallback((event?: MouseEvent<HTMLButtonElement>) => {
+    if (event?.currentTarget) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const cx = Math.round(rect.left + rect.width / 2);
+      const cy = Math.round(rect.top + rect.height / 2);
+      const pctX =
+        typeof window !== 'undefined' && window.innerWidth > 0
+          ? Math.round((cx / window.innerWidth) * 100)
+          : 50;
+      const pctY =
+        typeof window !== 'undefined' && window.innerHeight > 0
+          ? Math.round((cy / window.innerHeight) * 100)
+          : 50;
+      setEvalTriggerOrigin({ px: `${cx}px ${cy}px`, pct: `${pctX}% ${pctY}%` });
+    } else {
+      setEvalTriggerOrigin({ px: '50% 50%', pct: 'center' });
+    }
+    setShowEvalSlide(true);
+  }, []);
+
   const capturePresence = useAnimatedPresence(showCapture, MOTION_DURATIONS.exitBase);
+  const evalPresence = useAnimatedPresence(showEvalSlide, MOTION_DURATIONS.exitFast);
   const homeCaptureSlot = capturePresence.mounted ? (
     <div
       className={
@@ -405,10 +416,26 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
-        onOpenEvalSlide={() => setShowEvalSlide(true)}
+        onOpenEvalSlide={handleOpenEvalSlide}
       />
 
-      {showEvalSlide && <EvalSlideModal onClose={() => setShowEvalSlide(false)} />}
+      {evalPresence.mounted && (
+        <div
+          data-eval-slide-shell={evalPresence.state}
+          style={
+            {
+              transformOrigin: evalTriggerOrigin.px,
+              '--mn-origin': evalTriggerOrigin.pct,
+            } as CSSProperties
+          }
+          className={[
+            'fixed inset-0 z-50',
+            evalPresence.state === 'exiting' ? 'animate-popover-exit pointer-events-none' : '',
+          ].join(' ')}
+        >
+          <EvalSlideModal onClose={() => setShowEvalSlide(false)} />
+        </div>
+      )}
     </ServicesContext.Provider>
   );
 }

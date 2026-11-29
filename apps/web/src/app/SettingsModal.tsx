@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import {
   PRIVACY_CLAIM,
   PRODUCT_NAME,
@@ -23,7 +23,7 @@ export interface SettingsModalProps {
   onClose: () => void;
   onDeviceAI: OnDeviceAIState;
   isOffline: boolean;
-  onOpenEvalSlide: () => void;
+  onOpenEvalSlide: (event?: MouseEvent<HTMLButtonElement>) => void;
 }
 
 type SettingsTab = 'advanced' | 'about';
@@ -231,9 +231,9 @@ export function SettingsModal({
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => {
+                onClick={(event) => {
+                  onOpenEvalSlide(event);
                   onClose();
-                  onOpenEvalSlide();
                 }}
               >
                 Open evaluation summary
