@@ -381,9 +381,7 @@ export function AppShell({
             </div>
           )}
 
-          <div className="h-full min-h-0 flex-1" data-vt-page-main="true">
-            {children}
-          </div>
+          <div className="h-full min-h-0 flex-1">{children}</div>
         </main>
       </div>
     </div>

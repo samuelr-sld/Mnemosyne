@@ -650,10 +650,6 @@ body {
   view-transition-name: none;
 }
 
-[data-vt-scope="page"] [data-vt-page-main="true"] {
-  view-transition-name: mn-page-main;
-}
-
 ::view-transition,
 ::view-transition-group(*),
 ::view-transition-image-pair(*),

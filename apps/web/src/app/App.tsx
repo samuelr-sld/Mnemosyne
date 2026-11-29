@@ -5,7 +5,6 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from 'react';
-import { flushSync } from 'react-dom';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
 import {
@@ -13,7 +12,6 @@ import {
   FileTextIcon,
   LinkIcon,
   MOTION_DURATIONS,
-  runViewTransition,
   useAnimatedPresence,
 } from '../components/ui';
 import { useAskSlots } from '../features/ask/useAskSlots';
@@ -84,29 +82,9 @@ export function App() {
 
   const handleNavigate = useCallback(
     (nextRoute: AppRoute, hash?: string) => {
-      const nextPrimary =
-        nextRoute === 'vault' || nextRoute === 'brain'
-          ? 'brain'
-          : nextRoute === 'inbox'
-            ? 'inbox'
-            : 'home';
-      if (nextPrimary !== route) {
-        const root = document.documentElement;
-        root.dataset.vtScope = 'page';
-        void runViewTransition(() => {
-          flushSync(() => {
-            navigate(nextRoute, hash);
-          });
-        }).finally(() => {
-          if (root.dataset.vtScope === 'page') {
-            delete root.dataset.vtScope;
-          }
-        });
-      } else {
-        navigate(nextRoute, hash);
-      }
+      navigate(nextRoute, hash);
     },
-    [navigate, route]
+    [navigate]
   );
 
   const handleToggleTheme = useCallback(() => {
@@ -342,7 +320,10 @@ export function App() {
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
       >
-        <div className={route === 'home' ? 'h-full' : 'hidden'} aria-hidden={route !== 'home'}>
+        <div
+          className={route === 'home' ? 'h-full animate-crossfade-enter' : 'hidden'}
+          aria-hidden={route !== 'home'}
+        >
           <HomeContainer
             onNavigate={handleNavigate}
             onDeviceAI={onDeviceAI}
@@ -364,46 +345,50 @@ export function App() {
         </div>
 
         {route === 'brain' && (
-          <BrainContainer
-            onNavigate={navigate}
-            viewMode={brainView}
-            onViewModeChange={setBrainView}
-            focusedMemoryId={brainView === 'constellation' ? focusedMemoryId : null}
-            onFocusMemory={setFocusedMemoryId}
-            selectedMemoryIds={selectedMemoryIds}
-            onSelectedMemoryIdsChange={setSelectedMemoryIds}
-            pendingFocusMemoryId={pendingFocusMemoryId}
-            onFocusConsumed={consumePendingFocus}
-            highlightedMemoryIds={highlightedMemoryIds}
-            isOffline={isOffline}
-            onDeviceAI={onDeviceAI}
-            constellationSlot={brain.constellationSlot}
-            listSlot={brainListSlot}
-            detailPanelSlot={
-              brainView === 'constellation' && focusedMemoryId !== null ? (
-                <VaultDetailPanel
-                  memoryId={focusedMemoryId}
-                  refreshKey={refreshKey}
-                  onDeleted={(deletedId) => {
-                    if (focusedMemoryId === deletedId) {
-                      setFocusedMemoryId(null);
-                    }
-                  }}
-                />
-              ) : undefined
-            }
-            synthesizeBarSlot={brain.synthesizeBarSlot}
-          />
+          <div className="h-full min-h-0 animate-crossfade-enter">
+            <BrainContainer
+              onNavigate={navigate}
+              viewMode={brainView}
+              onViewModeChange={setBrainView}
+              focusedMemoryId={brainView === 'constellation' ? focusedMemoryId : null}
+              onFocusMemory={setFocusedMemoryId}
+              selectedMemoryIds={selectedMemoryIds}
+              onSelectedMemoryIdsChange={setSelectedMemoryIds}
+              pendingFocusMemoryId={pendingFocusMemoryId}
+              onFocusConsumed={consumePendingFocus}
+              highlightedMemoryIds={highlightedMemoryIds}
+              isOffline={isOffline}
+              onDeviceAI={onDeviceAI}
+              constellationSlot={brain.constellationSlot}
+              listSlot={brainListSlot}
+              detailPanelSlot={
+                brainView === 'constellation' && focusedMemoryId !== null ? (
+                  <VaultDetailPanel
+                    memoryId={focusedMemoryId}
+                    refreshKey={refreshKey}
+                    onDeleted={(deletedId) => {
+                      if (focusedMemoryId === deletedId) {
+                        setFocusedMemoryId(null);
+                      }
+                    }}
+                  />
+                ) : undefined
+              }
+              synthesizeBarSlot={brain.synthesizeBarSlot}
+            />
+          </div>
         )}
 
         {route === 'inbox' && shouldShowInbox(inboxStatus) && (
-          <InboxView
-            refreshKey={refreshKey}
-            inboxStatus={inboxStatus}
-            onStatusUpdated={setInboxStatus}
-            onInspectMemory={openMemoryInBrain}
-            onNavigate={handleNavigate}
-          />
+          <div className="h-full min-h-0 animate-crossfade-enter">
+            <InboxView
+              refreshKey={refreshKey}
+              inboxStatus={inboxStatus}
+              onStatusUpdated={setInboxStatus}
+              onInspectMemory={openMemoryInBrain}
+              onNavigate={handleNavigate}
+            />
+          </div>
         )}
       </AppShell>
 
