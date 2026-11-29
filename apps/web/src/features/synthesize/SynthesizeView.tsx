@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import type { EgressPreview, EgressResult, MemoryItem, SafeCopyResult } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
@@ -18,9 +17,7 @@ import {
   Chip,
   Details,
   MOTION_DURATIONS,
-  runViewTransition,
   useAnimatedPresence,
-  viewTransitionName,
 } from '../../components/ui';
 import { plainCategoryLabel } from '../../components/egressGateHelpers';
 
@@ -454,11 +451,14 @@ export function SynthesizeView({
     // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
     <div
       data-theme={controlled ? undefined : 'dark'}
-      style={onOpenChange ? viewTransitionName('mn-synthesize-bar') : undefined}
       className={
         collapsed
           ? '[&>*:not(:first-child)]:hidden [&>:first-child>*:not(:first-child)]:hidden'
-          : 'space-y-3 tabular-nums' + (onOpenChange ? ' max-h-[50dvh] overflow-y-auto' : '')
+          : 'space-y-3 tabular-nums' +
+            // Only the card's newly shown rows fade: animating the root would also trap the approval window.
+            (onOpenChange
+              ? ' max-h-[50dvh] overflow-y-auto [&>:first-child>:not(:first-child)]:animate-[mn-crossfade-enter_var(--dur-base)_var(--ease-out)]'
+              : '')
       }
     >
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
@@ -480,7 +480,7 @@ export function SynthesizeView({
               Clear selection
             </Button>
             {onOpenChange && (
-              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => void runViewTransition(() => flushSync(() => onOpenChange(!open)))}>
+              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => onOpenChange(!open)}>
                 {collapsed ? 'Open Synthesize' : 'Hide Synthesize'}
               </Button>
             )}
