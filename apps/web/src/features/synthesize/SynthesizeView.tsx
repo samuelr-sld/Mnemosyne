@@ -33,6 +33,9 @@ export interface SynthesizeViewProps {
   /** Selection owned by Brain (map or list). Without it the view shows its own picker. */
   selectedMemoryIds?: string[];
   onSelectedMemoryIdsChange?: (ids: string[]) => void;
+  /** Given with onOpenChange, the view is a bar that opens and closes. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function SynthesizeView({
@@ -41,6 +44,8 @@ export function SynthesizeView({
   onNavigate,
   selectedMemoryIds,
   onSelectedMemoryIdsChange,
+  open = false,
+  onOpenChange,
 }: SynthesizeViewProps) {
   const { egress, memory, synthesize } = useServices();
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -428,10 +433,19 @@ export function SynthesizeView({
   }
 
   const controlled = selectedMemoryIds !== undefined;
+  // As Brain's bar it starts as one row, so the map keeps its height. Children stay mounted while hidden.
+  const collapsed = onOpenChange !== undefined && !open;
 
   return (
     // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={controlled ? undefined : 'dark'} className="space-y-3">
+    <div
+      data-theme={controlled ? undefined : 'dark'}
+      className={
+        collapsed
+          ? '[&>*:not(:first-child)]:hidden [&>:first-child>*:not(:first-child)]:hidden'
+          : 'space-y-3' + (onOpenChange ? ' max-h-[50dvh] overflow-y-auto' : '')
+      }
+    >
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">
@@ -450,6 +464,11 @@ export function SynthesizeView({
             >
               Clear selection
             </Button>
+            {onOpenChange && (
+              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => onOpenChange(!open)}>
+                {collapsed ? 'Open Synthesize' : 'Hide Synthesize'}
+              </Button>
+            )}
           </div>
         </div>
 
