@@ -1,4 +1,5 @@
 import type { MemoryType } from '@hybrid/contracts';
+import { viewTransitionName } from './motion';
 import {
   ArrowRightIcon,
   CodeIcon,
@@ -18,6 +19,7 @@ export interface SourceCardProps {
   protection?: 'full' | 'rules_only';
   flagged?: boolean;
   eyebrow?: string;
+  transitionName?: string;
   onClick?: () => void;
   className?: string;
 }
@@ -64,6 +66,7 @@ export function SourceCard({
   protection,
   flagged = false,
   eyebrow = 'FROM SECOND BRAIN',
+  transitionName,
   onClick,
   className = '',
 }: SourceCardProps) {
@@ -122,20 +125,26 @@ export function SourceCard({
   const baseClass = [
     'group w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3.5 text-left transition-colors duration-150',
     onClick
-      ? 'focus-ring cursor-pointer hover:border-[var(--color-border-accent)] hover:bg-[var(--color-surface-elevated)]'
+      ? 'focus-ring pressable cursor-pointer hover:border-[var(--color-border-accent)] hover:bg-[var(--color-surface-elevated)]'
       : '',
     className,
   ]
     .filter(Boolean)
     .join(' ');
 
+  const rootStyle = viewTransitionName(transitionName);
+
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={baseClass}>
+      <button type="button" onClick={onClick} style={rootStyle} className={baseClass}>
         {content}
       </button>
     );
   }
 
-  return <div className={baseClass}>{content}</div>;
+  return (
+    <div style={rootStyle} className={baseClass}>
+      {content}
+    </div>
+  );
 }

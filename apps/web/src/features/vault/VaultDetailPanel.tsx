@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   formatSourceTypeLabel,
+  staggerStyle,
 } from '../../components/ui';
 import {
   buildVaultDiff,
@@ -257,11 +258,15 @@ export function VaultDetailPanel({
   }
 
   return (
-    <div aria-label="Selected memory inspector" className="animate-enter space-y-4">
+    <div
+      key={item.id}
+      aria-label="Selected memory inspector"
+      className="animate-enter stagger-details space-y-4"
+    >
       {localNotice && (
         <div
           role="status"
-          className="rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--color-success)]"
+          className="animate-enter animate-success-pulse rounded-[var(--radius-md)] border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--color-success)]"
         >
           {localNotice}
         </div>
@@ -372,7 +377,7 @@ export function VaultDetailPanel({
             </div>
 
             {reviewingFlag && (
-              <div className="space-y-2.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3">
+              <div className="animate-clip-reveal space-y-2.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3">
                 <p className="text-[var(--color-text-muted)]">
                   Open Details below to inspect the original text before allowing this note in
                   answers.
@@ -476,13 +481,14 @@ export function VaultDetailPanel({
             <p className="text-[var(--color-text-muted)]">All possible private info reviewed.</p>
           ) : (
             <ul className="space-y-2">
-              {suggestionGroups.pending.map((s) => {
+              {suggestionGroups.pending.map((s, index) => {
                 const snippet = extractSuggestionText(item.rawText, s);
                 const isReviewingThis = reviewingSuggestionStart === s.start;
                 return (
                   <li
                     key={s.start + '-' + s.end}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
+                    style={staggerStyle(index, 'row')}
+                    className="stagger-row flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-medium text-[var(--color-text)]">

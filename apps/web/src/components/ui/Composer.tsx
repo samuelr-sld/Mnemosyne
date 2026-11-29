@@ -1,5 +1,20 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { PlusIcon, SendIcon } from './Icons';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { IconSwap } from './IconSwap';
+import { CloseIcon, PlusIcon, SendIcon } from './Icons';
+import {
+  getTriggerTransformOrigin,
+  MOTION_DURATIONS,
+  triggerOriginStyle,
+  useAnimatedPresence,
+} from './motion';
 
 export interface ComposerProps {
   value: string;
@@ -66,7 +81,26 @@ export function Composer({
   const fallbackId = useId();
   const resolvedInputId = inputId ?? fallbackId;
   const plusContainerRef = useRef<HTMLDivElement | null>(null);
+  const plusTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const menuPresence = useAnimatedPresence(
+    Boolean(plusMenuOpen && plusMenuContent),
+    MOTION_DURATIONS.exitFast
+  );
+
+  useLayoutEffect(() => {
+    if (!plusMenuOpen || !plusMenuContent || !plusTriggerRef.current || !plusMenuRef.current) {
+      return;
+    }
+    const origin = getTriggerTransformOrigin(
+      plusTriggerRef.current,
+      plusMenuRef.current,
+      'bottom left'
+    );
+    plusMenuRef.current.style.transformOrigin = origin;
+    plusMenuRef.current.style.setProperty('--mn-origin', origin);
+  }, [plusMenuOpen, plusMenuContent]);
 
   function setTextareaRef(node: HTMLTextAreaElement | null) {
     internalTextareaRef.current = node;
@@ -162,6 +196,7 @@ export function Composer({
             {onPlusMenuOpenChange && (
               <div ref={plusContainerRef} className="relative">
                 <button
+                  ref={plusTriggerRef}
                   type="button"
                   aria-label={plusLabel}
                   aria-expanded={plusMenuOpen}
@@ -174,14 +209,23 @@ export function Composer({
                       : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-hover)]',
                   ].join(' ')}
                 >
-                  <PlusIcon size={18} />
+                  <IconSwap iconKey={plusMenuOpen ? 'close' : 'plus'}>
+                    {plusMenuOpen ? <CloseIcon size={18} /> : <PlusIcon size={18} />}
+                  </IconSwap>
                 </button>
 
-                {plusMenuOpen && plusMenuContent && (
+                {menuPresence.mounted && plusMenuContent && (
                   <div
+                    ref={plusMenuRef}
                     role="menu"
                     aria-label={plusLabel}
-                    className="animate-popover origin-bottom-left absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 shadow-[var(--shadow-elevated)]"
+                    style={triggerOriginStyle('bottom left')}
+                    className={[
+                      'absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 shadow-[var(--shadow-elevated)]',
+                      menuPresence.state === 'exiting'
+                        ? 'animate-popover-exit pointer-events-none'
+                        : 'animate-popover',
+                    ].join(' ')}
                   >
                     {plusMenuContent}
                   </div>

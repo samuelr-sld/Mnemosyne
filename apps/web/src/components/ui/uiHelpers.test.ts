@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shouldSubmitComposerKey } from './Composer';
 import { DEFAULT_CONSTELLATION_LEGEND_GROUPS } from './Legend';
+import { computeSidePanelDragOffset } from './SidePanel';
 import { formatSourceTypeLabel } from './SourceCard';
 
 describe('components/ui helpers', () => {
@@ -35,5 +36,22 @@ describe('components/ui helpers', () => {
       'Has secrets',
       'Flagged',
     ]);
+  });
+
+  it('computes SidePanel drag dismiss threshold and rubber-band past docked bounds', () => {
+    expect(computeSidePanelDragOffset(0, 'right')).toEqual({ offsetPx: 0, shouldDismiss: false });
+    expect(computeSidePanelDragOffset(48, 'right')).toEqual({ offsetPx: 48, shouldDismiss: false });
+    expect(computeSidePanelDragOffset(96, 'right')).toEqual({ offsetPx: 96, shouldDismiss: true });
+
+    const rightOverPull = computeSidePanelDragOffset(-120, 'right', 36);
+    expect(rightOverPull.shouldDismiss).toBe(false);
+    expect(rightOverPull.offsetPx).toBeLessThan(0);
+    expect(rightOverPull.offsetPx).toBeGreaterThan(-36);
+
+    expect(computeSidePanelDragOffset(-96, 'left')).toEqual({ offsetPx: -96, shouldDismiss: true });
+    const leftOverPull = computeSidePanelDragOffset(120, 'left', 36);
+    expect(leftOverPull.shouldDismiss).toBe(false);
+    expect(leftOverPull.offsetPx).toBeGreaterThan(0);
+    expect(leftOverPull.offsetPx).toBeLessThan(36);
   });
 });

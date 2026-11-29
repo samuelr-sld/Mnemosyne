@@ -7,7 +7,16 @@ import {
   STORAGE_POSITIONING_SHORT,
 } from './branding';
 import { getOnDeviceAIStatusCopy, type OnDeviceAIState } from './onDeviceAI';
-import { Button, Card, Chip, CloseIcon, Details, ShieldCheckIcon } from '../components/ui';
+import {
+  Button,
+  Card,
+  Chip,
+  CloseIcon,
+  Details,
+  MOTION_DURATIONS,
+  ShieldCheckIcon,
+  useAnimatedPresence,
+} from '../components/ui';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -27,6 +36,7 @@ export function SettingsModal({
   onOpenEvalSlide,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('advanced');
+  const presence = useAnimatedPresence(open, MOTION_DURATIONS.exitFast);
 
   useEffect(() => {
     if (!open) {
@@ -43,10 +53,11 @@ export function SettingsModal({
     };
   }, [onClose, open]);
 
-  if (!open) {
+  if (!presence.mounted) {
     return null;
   }
 
+  const isExiting = presence.state === 'exiting';
   const technicalStatus = getOnDeviceAIStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
 
   return (
@@ -54,9 +65,17 @@ export function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-xs"
+      className={[
+        'fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-xs',
+        isExiting ? 'animate-crossfade-exit pointer-events-none' : 'animate-crossfade-enter',
+      ].join(' ')}
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-6 shadow-[var(--shadow-elevated)]">
+      <div
+        className={[
+          'max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-6 shadow-[var(--shadow-elevated)]',
+          isExiting ? 'animate-popover-exit' : 'animate-popover',
+        ].join(' ')}
+      >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
           <div>
             <h2
@@ -73,7 +92,7 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close Settings"
-            className="focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+            className="focus-ring pressable inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
           >
             <CloseIcon size={18} />
           </button>
@@ -101,7 +120,7 @@ export function SettingsModal({
         </div>
 
         {tab === 'advanced' ? (
-          <div className="mt-5 space-y-4">
+          <div key="advanced" className="mt-5 space-y-4 animate-enter stagger-details">
             <Card variant="default" padding="md" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -182,7 +201,7 @@ export function SettingsModal({
             </Card>
           </div>
         ) : (
-          <div className="mt-5 space-y-4">
+          <div key="about" className="mt-5 space-y-4 animate-enter stagger-details">
             <Card variant="featured" padding="md" className="flex items-center gap-4">
               <img
                 src="/brand/mnemosyne-logo.png"

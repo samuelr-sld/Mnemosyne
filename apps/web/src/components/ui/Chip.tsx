@@ -97,7 +97,7 @@ export function Chip({
           type="button"
           onClick={onDismiss}
           aria-label={dismissLabel}
-          className="focus-ring -mr-1 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"
+          className="focus-ring pressable -mr-1 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"
         >
           <CloseIcon size={12} />
         </button>

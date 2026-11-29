@@ -360,6 +360,36 @@ body {
   animation: mn-panel-exit var(--dur-exit-slow) var(--ease-in-out) forwards;
 }
 
+@keyframes mn-panel-enter-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-panel-enter-left {
+  animation: mn-panel-enter-left var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes mn-panel-exit-left {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+.animate-panel-exit-left {
+  animation: mn-panel-exit-left var(--dur-exit-slow) var(--ease-in-out) forwards;
+}
+
 @keyframes mn-crossfade-enter {
   from {
     opacity: 0;
@@ -691,6 +721,8 @@ body {
   .animate-popover-exit,
   .animate-panel-enter,
   .animate-panel-exit,
+  .animate-panel-enter-left,
+  .animate-panel-exit-left,
   .animate-arc-enter,
   .stagger-row,
   .stagger-detail,

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { MOTION_DURATIONS, useAnimatedPresence } from './motion';
 import {
   ChevronDownIcon,
   FileTextIcon,
@@ -81,6 +82,7 @@ export function Legend({
   ariaLabel = 'Constellation legend',
 }: LegendProps) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const bodyPresence = useAnimatedPresence(!collapsed, MOTION_DURATIONS.exitReveal);
 
   return (
     <section
@@ -106,14 +108,25 @@ export function Legend({
             <span>{collapsed ? 'Show' : 'Hide'}</span>
             <ChevronDownIcon
               size={14}
-              className={collapsed ? 'transition-transform' : 'rotate-180 transition-transform'}
+              className={
+                collapsed
+                  ? 'transition-transform duration-200 ease-[var(--ease-in-out)]'
+                  : 'rotate-180 transition-transform duration-200 ease-[var(--ease-in-out)]'
+              }
             />
           </button>
         )}
       </div>
 
-      {!collapsed && (
-        <div className="mt-3 space-y-2.5">
+      {bodyPresence.mounted && (
+        <div
+          className={[
+            'mt-3 space-y-2.5 stagger-details',
+            bodyPresence.state === 'exiting'
+              ? 'animate-clip-exit pointer-events-none'
+              : 'animate-clip-reveal',
+          ].join(' ')}
+        >
           {groups.map((group) => (
             <div key={group.title}>
               <p className="text-[11px] font-medium text-[var(--color-text-muted)]">

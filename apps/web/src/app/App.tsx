@@ -1,7 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react';
+import { flushSync } from 'react-dom';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
-import { CodeIcon, FileTextIcon, LinkIcon } from '../components/ui';
+import {
+  CodeIcon,
+  FileTextIcon,
+  LinkIcon,
+  MOTION_DURATIONS,
+  VIEW_TRANSITION_NAMES,
+  runViewTransition,
+  useAnimatedPresence,
+} from '../components/ui';
 import { useAskSlots } from '../features/ask/useAskSlots';
 import { CaptureView } from '../features/capture/CaptureView';
 import { useBrainSlots } from '../features/constellation/useBrainSlots';
@@ -19,7 +34,7 @@ import { BrainContainer } from './BrainContainer';
 import { HomeContainer } from './HomeContainer';
 import { SettingsModal } from './SettingsModal';
 import { useOnDeviceAI } from './onDeviceAI';
-import { useAppRouter } from './router';
+import { useAppRouter, type AppRoute } from './router';
 import { ServicesContext, isMockMode, services } from './services';
 import { useTheme } from './theme';
 
@@ -64,14 +79,58 @@ export function App() {
     setRefreshKey((prev) => prev + 1);
   }, []);
 
+  const handleNavigate = useCallback(
+    (nextRoute: AppRoute, hash?: string) => {
+      const nextPrimary =
+        nextRoute === 'vault' || nextRoute === 'brain'
+          ? 'brain'
+          : nextRoute === 'inbox'
+            ? 'inbox'
+            : 'home';
+      if (nextPrimary !== route) {
+        void runViewTransition(() => {
+          flushSync(() => {
+            navigate(nextRoute, hash);
+          });
+        });
+      } else {
+        navigate(nextRoute, hash);
+      }
+    },
+    [navigate, route]
+  );
+
+  const handleToggleTheme = useCallback(
+    (event?: MouseEvent<HTMLButtonElement>) => {
+      const root = document.documentElement;
+      if (event?.currentTarget) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        root.style.setProperty('--clip-x', `${Math.round(rect.left + rect.width / 2)}px`);
+        root.style.setProperty('--clip-y', `${Math.round(rect.top + rect.height / 2)}px`);
+      } else {
+        root.style.setProperty('--clip-x', '50%');
+        root.style.setProperty('--clip-y', '50%');
+      }
+      root.style.setProperty('view-transition-name', VIEW_TRANSITION_NAMES.themeMask);
+      void runViewTransition(() => {
+        flushSync(() => {
+          toggleTheme();
+        });
+      }).finally(() => {
+        root.style.removeProperty('view-transition-name');
+      });
+    },
+    [toggleTheme]
+  );
+
   const openMemoryInBrain = useCallback(
     (memoryId: string) => {
       setFocusedMemoryId(memoryId);
       setPendingFocusMemoryId(memoryId);
       setBrainView('constellation');
-      navigate('brain', '#memory=' + encodeURIComponent(memoryId));
+      handleNavigate('brain', '#memory=' + encodeURIComponent(memoryId));
     },
-    [navigate, setBrainView]
+    [handleNavigate, setBrainView]
   );
 
   useEffect(() => {
@@ -168,14 +227,22 @@ export function App() {
     highlightedMemoryIds,
   });
 
-  const homeCaptureSlot = showCapture ? (
-    <CaptureView
-      initialChannel={captureChannel}
-      onClose={() => setShowCapture(false)}
-      onNavigate={navigate}
-      onDeviceAI={onDeviceAI}
-      onInspectMemory={openMemoryInBrain}
-    />
+  const capturePresence = useAnimatedPresence(showCapture, MOTION_DURATIONS.exitBase);
+  const homeCaptureSlot = capturePresence.mounted ? (
+    <div
+      className={
+        capturePresence.state === 'exiting' ? 'animate-exit pointer-events-none' : 'animate-arc-enter'
+      }
+      style={{ '--arc-x': '-12px', '--arc-y': '12px' } as CSSProperties}
+    >
+      <CaptureView
+        initialChannel={captureChannel}
+        onClose={() => setShowCapture(false)}
+        onNavigate={handleNavigate}
+        onDeviceAI={onDeviceAI}
+        onInspectMemory={openMemoryInBrain}
+      />
+    </div>
   ) : null;
 
   const toggleSelectedMemoryId = useCallback((memoryId: string) => {
@@ -211,7 +278,7 @@ export function App() {
         type="button"
         role="menuitem"
         onClick={() => openCaptureFromComposer('text')}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <CodeIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -225,7 +292,7 @@ export function App() {
         type="button"
         role="menuitem"
         onClick={() => openCaptureFromComposer('file')}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <FileTextIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -239,7 +306,7 @@ export function App() {
         type="button"
         role="menuitem"
         onClick={() => openCaptureFromComposer('link')}
-        className="focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+        className="focus-ring pressable flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left text-xs text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
       >
         <LinkIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
         <div>
@@ -256,17 +323,17 @@ export function App() {
     <ServicesContext.Provider value={services}>
       <AppShell
         route={route}
-        onNavigate={navigate}
+        onNavigate={handleNavigate}
         inboxStatus={inboxStatus}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
         theme={theme}
-        onToggleTheme={toggleTheme}
+        onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
       >
         <div className={route === 'home' ? 'h-full' : 'hidden'} aria-hidden={route !== 'home'}>
           <HomeContainer
-            onNavigate={navigate}
+            onNavigate={handleNavigate}
             onDeviceAI={onDeviceAI}
             isOffline={isOffline}
             onOpenMemoryInBrain={openMemoryInBrain}
@@ -324,7 +391,7 @@ export function App() {
             inboxStatus={inboxStatus}
             onStatusUpdated={setInboxStatus}
             onInspectMemory={openMemoryInBrain}
-            onNavigate={navigate}
+            onNavigate={handleNavigate}
           />
         )}
       </AppShell>
