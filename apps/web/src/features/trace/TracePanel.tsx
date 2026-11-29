@@ -55,7 +55,7 @@ export function TracePanel({
   return (
     <section
       aria-label="Inference trace panel"
-      className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
+      className="tabular-nums rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
@@ -135,7 +135,7 @@ export function TracePanel({
               key={step.id}
               className={'rounded-[var(--radius-sm)] border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
             >
-              <div className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+              <div className="text-xs text-[var(--color-text-muted)]">
                 {index + 1}. {step.name}
               </div>
               <div

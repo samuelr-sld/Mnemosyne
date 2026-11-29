@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type {
   EgressPreview,
-  EgressRequest,
   EgressResult,
   EgressSuggestion,
   InferenceResult,
@@ -27,27 +26,16 @@ import {
   plainCategoryLabel,
   summarizeHiddenItems,
 } from './egressGateHelpers';
-import { Button, Chip, Details } from './ui';
+import { Button, Details } from './ui';
 
 export interface EgressGatePreviewProps {
   preview: EgressPreview;
   onPreviewUpdate: (next: EgressPreview) => void;
   onApproved: (result: EgressResult) => void;
   onCancel: () => void;
-  purpose?: EgressRequest['purpose'];
   isOffline?: boolean;
   memoryTitles?: ReadonlyMap<string, string>;
   questionRulesOnly?: boolean;
-}
-
-function purposeBadgeLabel(purpose?: EgressRequest['purpose']): string {
-  if (purpose === 'cloud_ask') {
-    return 'Cloud Ask';
-  }
-  if (purpose === 'synthesis') {
-    return 'Cloud Synthesis';
-  }
-  return 'Cloud Egress';
 }
 
 function renderSegmentedPlaceholders(text: string) {
@@ -70,7 +58,6 @@ export function EgressGatePreview({
   onPreviewUpdate,
   onApproved,
   onCancel,
-  purpose,
   isOffline = false,
   memoryTitles,
   questionRulesOnly = false,
@@ -381,14 +368,13 @@ export function EgressGatePreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
+        className="flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
       >
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
           <div className="space-y-1">
             <h3 id="egress-gate-title" className="font-serif-display text-xl font-semibold text-[var(--color-text)]">
               Before sending to the cloud
             </h3>
-            <Chip tone="info">{purposeBadgeLabel(purpose)}</Chip>
           </div>
 
           <Button variant="secondary" size="sm"
@@ -451,13 +437,10 @@ export function EgressGatePreview({
                 <div className="font-semibold text-[var(--color-soft)]">
                   Possible private info ({visibleSuggestions.length})
                 </div>
-                <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-soft)]">
-                  Does not block sending
-                </span>
               </div>
 
               <p className="text-[var(--color-soft)]">
-                Names and addresses stay visible unless you accept hiding them. Items already hidden
+                These do not block sending. Names and addresses stay visible unless you accept hiding them. Items already hidden
                 can be restored with Dismiss.
               </p>
 
@@ -473,13 +456,13 @@ export function EgressGatePreview({
                   return (
                     <li
                       key={s.start + '-' + s.end + '-' + String(s.redacted)}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-1"
                     >
-                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                        <span className="text-[var(--color-text)]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className={s.redacted ? 'font-mono text-[var(--color-text)]' : 'text-[var(--color-text)]'}>
                           {s.redacted ? spanText : '"' + spanText + '"'}
                         </span>
-                        <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 text-[var(--color-soft)]">
+                        <span className="text-[var(--color-soft)]">
                           {plainCategoryLabel(s.category)}
                         </span>
                         {s.redacted ? (

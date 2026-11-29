@@ -443,7 +443,7 @@ export function SynthesizeView({
       className={
         collapsed
           ? '[&>*:not(:first-child)]:hidden [&>:first-child>*:not(:first-child)]:hidden'
-          : 'space-y-3' + (onOpenChange ? ' max-h-[50dvh] overflow-y-auto' : '')
+          : 'space-y-3 tabular-nums' + (onOpenChange ? ' max-h-[50dvh] overflow-y-auto' : '')
       }
     >
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
@@ -507,8 +507,8 @@ export function SynthesizeView({
                     key={item.id}
                     className={
                       checked
-                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
-                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs hover:border-[var(--color-border)]'
+                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
+                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-xs hover:bg-[var(--color-surface-hover)]'
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -575,7 +575,7 @@ export function SynthesizeView({
               <div className="font-semibold text-[var(--color-soft)]">
                 Possible private info: review before Safe Copy
               </div>
-              <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2.5 py-0.5 font-mono text-xs font-medium text-[var(--color-soft)]">
+              <span className="rounded-full border border-[var(--color-soft-border)] bg-[var(--color-soft-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-soft)]">
                 {safeCopySuggestions.length} pending
               </span>
             </div>
@@ -599,12 +599,12 @@ export function SynthesizeView({
                 return (
                   <li
                     key={key}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-soft-border)] bg-[var(--color-bg)] px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 py-1"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-[var(--color-text-muted)]">{item.memoryTitle}</span>
-                      <span className="font-mono text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
-                      <span className="rounded-[var(--radius-sm)] bg-[var(--color-soft-bg)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-soft)]">
+                      <span className="text-[var(--color-text)]">&quot;{item.snippet}&quot;</span>
+                      <span className="text-xs text-[var(--color-soft)]">
                         {plainCategoryLabel(item.suggestion.category)}
                       </span>
                     </div>
@@ -762,7 +762,6 @@ export function SynthesizeView({
       {preview && (
         <EgressGatePreview
           preview={preview}
-          purpose="synthesis"
           isOffline={isOffline}
           memoryTitles={memoryTitles}
           onPreviewUpdate={setPreview}

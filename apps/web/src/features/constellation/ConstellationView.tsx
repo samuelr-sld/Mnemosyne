@@ -443,7 +443,7 @@ export function ConstellationView({
 
   return (
     // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3">
+    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3 tabular-nums">
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
@@ -675,7 +675,7 @@ export function ConstellationView({
               )
             )}
 
-              <p className="mt-2 font-mono">
+              <p className="mt-2">
                 {summary.nodeCount} nodes, {summary.linkCount} links
               </p>
             </Details>
