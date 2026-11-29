@@ -67,7 +67,7 @@ export function Chip({
     'inline-flex max-w-full min-w-0 items-center rounded-full border font-medium whitespace-nowrap transition-colors duration-150',
     TONE_CLASSES[effectiveTone],
     SIZE_CLASSES[size],
-    onClick ? 'focus-ring cursor-pointer hover:brightness-95' : '',
+    onClick ? 'focus-ring pressable min-h-[24px] min-w-[24px] cursor-pointer hover:brightness-95' : '',
     className,
   ]
     .filter(Boolean)
