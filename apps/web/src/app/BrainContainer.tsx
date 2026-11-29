@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import type { BrainContainerProps } from './containerSlots';
 import { BrainIcon, Chip, ListIcon, SidePanel } from '../components/ui';
 
@@ -26,17 +26,17 @@ export function BrainContainer({
 
   const panelOpen = focusedMemoryId !== null;
 
-  // The page itself is the dotted canvas. AppShell clips its children, so the dots go on its <main>.
-  const rootRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const main = rootRef.current?.closest('main');
-    main?.classList.add('bg-constellation-dots');
-    return () => main?.classList.remove('bg-constellation-dots');
-  }, []);
+  const isMap = viewMode === 'constellation';
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    // The Brain page is the dotted canvas. In Map view AppShell drops its padding, so only the title row is inset.
+    <div
+      data-full-bleed={isMap ? 'true' : undefined}
+      className="bg-constellation-dots flex h-full min-h-0 flex-col gap-3"
+    >
+      <div
+        className={'flex flex-wrap items-center justify-between gap-3' + (isMap ? ' px-4 pt-4 sm:px-6' : '')}
+      >
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--color-text)]">
