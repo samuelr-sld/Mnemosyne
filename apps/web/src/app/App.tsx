@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
-import { Button, CodeIcon, FileTextIcon, LinkIcon, SparklesIcon } from '../components/ui';
-import { AskView } from '../features/ask/AskView';
+import { CodeIcon, FileTextIcon, LinkIcon } from '../components/ui';
+import { useAskSlots } from '../features/ask/useAskSlots';
 import { CaptureView } from '../features/capture/CaptureView';
-import { ConstellationView } from '../features/constellation/ConstellationView';
+import { useBrainSlots } from '../features/constellation/useBrainSlots';
 import {
   SAFE_ABSENT_STATUS,
   safeReadInboxStatus,
   shouldShowInbox,
 } from '../features/inbox/inboxHelpers';
 import { InboxView } from '../features/inbox/InboxView';
-import { SynthesizeView } from '../features/synthesize/SynthesizeView';
 import { VaultDetailPanel } from '../features/vault/VaultDetailPanel';
 import { VaultView } from '../features/vault/VaultView';
 import { MockScenarioControls } from '../mocks';
@@ -37,8 +36,6 @@ export function App() {
     clearHomeIntent,
     brainView,
     setBrainView,
-    brainIntent,
-    clearBrainIntent,
   } = useAppRouter();
   const { theme, toggleTheme } = useTheme();
 
@@ -50,7 +47,7 @@ export function App() {
   const [highlightedMemoryIds, setHighlightedMemoryIds] = useState<string[]>([]);
   const [showCapture, setShowCapture] = useState(false);
   const [captureChannel, setCaptureChannel] = useState<'text' | 'file' | 'link'>('text');
-  const [showSynthesize, setShowSynthesize] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [isOffline, setIsOffline] = useState<boolean>(() => !navigator.onLine);
   const [refreshKey, setRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -71,7 +68,7 @@ export function App() {
     (memoryId: string) => {
       setFocusedMemoryId(memoryId);
       setPendingFocusMemoryId(memoryId);
-      setBrainView('list');
+      setBrainView('constellation');
       navigate('brain', '#memory=' + encodeURIComponent(memoryId));
     },
     [navigate, setBrainView]
@@ -81,7 +78,7 @@ export function App() {
     if (initialMemoryId) {
       setFocusedMemoryId(initialMemoryId);
       setPendingFocusMemoryId(initialMemoryId);
-      setBrainView('list');
+      setBrainView('constellation');
       clearMemoryFragment();
     }
   }, [clearMemoryFragment, initialMemoryId, setBrainView]);
@@ -94,13 +91,6 @@ export function App() {
       clearHomeIntent();
     }
   }, [clearHomeIntent, homeIntent]);
-
-  useEffect(() => {
-    if (brainIntent === 'synthesize') {
-      setShowSynthesize(true);
-      clearBrainIntent();
-    }
-  }, [brainIntent, clearBrainIntent]);
 
   useEffect(() => {
     // Contract 009: also offline for a while after a cloud call fails at the network level.
@@ -152,6 +142,32 @@ export function App() {
     }
   }, [inboxChecked, inboxStatus, replaceRoute, route]);
 
+  const consumePendingFocus = useCallback(() => {
+    setPendingFocusMemoryId(null);
+  }, []);
+
+  const ask = useAskSlots({
+    isOffline,
+    onDeviceAI,
+    onNavigate: navigate,
+    onOpenMemoryInBrain: openMemoryInBrain,
+    onLastAskCitationsChange: setHighlightedMemoryIds,
+    initialAskQuery,
+    onConsumeAskFragment: clearAskFragment,
+  });
+
+  const brain = useBrainSlots({
+    refreshKey,
+    isOffline,
+    onNavigate: navigate,
+    onFocusMemory: setFocusedMemoryId,
+    selectedMemoryIds,
+    onSelectedMemoryIdsChange: setSelectedMemoryIds,
+    pendingFocusMemoryId,
+    onFocusConsumed: consumePendingFocus,
+    highlightedMemoryIds,
+  });
+
   const homeCaptureSlot = showCapture ? (
     <CaptureView
       initialChannel={captureChannel}
@@ -162,39 +178,10 @@ export function App() {
     />
   ) : null;
 
-  const homeStreamSlot = (
-    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
-      <AskView
-        initialAskQuery={initialAskQuery}
-        onConsumeAskFragment={clearAskFragment}
-        isOffline={isOffline}
-        onDeviceAI={onDeviceAI}
-        onNavigate={navigate}
-        onInspectMemory={openMemoryInBrain}
-        onLastAskCitationsChange={setHighlightedMemoryIds}
-      />
-    </div>
-  );
-
-  const brainConstellationSlot = (
-    <div className="rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
-      <ConstellationView
-        refreshKey={refreshKey}
-        highlightedMemoryIds={highlightedMemoryIds}
-        onInspectMemory={openMemoryInBrain}
-        onNavigate={navigate}
-      />
-    </div>
-  );
-
   const toggleSelectedMemoryId = useCallback((memoryId: string) => {
     setSelectedMemoryIds((prev) =>
       prev.includes(memoryId) ? prev.filter((id) => id !== memoryId) : [...prev, memoryId]
     );
-  }, []);
-
-  const consumePendingFocus = useCallback(() => {
-    setPendingFocusMemoryId(null);
   }, []);
 
   const brainListSlot = (
@@ -209,33 +196,10 @@ export function App() {
     />
   );
 
-  const brainSynthesizeBarSlot = (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-[var(--color-text)]">
-          <SparklesIcon size={16} className="shrink-0 text-[var(--color-primary-strong)]" />
-          <span>Synthesize or Safe Copy from your saved memories</span>
-        </div>
-        <Button
-          variant={showSynthesize ? 'secondary' : 'primary'}
-          size="sm"
-          leftIcon={<SparklesIcon size={14} />}
-          onClick={() => setShowSynthesize((prev) => !prev)}
-        >
-          {showSynthesize ? 'Hide Synthesize' : 'Synthesize & Safe Copy'}
-        </Button>
-      </div>
-      {showSynthesize && (
-        <div className="max-h-96 overflow-y-auto rounded-[var(--radius-lg)] bg-[#14120F] p-4 text-slate-100 shadow-[var(--shadow-card)]">
-          <SynthesizeView refreshKey={refreshKey} isOffline={isOffline} onNavigate={navigate} />
-        </div>
-      )}
-    </div>
-  );
-
   const openCaptureFromComposer = (channel: 'text' | 'file' | 'link') => {
     setCaptureChannel(channel);
     setShowCapture(true);
+    setPlusMenuOpen(false);
   };
 
   const fallbackPlusMenuContent = (
@@ -310,11 +274,12 @@ export function App() {
             initialAskQuery={initialAskQuery}
             onConsumeAskFragment={clearAskFragment}
             captureStreamSlot={homeCaptureSlot}
-            streamSlot={homeStreamSlot}
+            streamSlot={ask.streamSlot}
+            chatHistorySlot={ask.chatHistorySlot}
             composerProps={{
-              inputId: 'home-capture-composer',
-              placeholder: 'Click + to add a note, file, or link, or ask in the Ask panel above...',
-              submitDisabled: true,
+              ...ask.composerProps,
+              plusMenuOpen,
+              onPlusMenuOpenChange: setPlusMenuOpen,
               plusMenuContent: fallbackPlusMenuContent,
             }}
           />
@@ -334,7 +299,7 @@ export function App() {
             highlightedMemoryIds={highlightedMemoryIds}
             isOffline={isOffline}
             onDeviceAI={onDeviceAI}
-            constellationSlot={brainConstellationSlot}
+            constellationSlot={brain.constellationSlot}
             listSlot={brainListSlot}
             detailPanelSlot={
               brainView === 'constellation' && focusedMemoryId !== null ? (
@@ -349,7 +314,7 @@ export function App() {
                 />
               ) : undefined
             }
-            synthesizeBarSlot={brainSynthesizeBarSlot}
+            synthesizeBarSlot={brain.synthesizeBarSlot}
           />
         )}
 
