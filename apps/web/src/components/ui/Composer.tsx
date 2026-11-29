@@ -168,7 +168,7 @@ export function Composer({
                   aria-haspopup="menu"
                   onClick={() => onPlusMenuOpenChange(!plusMenuOpen)}
                   className={[
-                    'focus-ring inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors',
+                    'focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border',
                     plusMenuOpen
                       ? 'border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] text-[var(--color-primary-strong)]'
                       : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-hover)]',
@@ -181,7 +181,7 @@ export function Composer({
                   <div
                     role="menu"
                     aria-label={plusLabel}
-                    className="absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 shadow-[var(--shadow-elevated)]"
+                    className="animate-popover origin-bottom-left absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 shadow-[var(--shadow-elevated)]"
                   >
                     {plusMenuContent}
                   </div>
@@ -197,7 +197,7 @@ export function Composer({
             disabled={!canSubmit}
             aria-label={submitLabel}
             onClick={onSubmit}
-            className="focus-ring inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-primary-strong)] px-3.5 text-xs font-semibold text-[var(--color-on-primary)] transition-colors hover:bg-[var(--color-primary-strong-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring pressable inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-primary-strong)] px-3.5 text-xs font-semibold text-[var(--color-on-primary)] hover:bg-[var(--color-primary-strong-hover)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span>{isSubmitting ? 'Thinking...' : submitLabel}</span>
             <SendIcon size={15} />

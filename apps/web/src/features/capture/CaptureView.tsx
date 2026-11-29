@@ -7,15 +7,25 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import type { CaptureInput, Detection, MemoryItem } from '@hybrid/contracts';
+import type { CaptureInput, CaptureStage, Detection, MemoryItem } from '@hybrid/contracts';
 import { PRIVACY_CLAIM } from '../../app/branding';
-import {
-  formatDownloadPercent,
-  getOnDeviceAIStatusCopy,
-  type OnDeviceAIState,
-} from '../../app/onDeviceAI';
+import { formatDownloadPercent, type OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
+import {
+  Button,
+  Card,
+  Chip,
+  CloseIcon,
+  CodeIcon,
+  Details,
+  FileTextIcon,
+  LinkIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+  formatSourceTypeLabel,
+} from '../../components/ui';
 import {
   applyCaptureProgress,
   CAPTURE_STAGE_META,
@@ -39,10 +49,12 @@ import {
   type CaptureSubmitSource,
 } from './captureHelpers';
 
-interface CaptureViewProps {
+export interface CaptureViewProps {
   onNavigate?: (route: AppRoute) => void;
   onDeviceAI?: OnDeviceAIState;
   onInspectMemory?: (memoryId: string) => void;
+  initialChannel?: CaptureSubmitSource;
+  onClose?: () => void;
 }
 
 interface StagedFile {
@@ -50,32 +62,40 @@ interface StagedFile {
   type: 'pdf' | 'text_file';
 }
 
-const STAGE_BADGE_CLASSES: Record<CaptureStageStatus, string> = {
-  pending: 'bg-slate-800 text-slate-400',
-  active: 'bg-sky-500/20 text-sky-300',
-  done: 'bg-emerald-500/20 text-emerald-300',
-  skipped: 'bg-amber-500/20 text-amber-300',
-  error: 'bg-rose-500/20 text-rose-300',
+const PLAIN_STAGE_LABELS: Record<CaptureStage, string> = {
+  parse: 'Reading',
+  rules: 'Privacy check',
+  nano: 'Smart review',
+  embed: 'Indexing',
+  store: 'Saving',
+};
+
+const STAGE_BADGE_TONES: Record<CaptureStageStatus, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'> = {
+  pending: 'neutral',
+  active: 'accent',
+  done: 'success',
+  skipped: 'warning',
+  error: 'danger',
 };
 
 const STAGE_BADGE_LABELS: Record<CaptureStageStatus, string> = {
-  pending: 'Pending',
+  pending: 'Waiting',
   active: 'Running',
   done: 'Done',
   skipped: 'Skipped',
   error: 'Failed',
 };
 
-const STAGE_CARD_CLASSES: Record<CaptureStageStatus, string> = {
-  pending: 'border-slate-800 bg-slate-950/60',
-  active: 'border-sky-500/50 bg-sky-950/25',
-  done: 'border-emerald-500/40 bg-emerald-950/20',
-  skipped: 'border-amber-500/30 bg-amber-950/15',
-  error: 'border-rose-500/50 bg-rose-950/25',
-};
-
-export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: CaptureViewProps) {
+export function CaptureView({
+  onNavigate,
+  onDeviceAI,
+  onInspectMemory,
+  initialChannel = 'text',
+  onClose,
+}: CaptureViewProps) {
   const { memory } = useServices();
+
+  const [activeChannel, setActiveChannel] = useState<CaptureSubmitSource>(initialChannel);
 
   const [textKind, setTextKind] = useState<'note' | 'code'>('note');
   const [textTitle, setTextTitle] = useState('');
@@ -101,6 +121,10 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
   const mountedRef = useRef(true);
   const captureSeqRef = useRef(0);
   const captureInProgress = isCaptureInProgress(pipeline);
+
+  useEffect(() => {
+    setActiveChannel(initialChannel);
+  }, [initialChannel]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -218,7 +242,7 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
 
   function submitTextCapture() {
     if (!textBody.trim()) {
-      setErrorMessage('Enter or paste text before capturing.');
+      setErrorMessage('Enter or paste text before saving.');
       return;
     }
     const label = textKind === 'code' ? 'Code snippet' : 'Note';
@@ -351,91 +375,142 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
     textKind,
     stagedFile?.type ?? null
   );
-  const statusCopy = onDeviceAI
-    ? getOnDeviceAIStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction)
-    : null;
+  const submitTextButtonLabel =
+    submittingSource === 'text' ? 'Checking privacy...' : buttonLabels.textLabel;
   const downloadPercent =
     onDeviceAI && onDeviceAI.downloadFraction !== null
       ? formatDownloadPercent(onDeviceAI.downloadFraction)
       : null;
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-5">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">Capture Memory</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Notes, code, files, and links pass through the local Shield before storage.{' '}
-            {PRIVACY_CLAIM}
-          </p>
+    <div className="animate-enter space-y-4">
+      <Card as="section" variant="featured" padding="md" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-serif-display text-lg font-semibold text-[var(--color-text)]">
+              Add to memory
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+              Save a note, file, or link on your device. {PRIVACY_CLAIM}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Capture source"
+              className="inline-flex rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeChannel === 'text'}
+                onClick={() => setActiveChannel('text')}
+                className={[
+                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  activeChannel === 'text'
+                    ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
+                ].join(' ')}
+              >
+                <CodeIcon size={13} />
+                <span>Note or code</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeChannel === 'file'}
+                onClick={() => setActiveChannel('file')}
+                className={[
+                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  activeChannel === 'file'
+                    ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
+                ].join(' ')}
+              >
+                <FileTextIcon size={13} />
+                <span>File / PDF</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeChannel === 'link'}
+                onClick={() => setActiveChannel('link')}
+                className={[
+                  'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  activeChannel === 'link'
+                    ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
+                ].join(' ')}
+              >
+                <LinkIcon size={13} />
+                <span>Link</span>
+              </button>
+            </div>
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close capture card"
+                className="focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+              >
+                <CloseIcon size={16} />
+              </button>
+            )}
+          </div>
         </div>
 
         {onDeviceAI?.status === null && (
           <div
             role="status"
-            className="rounded border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-300"
+            className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text-muted)]"
           >
-            Checking on-device Gemini Nano availability...
+            Checking on-device privacy mode...
           </div>
         )}
 
-        {onDeviceAI?.status === 'ready' && statusCopy && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
+        {onDeviceAI?.status === 'unavailable' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]">
             <span>
-              <strong>{statusCopy.chipLabel}</strong>. Local rules and on-device Gemini Nano run
-              before storage.
+              <strong>Basic privacy active.</strong> Automatic rules scrub secrets, contacts, IDs,
+              and addresses locally; review names or project codenames in Brain before sharing.
             </span>
-          </div>
-        )}
-
-        {onDeviceAI?.status === 'unavailable' && statusCopy && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-            <span>
-              <strong>{statusCopy.chipLabel}</strong>. Local rules scrub secrets, contacts, IDs,
-              cards, and IPs with zero network calls; review unstructured names in Vault or the
-              Egress Gate.
-            </span>
-            {onNavigate && statusCopy.showAskWithCloudAction && (
-              <button
-                type="button"
-                onClick={() => onNavigate('ask')}
-                className="shrink-0 rounded border border-amber-400/50 bg-amber-900/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-800/50"
-              >
+            {onNavigate && (
+              <Button variant="secondary" size="sm" onClick={() => onNavigate('ask')}>
                 Ask with cloud
-              </button>
+              </Button>
             )}
           </div>
         )}
 
-        {onDeviceAI?.status === 'needs_download' && statusCopy && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-500/40 bg-sky-950/25 px-3 py-2 text-xs text-sky-200">
+        {onDeviceAI?.status === 'needs_download' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]">
             <span>
-              <strong>{statusCopy.chipLabel}</strong>. Local rules scrub secrets, contacts, IDs,
-              cards, and IPs before storage; enable on-device AI to add the Gemini Nano pass.
+              <strong>Basic privacy active.</strong> Automatic rules scrub secrets and contacts;
+              enable private AI for smart name and address review on your device.
             </span>
-            {statusCopy.showEnableButton && (
-              <button
-                type="button"
-                disabled={onDeviceAI.isEnabling}
-                onClick={() => void onDeviceAI.enableLocal()}
-                className="shrink-0 rounded bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-              >
-                Enable on-device AI
-              </button>
-            )}
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={onDeviceAI.isEnabling}
+              onClick={() => void onDeviceAI.enableLocal()}
+            >
+              {onDeviceAI.isEnabling ? 'Enabling...' : 'Enable private AI'}
+            </Button>
           </div>
         )}
 
-        {onDeviceAI?.status === 'downloading' && statusCopy && (
-          <div className="space-y-2 rounded border border-sky-500/40 bg-sky-950/25 px-3 py-2 text-xs text-sky-200">
+        {onDeviceAI?.status === 'downloading' && (
+          <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs text-[var(--color-text)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                <strong>{statusCopy.chipLabel}</strong>. Captures use local rules while the
-                on-device model downloads.
+                <strong>Setting up private AI...</strong> Captures save with automatic privacy rules
+                in the meantime.
               </span>
-              {statusCopy.progressLabel && (
-                <span className="font-mono text-[11px] text-sky-300">
-                  {statusCopy.progressLabel}
+              {downloadPercent !== null && (
+                <span className="font-mono text-[11px] font-semibold text-[var(--color-primary-strong)]">
+                  {downloadPercent}%
                 </span>
               )}
             </div>
@@ -446,114 +521,102 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={downloadPercent}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+                className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
               >
                 <div
-                  className="h-full bg-sky-400 transition-all"
+                  className="h-full bg-[var(--color-primary-strong)] transition-all"
                   style={{ width: downloadPercent + '%' }}
                 />
               </div>
             )}
           </div>
         )}
-      </section>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section
-          aria-label="Paste or type capture"
-          className="rounded-lg border border-slate-800 bg-slate-900/70 p-5 lg:col-span-7"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-100">Paste or type</h3>
-              <p className="text-xs text-slate-400">
-                Paste code, logs, .env templates, or notes for local Shield scrubbing.
+        {activeChannel === 'text' && (
+          <section aria-label="Paste or type capture" className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[var(--color-text-muted)]">
+                Paste notes, code, logs, or .env templates for local privacy scrubbing.
               </p>
+              <div className="inline-flex rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5">
+                {(['note', 'code'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setTextKind(kind)}
+                    className={[
+                      'focus-ring cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                      textKind === kind
+                        ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
+                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
+                    ].join(' ')}
+                  >
+                    {kind === 'note' ? 'Note' : 'Code'}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex gap-1 rounded-md border border-slate-800 bg-slate-950 p-1">
-              {(['note', 'code'] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
+
+            <form onSubmit={handleTextSubmit} className="space-y-3">
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--color-text)]">Title (optional)</span>
+                <input
+                  type="text"
                   disabled={isSubmitting}
-                  onClick={() => setTextKind(kind)}
-                  className={
-                    textKind === kind
-                      ? 'rounded bg-sky-500/20 px-3 py-1 text-xs font-semibold text-sky-300 ring-1 ring-sky-500/40'
-                      : 'rounded px-3 py-1 text-xs text-slate-400 hover:text-slate-200'
+                  value={textTitle}
+                  onChange={(e) => setTextTitle(e.target.value)}
+                  placeholder={
+                    textKind === 'code' ? 'e.g. Local worker .env' : 'e.g. Sprint sync notes'
                   }
-                >
-                  {kind === 'note' ? 'Note' : 'Code'}
-                </button>
-              ))}
-            </div>
-          </div>
+                  className="focus-ring w-full rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60"
+                />
+              </label>
 
-          <form onSubmit={handleTextSubmit} className="mt-4 space-y-3">
-            <label className="block space-y-1 text-xs">
-              <span className="text-slate-300">Title (optional)</span>
-              <input
-                type="text"
-                disabled={isSubmitting}
-                value={textTitle}
-                onChange={(e) => setTextTitle(e.target.value)}
-                placeholder={
-                  textKind === 'code' ? 'e.g. Local worker .env' : 'e.g. Sprint sync notes'
-                }
-                className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
-              />
-            </label>
-
-            <label className="block space-y-1 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300">
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--color-text)]">
                   {textKind === 'code' ? 'Code, .env, or logs' : 'Note content'}
                 </span>
-                <span className="font-mono text-[11px] text-slate-500">
-                  {textBody.length} chars
+                <textarea
+                  rows={6}
+                  disabled={isSubmitting}
+                  value={textBody}
+                  onChange={(e) => setTextBody(e.target.value)}
+                  onKeyDown={handleTextKeyDown}
+                  placeholder={
+                    textKind === 'code'
+                      ? 'Paste code, logs, or .env variables...'
+                      : 'Type or paste a note...'
+                  }
+                  className={[
+                    'focus-ring w-full rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60',
+                    textKind === 'code' ? 'font-mono text-xs' : 'text-sm',
+                  ].join(' ')}
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="tabular-nums text-[11px] text-[var(--color-text-muted)]">
+                  Ctrl+Enter to save · {textBody.length} chars
                 </span>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  disabled={isSubmitting || !textBody.trim()}
+                >
+                  {submitTextButtonLabel}
+                </Button>
               </div>
-              <textarea
-                rows={9}
-                disabled={isSubmitting}
-                value={textBody}
-                onChange={(e) => setTextBody(e.target.value)}
-                onKeyDown={handleTextKeyDown}
-                placeholder={
-                  textKind === 'code'
-                    ? 'Paste code, logs, or .env variables...'
-                    : 'Type or paste a note...'
-                }
-                className={
-                  textKind === 'code'
-                    ? 'w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 disabled:opacity-60'
-                    : 'w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60'
-                }
-              />
-            </label>
+            </form>
+          </section>
+        )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-500">Ctrl+Enter to capture</span>
-              <button
-                type="submit"
-                disabled={isSubmitting || !textBody.trim()}
-                className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {buttonLabels.textLabel}
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <div className="space-y-6 lg:col-span-5">
-          <section
-            aria-label="Drop a file capture"
-            className="rounded-lg border border-slate-800 bg-slate-900/70 p-5"
-          >
-            <h3 className="text-sm font-semibold text-slate-100">Drop a file</h3>
-            <p className="mt-1 text-xs text-slate-400">
-              PDFs and plain-text or code files (.txt, .md, .env, .json, .ts, .js) are parsed
-              locally on your device.
+        {activeChannel === 'file' && (
+          <section aria-label="Drop a file capture" className="space-y-3 pt-1">
+            <p className="text-xs text-[var(--color-text-muted)]">
+              PDFs and plain-text or code files (.txt, .md, .env, .json, .ts, .js) are read on your
+              device with zero network requests.
             </p>
 
             <div
@@ -561,11 +624,12 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              className={
+              className={[
+                'rounded-[var(--radius-lg)] border-2 border-dashed p-6 text-center transition-colors',
                 isDragging
-                  ? 'mt-4 rounded-lg border-2 border-dashed border-sky-400 bg-sky-500/10 p-5 text-center transition-colors'
-                  : 'mt-4 rounded-lg border-2 border-dashed border-slate-700 bg-slate-950/70 p-5 text-center transition-colors'
-              }
+                  ? 'border-[var(--color-border-accent)] bg-[var(--color-accent-tint)]'
+                  : 'border-[var(--color-border-strong)] bg-[var(--color-bg)]',
+              ].join(' ')}
             >
               <input
                 ref={fileInputRef}
@@ -578,205 +642,190 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
                 }}
                 className="sr-only"
               />
-              <p className="text-xs font-medium text-slate-200">
+              <p className="text-sm font-medium text-[var(--color-text)]">
                 {isDragging ? 'Drop file to stage' : 'Drag and drop a PDF or text file here'}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">
-                Single file per capture. Zero network requests.
+              <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                Single file per capture. Everything stays on your device.
               </p>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => fileInputRef.current?.click()}
-                className="mt-3 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-              >
-                Browse files
-              </button>
+              <div className="mt-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Browse files
+                </Button>
+              </div>
             </div>
 
-            {fileNotice && (
-              <p className="mt-2 text-xs text-amber-300">{fileNotice}</p>
-            )}
+            {fileNotice && <p className="text-xs text-[var(--color-warning)]">{fileNotice}</p>}
 
             {stagedFile && (
-              <div className="mt-3 space-y-3 rounded-md border border-slate-800 bg-slate-950 p-3 text-xs">
+              <Card variant="subtle" padding="sm" className="space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-slate-100">
+                    <div className="truncate font-medium text-[var(--color-text)]">
                       {stagedFile.file.name}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-[var(--color-text-muted)]">
                       {formatFileSize(stagedFile.file.size)}
                     </div>
                   </div>
-                  <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-sky-300">
+                  <Chip tone="accent" size="sm">
                     {stagedFile.type === 'pdf' ? 'PDF' : 'Text file'}
-                  </span>
+                  </Chip>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     disabled={isSubmitting}
                     onClick={handleFileSubmit}
-                    className="rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
                   >
                     {buttonLabels.fileLabel}
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     disabled={isSubmitting}
                     onClick={() => {
                       setStagedFile(null);
                       setFileNotice(null);
                     }}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40"
                   >
                     Clear
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             )}
           </section>
+        )}
 
-          <section
-            aria-label="Save a link capture"
-            className="rounded-lg border border-slate-800 bg-slate-900/70 p-5"
-          >
-            <h3 className="text-sm font-semibold text-slate-100">Save a link</h3>
-            <p className="mt-1 text-xs text-slate-400">
+        {activeChannel === 'link' && (
+          <section aria-label="Save a link capture" className="space-y-3 pt-1">
+            <p className="text-xs text-[var(--color-text-muted)]">
               Saved as URL, title, and note only. The app never fetches links.
             </p>
 
-            <form onSubmit={handleLinkSubmit} className="mt-3 space-y-3">
+            <form onSubmit={handleLinkSubmit} className="space-y-3">
               <label className="block space-y-1 text-xs">
-                <span className="text-slate-300">URL</span>
+                <span className="font-medium text-[var(--color-text)]">URL</span>
                 <input
                   type="url"
                   disabled={isSubmitting}
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
                   placeholder="https://example.com/docs"
-                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
+                  className="focus-ring w-full rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60"
                 />
               </label>
 
               <label className="block space-y-1 text-xs">
-                <span className="text-slate-300">Title (optional)</span>
+                <span className="font-medium text-[var(--color-text)]">Title (optional)</span>
                 <input
                   type="text"
                   disabled={isSubmitting}
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
                   placeholder="e.g. Firebase AI Logic docs"
-                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
+                  className="focus-ring w-full rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60"
                 />
               </label>
 
               <label className="block space-y-1 text-xs">
-                <span className="text-slate-300">Note (optional)</span>
+                <span className="font-medium text-[var(--color-text)]">Note (optional)</span>
                 <textarea
                   rows={2}
                   disabled={isSubmitting}
                   value={linkNote}
                   onChange={(e) => setLinkNote(e.target.value)}
                   placeholder="Context for why this link matters..."
-                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 disabled:opacity-60"
+                  className="focus-ring w-full rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-60"
                 />
               </label>
 
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="md"
                 disabled={isSubmitting || !linkUrl.trim()}
-                className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {buttonLabels.linkLabel}
-              </button>
+              </Button>
             </form>
           </section>
-        </div>
-      </div>
+        )}
+      </Card>
 
       {pipeline && (
-        <section
+        <Card
+          as="section"
+          variant="default"
+          padding="md"
           aria-label="Capture pipeline progress"
           aria-live="polite"
-          className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4"
+          className="space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-slate-200">
-              Capture Pipeline{activeLabel ? ': ' + activeLabel : ''}
+            <div className="text-xs font-semibold text-[var(--color-text)]">
+              Saving to your memory{activeLabel ? ': ' + activeLabel : ''}
             </div>
-            <span
-              className={
+            <Chip
+              tone={
                 isSubmitting
-                  ? 'rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-medium text-sky-300'
+                  ? 'accent'
                   : pipelineFailed
-                    ? 'rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-medium text-rose-300'
+                    ? 'danger'
                     : pipelineStoredRulesOnly
-                      ? 'rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-medium text-amber-300'
-                      : 'rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300'
+                      ? 'warning'
+                      : 'success'
               }
+              size="sm"
             >
               {isSubmitting
-                ? 'Running'
+                ? 'In progress'
                 : pipelineFailed
-                  ? 'Failed'
+                  ? 'Could not save'
                   : pipelineStoredRulesOnly
-                    ? 'Stored rules only'
-                    : 'Complete'}
-            </span>
+                    ? 'Saved with basic privacy'
+                    : 'Saved'}
+            </Chip>
           </div>
 
-          <ol className="grid gap-2 sm:grid-cols-5">
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {CAPTURE_STAGES.map((stage, index) => {
               const stageState = pipeline[stage];
-              const meta = CAPTURE_STAGE_META[stage];
               const percent =
                 stageState.status === 'active'
                   ? stageProgressPercent(stageState.done, stageState.total)
                   : null;
-              const { detail, secondaryError } = getCaptureStageDisplay(
-                stage,
-                stageState,
-                savedItem
-              );
-
               return (
                 <li
                   key={stage}
-                  className={'rounded border p-2.5 text-xs ' + STAGE_CARD_CLASSES[stageState.status]}
+                  className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-semibold text-slate-200">
-                      {index + 1}. {meta.label}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="tabular-nums font-medium text-[var(--color-text)]">
+                      {index + 1}. {PLAIN_STAGE_LABELS[stage]}
                     </span>
-                    <span
-                      className={
-                        'rounded px-1.5 py-0.5 text-[10px] font-medium ' +
-                        STAGE_BADGE_CLASSES[stageState.status]
-                      }
-                    >
+                    <Chip tone={STAGE_BADGE_TONES[stageState.status]} size="sm" className="shrink-0">
                       {STAGE_BADGE_LABELS[stageState.status]}
-                    </span>
+                    </Chip>
                   </div>
-                  <div className="mt-1.5 text-[11px] text-slate-400">{detail}</div>
-                  {secondaryError && (
-                    <div className="mt-1 break-words font-mono text-[10px] text-rose-200/80">
-                      {secondaryError}
-                    </div>
-                  )}
                   {percent !== null && (
                     <div
                       role="progressbar"
-                      aria-label={meta.label + ' stage progress'}
+                      aria-label={CAPTURE_STAGE_META[stage].label + ' stage progress'}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={percent}
-                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
                     >
                       <div
-                        className="h-full bg-sky-400 transition-all"
+                        className="h-full bg-[var(--color-primary-strong)] transition-all"
                         style={{ width: percent + '%' }}
                       />
                     </div>
@@ -785,176 +834,208 @@ export function CaptureView({ onNavigate, onDeviceAI, onInspectMemory }: Capture
               );
             })}
           </ol>
-        </section>
+
+          <Details summary="Details">
+            <ul className="space-y-1 font-mono text-[11px]">
+              {CAPTURE_STAGES.map((stage) => {
+                const { detail, secondaryError } = getCaptureStageDisplay(
+                  stage,
+                  pipeline[stage],
+                  savedItem
+                );
+                return (
+                  <li key={stage} className="space-y-0.5">
+                    <div>
+                      <span className="text-[var(--color-text)]">
+                        {CAPTURE_STAGE_META[stage].label}:
+                      </span>{' '}
+                      {detail}
+                    </div>
+                    {secondaryError && (
+                      <div className="break-words text-[var(--color-danger)]">{secondaryError}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Details>
+        </Card>
       )}
 
       {errorMessage && (
         <div
           role="alert"
-          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-200"
+          className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-xs text-[var(--color-danger)]"
         >
-          <div className="space-y-1">
-            <p>
-              <strong>Capture error:</strong> {errorMessage}
-            </p>
-            <p className="text-rose-200/80">
-              Nothing was sent to the cloud. Fix the issue above or try capturing again.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <p className="font-semibold">Could not save this item.</p>
+              <p className="text-[var(--color-text)]">
+                Nothing was sent to the cloud. Fix the issue or try saving again.
+              </p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => setErrorMessage(null)}>
+              Dismiss
+            </Button>
           </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="shrink-0 rounded border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-800/50"
-          >
-            Dismiss
-          </button>
+          <Details summary="Details" className="bg-[var(--color-bg)]">
+            <p className="font-mono text-[11px] break-all text-[var(--color-text)]">
+              {errorMessage}
+            </p>
+          </Details>
         </div>
       )}
 
       {savedItem && (
-        <section
+        <Card
+          as="section"
+          variant="elevated"
+          padding="md"
           aria-label="Captured memory result"
-          className="space-y-4 rounded-lg border border-emerald-500/40 bg-slate-900/80 p-5 text-xs"
+          className="animate-enter animate-success-pulse space-y-3 text-xs"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-100">{savedItem.title}</h3>
-              <div className="mt-0.5 font-mono text-[11px] text-slate-400">
-                {savedItem.id} | {savedItem.type} | channel: {savedItem.provenance.channel}
-              </div>
+            <div className="min-w-0">
+              <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">
+                {savedItem.title}
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                Saved as {formatSourceTypeLabel(savedItem.type)}
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={
-                  savedItem.protection === 'full'
-                    ? 'rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300'
-                    : 'rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-300'
+              <Chip
+                tone={savedItem.protection === 'full' ? 'success' : 'warning'}
+                size="sm"
+                icon={
+                  savedItem.protection === 'full' ? (
+                    <ShieldCheckIcon size={12} />
+                  ) : (
+                    <ShieldIcon size={12} />
+                  )
                 }
               >
-                {savedItem.protection === 'full' ? 'full' : 'rules_only'}
-              </span>
-              <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-slate-200">
-                {savedDetections.length} detection{savedDetections.length === 1 ? '' : 's'}
-              </span>
+                {savedItem.protection === 'full' ? 'Full privacy' : 'Basic privacy'}
+              </Chip>
+              <Chip tone="neutral" size="sm" className="tabular-nums">
+                {savedDetections.length === 0
+                  ? 'Nothing hidden'
+                  : `${savedDetections.length} private ${savedDetections.length === 1 ? 'item' : 'items'} hidden`}
+              </Chip>
               {savedItem.injectionFlag && (
-                <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 font-medium text-rose-300">
+                <Chip tone="danger" size="sm" icon={<ShieldAlertIcon size={12} />}>
                   Flagged
-                </span>
+                </Chip>
               )}
               {(onInspectMemory || onNavigate) && (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() =>
                     onInspectMemory ? onInspectMemory(savedItem.id) : onNavigate?.('vault')
                   }
-                  className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
                 >
-                  Open in Vault
-                </button>
+                  Open in Brain
+                </Button>
               )}
               {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ask')}
-                  className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
-                >
+                <Button variant="primary" size="sm" onClick={() => onNavigate('ask')}>
                   Ask about your notes
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           {savedItem.injectionFlag && (
-            <div className="rounded border border-rose-500/40 bg-rose-950/30 p-3 text-rose-200">
-              Instruction-override pattern detected. Stored locally and excluded from Ask retrieval
-              until reviewed and cleared in the Vault.
+            <div className="rounded-[var(--radius-sm)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-[var(--color-danger)]">
+              Suspicious instructions detected. Stored on your device and excluded from answers
+              until reviewed and cleared in Brain.
             </div>
           )}
 
           {(savedItem.summary || savedItem.tags.length > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)]/70 px-3 py-2 text-[var(--color-text)]">
               <span>{savedItem.summary}</span>
               {savedItem.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {savedItem.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300"
-                    >
+                    <Chip key={tag} tone="neutral" size="sm">
                       #{tag}
-                    </span>
+                    </Chip>
                   ))}
                 </div>
               )}
             </div>
           )}
 
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                Raw Text (local only)
+          <Details summary="Details">
+            <div className="space-y-3">
+              <div className="font-mono text-[11px] text-[var(--color-text-muted)]">
+                {savedItem.id} | {savedItem.type} | channel: {savedItem.provenance.channel} |
+                protection: {savedItem.protection}
               </div>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200">
-                {rawSegments.length === 0
-                  ? '(empty)'
-                  : rawSegments.map((segment, idx) =>
-                      segment.detection ? (
-                        <mark
-                          key={idx}
-                          title={
-                            segment.detection.placeholder +
-                            ' (' +
-                            segment.detection.category +
-                            ', ' +
-                            segment.detection.tier +
-                            ', ' +
-                            segment.detection.source +
-                            ')'
-                          }
-                          className={
-                            segment.detection.tier === 'hard'
-                              ? 'rounded bg-rose-500/30 px-0.5 text-rose-100 ring-1 ring-rose-500/50'
-                              : 'rounded bg-purple-500/30 px-0.5 text-purple-100 ring-1 ring-purple-500/50'
-                          }
-                        >
-                          {segment.text}
-                        </mark>
-                      ) : (
-                        <span key={idx}>{segment.text}</span>
-                      )
-                    )}
-              </pre>
-            </div>
 
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                Sanitized Copy (cloud-eligible)
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold tracking-wide text-[var(--color-text-muted)] uppercase">
+                    Raw text (device only)
+                  </div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-text)]">
+                    {rawSegments.length === 0
+                      ? '(empty)'
+                      : rawSegments.map((segment, idx) =>
+                          segment.detection ? (
+                            <mark
+                              key={idx}
+                              title={`${segment.detection.placeholder} (${segment.detection.category}, ${segment.detection.tier}, ${segment.detection.source})`}
+                              className={
+                                segment.detection.tier === 'hard'
+                                  ? 'rounded bg-[var(--color-danger-bg)] px-0.5 text-[var(--color-danger)] ring-1 ring-[var(--color-danger-border)]'
+                                  : 'rounded bg-[var(--color-soft-bg)] px-0.5 text-[var(--color-soft)] ring-1 ring-[var(--color-soft-border)]'
+                              }
+                            >
+                              {segment.text}
+                            </mark>
+                          ) : (
+                            <span key={idx}>{segment.text}</span>
+                          )
+                        )}
+                  </pre>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold tracking-wide text-[var(--color-text-muted)] uppercase">
+                    Protected copy (cloud-eligible)
+                  </div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-success)]">
+                    {savedItem.sanitizedText || '(empty)'}
+                  </pre>
+                </div>
               </div>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-emerald-200">
-                {savedItem.sanitizedText || '(empty)'}
-              </pre>
-            </div>
-          </div>
 
-          {savedDetections.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {savedDetections.map((d, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center gap-1.5 rounded border border-slate-800 bg-slate-950 px-2 py-1 font-mono text-[11px] text-slate-300"
-                >
-                  <span className="text-sky-300">{d.placeholder}</span>
-                  <span className="text-slate-400">{d.category}</span>
-                  <span className={d.tier === 'hard' ? 'text-rose-300' : 'text-purple-300'}>
-                    {d.tier}
-                  </span>
-                  <span className="text-slate-500">{d.source}</span>
-                </span>
-              ))}
+              {savedDetections.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {savedDetections.map((d, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 font-mono text-[11px] text-[var(--color-text)]"
+                    >
+                      <span className="font-semibold text-[var(--color-primary-strong)]">
+                        {d.placeholder}
+                      </span>
+                      <span className="text-[var(--color-text-muted)]">{d.category}</span>
+                      <Chip tone={d.tier === 'hard' ? 'danger' : 'soft'} size="sm">
+                        {d.tier}
+                      </Chip>
+                      <span className="text-[var(--color-text-muted)]">{d.source}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </section>
+          </Details>
+        </Card>
       )}
     </div>
   );

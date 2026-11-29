@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { InboxStatus, MemoryItem } from '@hybrid/contracts';
 import { EXTENSION_WRITE_ONLY_CLAIM } from '../../app/branding';
 import type { AppRoute } from '../../app/router';
@@ -186,7 +186,8 @@ export function InboxView({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5">
+    <div className="h-full overflow-y-auto pr-1">
+      <div className="mx-auto w-full max-w-5xl space-y-5 pb-4">
       <Card variant="elevated" padding="md" as="section" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
@@ -203,14 +204,14 @@ export function InboxView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={inboxStatus.pending > 0 ? 'accent' : 'neutral'} size="md">
+            <Chip tone={inboxStatus.pending > 0 ? 'accent' : 'neutral'} size="md" className="tabular-nums">
               {formatPendingBadge(inboxStatus.pending)}
             </Chip>
-            <Chip tone="neutral" size="md">
+            <Chip tone="neutral" size="md" className="tabular-nums">
               {counts.all} stored
             </Chip>
             {counts.flagged > 0 && (
-              <Chip tone="danger" size="md" icon={<ShieldAlertIcon size={13} />}>
+              <Chip tone="danger" size="md" icon={<ShieldAlertIcon size={13} />} className="tabular-nums">
                 {counts.flagged} flagged
               </Chip>
             )}
@@ -245,6 +246,7 @@ export function InboxView({
                   size="md"
                   selected={active}
                   onClick={() => setFilter(tab.id)}
+                  className="tabular-nums"
                 >
                   {tab.label} ({tab.count})
                 </Chip>
@@ -281,9 +283,19 @@ export function InboxView({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-4 py-3 text-xs text-[var(--color-danger)]"
+          className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-4 py-3 text-xs text-[var(--color-danger)]"
         >
-          {errorMessage}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">Could not update extension inbox.</span>
+            <Button variant="ghost" size="sm" onClick={() => setErrorMessage(null)}>
+              Dismiss
+            </Button>
+          </div>
+          <Details summary="Details" className="bg-[var(--color-bg)]">
+            <p className="font-mono text-[11px] break-all text-[var(--color-text)]">
+              {errorMessage}
+            </p>
+          </Details>
         </div>
       )}
 
@@ -357,13 +369,20 @@ export function InboxView({
         </Card>
       ) : (
         <ul aria-label="Extension inbox captures" className="space-y-3">
-          {filteredItems.map((item) => {
+          {filteredItems.map((item, index) => {
             const origin = formatSiteOrigin(item.provenance.siteUrl);
             const previewText = getInboxPreviewText(item);
             const isJustDrained = recentlySyncedSet.has(item.id);
 
             return (
-              <Card key={item.id} as="li" variant="elevated" padding="md" className="space-y-3">
+              <Card
+                key={item.id}
+                as="li"
+                variant="elevated"
+                padding="md"
+                style={{ '--row-index': index } as CSSProperties}
+                className="stagger-row space-y-3"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -453,6 +472,7 @@ export function InboxView({
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }

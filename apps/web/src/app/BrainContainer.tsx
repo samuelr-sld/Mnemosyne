@@ -49,7 +49,7 @@ export function BrainContainer({
               aria-pressed={viewMode === 'constellation'}
               onClick={() => onViewModeChange('constellation')}
               className={[
-                'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'constellation'
                   ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -63,7 +63,7 @@ export function BrainContainer({
               aria-pressed={viewMode === 'list'}
               onClick={() => onViewModeChange('list')}
               className={[
-                'focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                'focus-ring pressable inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                 viewMode === 'list'
                   ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]',
@@ -78,7 +78,7 @@ export function BrainContainer({
         <div className="flex flex-wrap items-center gap-2">
           {toolbarSlot}
           {selectedMemoryIds.length > 0 && (
-            <Chip tone="accent" size="md">
+            <Chip tone="accent" size="md" className="tabular-nums">
               {selectedMemoryIds.length} selected
             </Chip>
           )}
@@ -91,7 +91,7 @@ export function BrainContainer({
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]/40 shadow-[var(--shadow-card)]">
-        <div className="relative flex min-h-[460px] min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {viewMode === 'constellation' ? (
             <div
               data-slot="brain-constellation"
@@ -99,28 +99,27 @@ export function BrainContainer({
             >
               {constellationSlot && <div className="min-h-0 flex-1">{constellationSlot}</div>}
 
-              {(legendSlot || synthesizeBarSlot) && (
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  {legendSlot && <div className="max-w-sm">{legendSlot}</div>}
-                  {synthesizeBarSlot && (
-                    <div data-slot="brain-synthesize" className="w-full flex-1">
-                      {synthesizeBarSlot}
-                    </div>
-                  )}
+              {legendSlot && (
+                <div className="max-w-sm">
+                  {legendSlot}
                 </div>
               )}
             </div>
           ) : (
             <div
               data-slot="brain-list"
-              className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"
+              className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
             >
               {listSlot}
-              {synthesizeBarSlot && (
-                <div data-slot="brain-synthesize" className="w-full">
-                  {synthesizeBarSlot}
-                </div>
-              )}
+            </div>
+          )}
+
+          {synthesizeBarSlot && (
+            <div
+              data-slot="brain-synthesize"
+              className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)]/85 p-3 sm:px-5"
+            >
+              {synthesizeBarSlot}
             </div>
           )}
         </div>

@@ -49,7 +49,7 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={[
-        'focus-ring inline-flex shrink-0 cursor-pointer items-center justify-center font-medium transition-colors duration-150',
+        'focus-ring pressable inline-flex shrink-0 cursor-pointer items-center justify-center font-medium',
         'disabled:cursor-not-allowed disabled:opacity-50',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
