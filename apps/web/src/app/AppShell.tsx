@@ -15,16 +15,49 @@ import {
   InboxIcon,
   MOTION_DURATIONS,
   MoonIcon,
-  PanelLeftIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SettingsIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldIcon,
   SunIcon,
-  VIEW_TRANSITION_NAMES,
   WifiOffIcon,
-  viewTransitionName,
 } from '../components/ui';
+
+export const SIDEBAR_STORAGE_KEY = 'mnemosyne-sidebar-expanded';
+
+export function readSidebarExpandedPreference(
+  innerWidth: number,
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  if (innerWidth < 1024) {
+    return false;
+  }
+  try {
+    const saved = storage?.getItem(SIDEBAR_STORAGE_KEY);
+    if (saved === 'true') {
+      return true;
+    }
+    if (saved === 'false') {
+      return false;
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts.
+  }
+  return true;
+}
+
+export function writeSidebarExpandedPreference(
+  expanded: boolean,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  try {
+    storage?.setItem(SIDEBAR_STORAGE_KEY, String(expanded));
+  } catch {
+    // Ignore storage write errors in restricted contexts.
+  }
+}
 
 export interface AppShellProps {
   route: PrimaryRoute;
@@ -64,7 +97,9 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [expanded, setExpanded] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+    typeof window === 'undefined'
+      ? true
+      : readSidebarExpandedPreference(window.innerWidth, window.localStorage)
   );
   const [knobStretching, setKnobStretching] = useState(false);
   const knobTimerRef = useRef<number | null>(null);
@@ -76,6 +111,16 @@ export function AppShell({
       }
     };
   }, []);
+
+  function handleToggleSidebar() {
+    setExpanded((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        writeSidebarExpandedPreference(next, window.localStorage);
+      }
+      return next;
+    });
+  }
 
   function handleThemeClick(event: MouseEvent<HTMLButtonElement>) {
     setKnobStretching(true);
@@ -108,34 +153,50 @@ export function AppShell({
       <aside
         aria-label="Primary navigation"
         className={[
-          'flex shrink-0 flex-col justify-between border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-200',
+          'flex shrink-0 flex-col justify-between border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-in-out)]',
           expanded ? 'w-56' : 'w-[72px]',
         ].join(' ')}
       >
         <div className="flex flex-col gap-5 p-3">
           <div
             className={[
-              'flex items-center gap-2.5 px-1.5 pt-1',
-              expanded ? 'justify-between' : 'justify-center',
+              'pt-1',
+              expanded
+                ? 'flex items-center justify-between gap-1.5 px-0.5'
+                : 'flex flex-col items-center gap-2',
             ].join(' ')}
           >
             <button
               type="button"
               onClick={() => onNavigate('home')}
               aria-label={`${PRODUCT_NAME} Home`}
-              className="focus-ring pressable flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] py-0.5 text-left"
+              title={expanded ? undefined : `${PRODUCT_NAME} Home`}
+              className="focus-ring pressable flex min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-0.5 text-left"
             >
               <img
                 src="/brand/mnemosyne-logo.png"
                 alt=""
                 aria-hidden="true"
-                className="h-8 w-auto shrink-0 object-contain"
+                className="h-7 w-auto shrink-0 object-contain"
               />
               {expanded && (
-                <span className="font-serif-display truncate text-xl font-semibold tracking-tight text-[var(--color-text)]">
+                <span className="font-serif-display truncate text-[19px] font-semibold tracking-tight text-[var(--color-text)]">
                   {PRODUCT_NAME}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSidebar}
+              aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
+              aria-expanded={expanded}
+              title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
+              className="focus-ring pressable inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
+            >
+              <IconSwap iconKey={expanded ? 'collapse' : 'expand'}>
+                {expanded ? <PanelLeftCloseIcon size={17} /> : <PanelLeftOpenIcon size={17} />}
+              </IconSwap>
             </button>
           </div>
 
@@ -233,23 +294,6 @@ export function AppShell({
             </span>
             {expanded && <span>Settings</span>}
           </button>
-
-          <button
-            type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-            aria-expanded={expanded}
-            title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-            className={[
-              'focus-ring pressable flex min-h-[36px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
-              expanded ? 'justify-start' : 'justify-center px-0',
-            ].join(' ')}
-          >
-            <span className="inline-flex shrink-0 items-center">
-              <PanelLeftIcon size={17} />
-            </span>
-            {expanded && <span>Collapse rail</span>}
-          </button>
         </div>
       </aside>
 
@@ -337,10 +381,7 @@ export function AppShell({
             </div>
           )}
 
-          <div
-            className="h-full min-h-0 flex-1"
-            style={viewTransitionName(VIEW_TRANSITION_NAMES.pageMain)}
-          >
+          <div className="h-full min-h-0 flex-1" data-vt-page-main="true">
             {children}
           </div>
         </main>

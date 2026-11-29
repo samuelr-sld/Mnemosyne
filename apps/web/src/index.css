@@ -646,10 +646,40 @@ body {
   transition: none !important;
 }
 
-::view-transition-old(root),
+:root {
+  view-transition-name: none;
+}
+
+[data-vt-scope="page"] [data-vt-page-main="true"] {
+  view-transition-name: mn-page-main;
+}
+
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
+::view-transition-old(*) {
+  animation-duration: var(--dur-exit-base);
+  animation-timing-function: var(--ease-in-out);
+}
+
+::view-transition-new(*) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-out);
+}
+
+::view-transition-old(root) {
+  animation-duration: var(--dur-exit-base);
+  animation-timing-function: var(--ease-in-out);
+}
+
 ::view-transition-new(root) {
   animation-duration: var(--dur-base);
-  animation-timing-function: var(--ease-in-out);
+  animation-timing-function: var(--ease-out);
 }
 
 ::view-transition-old(mn-page-main) {
@@ -660,10 +690,16 @@ body {
   animation: mn-enter var(--dur-base) var(--ease-out) both;
 }
 
-::view-transition-group(mn-brain-surface),
-::view-transition-group(mn-page-title) {
-  animation-duration: var(--dur-slow);
+::view-transition-old(mn-brain-surface),
+::view-transition-old(mn-page-title) {
+  animation-duration: var(--dur-exit-slow);
   animation-timing-function: var(--ease-in-out);
+}
+
+::view-transition-new(mn-brain-surface),
+::view-transition-new(mn-page-title) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-out);
 }
 
 ::view-transition-old(mn-theme-mask) {
@@ -674,6 +710,20 @@ body {
 ::view-transition-new(mn-theme-mask) {
   animation: mn-clip-reveal-circle var(--dur-slow) var(--ease-in-out) both;
   z-index: 2;
+}
+
+[data-vt-direction="exit"]::view-transition-group(*),
+[data-vt-direction="exit"]::view-transition-old(*),
+[data-vt-direction="exit"]::view-transition-new(*) {
+  animation-duration: var(--dur-exit-base);
+  animation-timing-function: var(--ease-in-out);
+}
+
+[data-vt-direction="exit"]::view-transition-group(mn-brain-surface),
+[data-vt-direction="exit"]::view-transition-group(mn-page-title),
+[data-vt-direction="exit"]::view-transition-new(mn-theme-mask) {
+  animation-duration: var(--dur-exit-slow);
+  animation-timing-function: var(--ease-in-out);
 }
 
 @media (prefers-reduced-motion: reduce) {

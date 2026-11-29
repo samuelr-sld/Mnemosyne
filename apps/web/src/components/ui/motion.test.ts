@@ -122,4 +122,85 @@ describe('motion design system helpers', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('supersedes in-flight transitions, skips on pointerdown/keydown, and toggles exit direction attribute', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const docEl = { dataset: {} as Record<string, string | undefined> };
+    const skipFirst = vi.fn();
+    let resolveFirst!: () => void;
+    const firstFinished = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+
+    const skipSecond = vi.fn();
+    let resolveSecond!: () => void;
+    const secondFinished = new Promise<void>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    let callCount = 0;
+    const startMock = vi.fn((arg: unknown) => {
+      callCount++;
+      if (typeof arg === 'function') {
+        (arg as () => void)();
+      }
+      if (callCount === 1) {
+        return {
+          finished: firstFinished,
+          skipTransition: () => {
+            skipFirst();
+            resolveFirst();
+          },
+        };
+      }
+      return {
+        finished: secondFinished,
+        skipTransition: () => {
+          skipSecond();
+          resolveSecond();
+        },
+      };
+    });
+
+    vi.stubGlobal('document', {
+      documentElement: docEl,
+      startViewTransition: startMock,
+    });
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: false }),
+      addEventListener: (type: string, fn: () => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(fn);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+    });
+
+    try {
+      const p1 = runViewTransition(() => {}, { direction: 'exit' });
+      expect(docEl.dataset.vtDirection).toBe('exit');
+
+      // Launching a second transition supersedes the first via skipTransition().
+      const p2 = runViewTransition(() => {});
+      expect(skipFirst).toHaveBeenCalledTimes(1);
+      await p1;
+
+      // Flush microtask so pointerdown/keydown input skip listeners are attached.
+      await Promise.resolve();
+      expect(listeners.get('pointerdown')?.size).toBe(1);
+      expect(listeners.get('keydown')?.size).toBe(1);
+
+      // Dispatching pointerdown immediately skips the active transition and cleans listeners.
+      listeners.get('pointerdown')?.forEach((fn) => fn());
+      expect(skipSecond).toHaveBeenCalledTimes(1);
+      await p2;
+
+      expect(listeners.get('pointerdown')?.size).toBe(0);
+      expect(listeners.get('keydown')?.size).toBe(0);
+      expect(docEl.dataset.vtDirection).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

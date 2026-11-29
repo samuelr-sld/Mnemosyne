@@ -165,6 +165,26 @@ export function PanelLeftIcon({ size = 20, ...props }: IconProps) {
   );
 }
 
+export function PanelLeftCloseIcon({ size = 20, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="m16 10-2 2 2 2" />
+    </svg>
+  );
+}
+
+export function PanelLeftOpenIcon({ size = 20, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="m14 10 2 2-2 2" />
+    </svg>
+  );
+}
+
 export function PanelRightIcon({ size = 20, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>
