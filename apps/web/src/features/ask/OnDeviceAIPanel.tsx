@@ -132,7 +132,7 @@ export function OnDeviceAIPanel({
                 className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-surface-hover)]"
               >
                 <div
-                  className="h-full bg-[var(--color-primary-strong)] transition-all"
+                  className="h-full bg-[var(--color-primary-strong)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)]"
                   style={{ width: percent + '%' }}
                 />
               </div>

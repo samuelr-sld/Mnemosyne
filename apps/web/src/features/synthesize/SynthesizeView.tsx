@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EgressPreview, EgressResult, MemoryItem, SafeCopyResult } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
@@ -500,15 +501,16 @@ export function SynthesizeView({
           )
         ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-              {memories.map((item) => {
+              {memories.map((item, rowIndex) => {
                 const checked = selectedIds.includes(item.id);
                 return (
                   <label
                     key={item.id}
+                    style={{ '--row-index': rowIndex } as CSSProperties}
                     className={
                       checked
-                        ? 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
-                        : 'flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-xs hover:bg-[var(--color-surface-hover)]'
+                        ? 'stagger-row flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs'
+                        : 'stagger-row flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-xs hover:bg-[var(--color-surface-hover)]'
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -748,7 +750,7 @@ export function SynthesizeView({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
+          className="animate-enter fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
         >
           <span>{toastMessage}</span>
           <Button variant="secondary" size="sm"
@@ -776,7 +778,7 @@ export function SynthesizeView({
       {egressResult && <EgressResultView result={egressResult} isOffline={isOffline} />}
 
       {safeCopyOut && (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] p-4 text-xs">
+        <div className="animate-success-pulse rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-[var(--color-success)]">Safe Copy</h3>

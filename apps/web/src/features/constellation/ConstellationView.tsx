@@ -573,7 +573,7 @@ export function ConstellationView({
             {activeNode && (
               <section
                 aria-label="Selected Constellation node"
-                className="pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
+                className="animate-popover origin-top-left pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-text)]">

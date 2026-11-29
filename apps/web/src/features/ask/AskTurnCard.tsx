@@ -62,7 +62,7 @@ export function AskTurnCard({
     : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
 
   return (
-    <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3 tabular-nums">
+    <article aria-label={'Ask turn ' + turn.turnNumber} className="animate-enter space-y-3 tabular-nums">
       <QuestionBubble question={turn.question} />
 
       <div className="max-w-[92%] space-y-2">

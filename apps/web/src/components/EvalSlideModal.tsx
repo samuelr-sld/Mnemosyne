@@ -46,7 +46,7 @@ export function EvalSlideModal({ onClose }: EvalSlideModalProps) {
       aria-labelledby="eval-slide-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-sm"
     >
-      <div className="tabular-nums max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl">
+      <div className="animate-popover tabular-nums max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
           <div>
             <h2 id="eval-slide-title" className="text-lg font-bold text-[var(--color-text)]">

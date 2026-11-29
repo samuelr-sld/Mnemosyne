@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type CSSProperties } from 'react';
 import { DEFAULT_ASK_LIMITS, formatChatUpdatedAt, type SavedChatSummary } from './askHelpers';
 import { Button } from '../../components/ui';
 
@@ -85,10 +85,11 @@ export function ChatListPanel({
                 return (
                   <li
                     key={chat.id}
+                    style={{ '--row-index': index } as CSSProperties}
                     className={
                       isActive
-                        ? 'rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] p-2'
-                        : 'rounded-[var(--radius-sm)] p-2 hover:bg-[var(--color-surface-hover)]'
+                        ? 'stagger-row rounded-[var(--radius-sm)] bg-[var(--color-accent-tint)] p-2'
+                        : 'stagger-row rounded-[var(--radius-sm)] p-2 hover:bg-[var(--color-surface-hover)]'
                     }
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -104,7 +105,7 @@ export function ChatListPanel({
                           onSelectChat(chat.id);
                         }}
                         onKeyDown={(e) => handleListItemKeyDown(e, index)}
-                        className="focus-ring min-h-[40px] min-w-0 flex-1 cursor-pointer rounded-[var(--radius-sm)] text-left disabled:cursor-not-allowed disabled:opacity-50"
+                        className="focus-ring pressable min-h-[40px] min-w-0 flex-1 cursor-pointer rounded-[var(--radius-sm)] text-left disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <div className="truncate text-xs font-medium text-[var(--color-text)]">
                           {chat.title || 'Untitled chat'}

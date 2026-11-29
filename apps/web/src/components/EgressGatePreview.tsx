@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type {
   EgressPreview,
@@ -368,7 +369,7 @@ export function EgressGatePreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"
-        className="flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
+        className="animate-popover flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
       >
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
           <div className="space-y-1">
@@ -451,12 +452,13 @@ export function EgressGatePreview({
               )}
 
               <ul className="space-y-2">
-                {visibleSuggestions.map((s) => {
+                {visibleSuggestions.map((s, rowIndex) => {
                   const spanText = preview.payload.slice(s.start, s.end);
                   return (
                     <li
                       key={s.start + '-' + s.end + '-' + String(s.redacted)}
-                      className="flex flex-wrap items-center justify-between gap-2 py-1"
+                      style={{ '--row-index': rowIndex } as CSSProperties}
+                      className="stagger-row flex flex-wrap items-center justify-between gap-2 py-1"
                     >
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className={s.redacted ? 'font-mono text-[var(--color-text)]' : 'text-[var(--color-text)]'}>

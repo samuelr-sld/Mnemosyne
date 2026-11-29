@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { InferenceResult } from '@hybrid/contracts';
 import {
   buildTraceStrip,
@@ -133,7 +134,8 @@ export function TracePanel({
           return (
             <li
               key={step.id}
-              className={'rounded-[var(--radius-sm)] border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
+              style={{ '--row-index': index } as CSSProperties}
+              className={'stagger-row rounded-[var(--radius-sm)] border px-3 py-2 ' + STEP_CARD_CLASSES[step.status]}
             >
               <div className="text-xs text-[var(--color-text-muted)]">
                 {index + 1}. {step.name}
