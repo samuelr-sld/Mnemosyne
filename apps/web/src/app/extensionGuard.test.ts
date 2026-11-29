@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeGuardInput,
@@ -163,5 +164,26 @@ describe('Extension Addendum 2 highlight & per-site helpers', () => {
     const remaining = filterIgnoredFindings(input, summary.findings, ignored);
     expect(remaining).toHaveLength(1);
     expect(remaining[0].category).toBe('prompt_injection');
+  });
+
+  it('restricts content_scripts in manifest.json to the five demo sites only', () => {
+    const raw = readFileSync(new URL('../../../extension/manifest.json', import.meta.url), 'utf8');
+    const parsed = JSON.parse(raw) as {
+      content_scripts: Array<{ matches: string[]; all_frames?: boolean; js: string[] }>;
+    };
+
+    const allMatches = parsed.content_scripts.flatMap((entry) => entry.matches);
+    expect(allMatches).not.toContain('<all_urls>');
+    expect([...allMatches].sort()).toEqual([
+      'https://chatgpt.com/*',
+      'https://claude.ai/*',
+      'https://gemini.google.com/*',
+      'https://github.com/*',
+      'https://mail.google.com/*',
+    ]);
+
+    const allFramesEntries = parsed.content_scripts.filter((entry) => entry.all_frames === true);
+    expect(allFramesEntries).toHaveLength(1);
+    expect(allFramesEntries[0].matches).toEqual(['https://mail.google.com/*']);
   });
 });

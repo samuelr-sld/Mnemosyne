@@ -14,6 +14,7 @@ export {
   type LegendItem,
   type LegendProps,
 } from './Legend';
+export { IconSwap, type IconSwapProps } from './IconSwap';
 export { SidePanel, type SidePanelProps } from './SidePanel';
 export {
   SourceCard,
@@ -21,3 +22,4 @@ export {
   type SourceCardProps,
 } from './SourceCard';
 export * from './Icons';
+export * from './motion';

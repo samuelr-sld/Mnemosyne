@@ -131,8 +131,16 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-fast: 150ms;
   --dur-base: 200ms;
+  --dur-slow: 250ms;
   --dur-exit-fast: 120ms;
   --dur-exit-base: 160ms;
+  --dur-exit-slow: 200ms;
+  --dur-swap: 180ms;
+  --dur-exit-swap: 144ms;
+  --dur-reveal: 220ms;
+  --dur-exit-reveal: 176ms;
+  --stagger-row-step: 30ms;
+  --stagger-detail-step: 40ms;
 
   /* Legacy aliases kept so un-migrated views remain readable if mounted directly */
   --surface-bg: var(--color-bg);
@@ -275,6 +283,21 @@ body {
   animation: mn-enter var(--dur-base) var(--ease-out) both;
 }
 
+@keyframes mn-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.animate-exit {
+  animation: mn-exit var(--dur-exit-base) var(--ease-in-out) forwards;
+}
+
 @keyframes mn-popover-enter {
   from {
     opacity: 0;
@@ -287,7 +310,242 @@ body {
 }
 
 .animate-popover {
+  transform-origin: var(--mn-origin, center);
   animation: mn-popover-enter var(--dur-fast) var(--ease-out) both;
+}
+
+@keyframes mn-popover-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.animate-popover-exit {
+  transform-origin: var(--mn-origin, center);
+  animation: mn-popover-exit var(--dur-exit-fast) var(--ease-in-out) forwards;
+}
+
+@keyframes mn-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-panel-enter {
+  animation: mn-panel-enter var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes mn-panel-exit {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.animate-panel-exit {
+  animation: mn-panel-exit var(--dur-exit-slow) var(--ease-in-out) forwards;
+}
+
+@keyframes mn-crossfade-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-crossfade-enter {
+  animation: mn-crossfade-enter var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes mn-crossfade-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.animate-crossfade-exit {
+  animation: mn-crossfade-exit var(--dur-exit-base) var(--ease-in-out) forwards;
+}
+
+.origin-trigger-top-left {
+  --mn-origin: top left;
+  transform-origin: top left;
+}
+
+.origin-trigger-top-right {
+  --mn-origin: top right;
+  transform-origin: top right;
+}
+
+.origin-trigger-bottom-left {
+  --mn-origin: bottom left;
+  transform-origin: bottom left;
+}
+
+.origin-trigger-bottom-right {
+  --mn-origin: bottom right;
+  transform-origin: bottom right;
+}
+
+.toggle-track {
+  transition:
+    background-color var(--dur-base) var(--ease-in-out),
+    border-color var(--dur-base) var(--ease-in-out);
+}
+
+.toggle-knob {
+  transform: translateX(var(--toggle-tx, 0px)) scaleX(var(--toggle-stretch, 1));
+  transition: transform var(--dur-base) var(--ease-in-out);
+}
+
+.toggle-track:active:not(:disabled) .toggle-knob,
+.toggle-knob[data-stretching="true"] {
+  --toggle-stretch: 1.12;
+}
+
+@keyframes mn-knob-stretch {
+  0% {
+    transform: translateX(var(--toggle-tx, 0px)) scaleX(1);
+  }
+  45% {
+    transform: translateX(var(--toggle-tx, 0px)) scaleX(1.12);
+  }
+  100% {
+    transform: translateX(var(--toggle-tx, 0px)) scaleX(1);
+  }
+}
+
+.animate-knob-stretch {
+  animation: mn-knob-stretch var(--dur-base) var(--ease-in-out) 1;
+}
+
+@keyframes mn-icon-swap-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+.animate-icon-swap {
+  animation: mn-icon-swap-in var(--dur-swap) var(--ease-out) both;
+}
+
+@keyframes mn-icon-swap-out {
+  from {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    filter: blur(3px);
+    transform: scale(0.88);
+  }
+}
+
+.animate-icon-swap-exit {
+  animation: mn-icon-swap-out var(--dur-exit-swap) var(--ease-in-out) forwards;
+}
+
+@keyframes mn-clip-reveal-y {
+  from {
+    clip-path: inset(0 0 100% 0 round var(--clip-radius, 0px));
+    opacity: 0.2;
+  }
+  to {
+    clip-path: inset(0 0 0 0 round var(--clip-radius, 0px));
+    opacity: 1;
+  }
+}
+
+.animate-clip-reveal {
+  animation: mn-clip-reveal-y var(--dur-reveal) var(--ease-out) both;
+}
+
+@keyframes mn-clip-collapse-y {
+  from {
+    clip-path: inset(0 0 0 0 round var(--clip-radius, 0px));
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 0 100% 0 round var(--clip-radius, 0px));
+    opacity: 0;
+  }
+}
+
+.animate-clip-exit {
+  animation: mn-clip-collapse-y var(--dur-exit-reveal) var(--ease-in-out) forwards;
+}
+
+@keyframes mn-clip-reveal-x {
+  from {
+    clip-path: inset(0 100% 0 0 round var(--clip-radius, 0px));
+    opacity: 0.2;
+  }
+  to {
+    clip-path: inset(0 0 0 0 round var(--clip-radius, 0px));
+    opacity: 1;
+  }
+}
+
+.animate-clip-reveal-x {
+  animation: mn-clip-reveal-x var(--dur-reveal) var(--ease-out) both;
+}
+
+@keyframes mn-clip-reveal-circle {
+  from {
+    clip-path: circle(0% at var(--clip-x, 50%) var(--clip-y, 50%));
+  }
+  to {
+    clip-path: circle(150% at var(--clip-x, 50%) var(--clip-y, 50%));
+  }
+}
+
+.animate-clip-circle {
+  animation: mn-clip-reveal-circle var(--dur-slow) var(--ease-in-out) both;
+}
+
+@keyframes mn-arc-enter {
+  0% {
+    opacity: 0;
+    transform: translate(var(--arc-x, 12px), var(--arc-y, 8px));
+  }
+  50% {
+    transform: translate(calc(var(--arc-x, 12px) * 0.35), calc(var(--arc-y, 8px) * -0.25));
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
+.animate-arc-enter {
+  animation: mn-arc-enter var(--dur-slow) var(--ease-in-out) both;
 }
 
 @keyframes mn-success-pulse {
@@ -305,7 +563,87 @@ body {
 
 .stagger-row {
   animation: mn-enter var(--dur-base) var(--ease-out) both;
-  animation-delay: calc(min(var(--row-index, 0), 8) * 30ms);
+  animation-delay: calc(min(var(--row-index, 0), 8) * var(--stagger-row-step, 30ms));
+}
+
+.stagger-detail {
+  animation: mn-enter var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(min(var(--detail-index, 0), 8) * var(--stagger-detail-step, 40ms));
+}
+
+.stagger-details > * {
+  animation: mn-enter var(--dur-base) var(--ease-out) both;
+}
+
+.stagger-details > *:nth-child(2) {
+  animation-delay: calc(1 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(3) {
+  animation-delay: calc(2 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(4) {
+  animation-delay: calc(3 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(5) {
+  animation-delay: calc(4 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(6) {
+  animation-delay: calc(5 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(7) {
+  animation-delay: calc(6 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(8) {
+  animation-delay: calc(7 * var(--stagger-detail-step, 40ms));
+}
+.stagger-details > *:nth-child(n+9) {
+  animation-delay: calc(8 * var(--stagger-detail-step, 40ms));
+}
+
+.state-overlap {
+  display: grid;
+}
+
+.state-overlap > * {
+  grid-area: 1 / 1;
+}
+
+.rubber-band-return {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.dragging {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-in-out);
+}
+
+::view-transition-old(mn-page-main) {
+  animation: mn-crossfade-exit var(--dur-exit-base) var(--ease-in-out) both;
+}
+
+::view-transition-new(mn-page-main) {
+  animation: mn-enter var(--dur-base) var(--ease-out) both;
+}
+
+::view-transition-group(mn-brain-surface),
+::view-transition-group(mn-page-title) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-in-out);
+}
+
+::view-transition-old(mn-theme-mask) {
+  animation: none;
+  z-index: 1;
+}
+
+::view-transition-new(mn-theme-mask) {
+  animation: mn-clip-reveal-circle var(--dur-slow) var(--ease-in-out) both;
+  z-index: 2;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -318,7 +656,46 @@ body {
     scroll-behavior: auto !important;
   }
 
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+  }
+
   .pressable:active {
+    transform: none !important;
+  }
+
+  .toggle-knob {
+    --toggle-stretch: 1 !important;
+    transform: translateX(var(--toggle-tx, 0px)) !important;
+  }
+
+  .animate-clip-reveal,
+  .animate-clip-exit,
+  .animate-clip-reveal-x,
+  .animate-clip-circle {
+    clip-path: none !important;
+  }
+
+  .animate-icon-swap,
+  .animate-icon-swap-exit {
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .animate-enter,
+  .animate-exit,
+  .animate-popover,
+  .animate-popover-exit,
+  .animate-panel-enter,
+  .animate-panel-exit,
+  .animate-arc-enter,
+  .stagger-row,
+  .stagger-detail,
+  .stagger-details > * {
+    animation-delay: 0ms !important;
     transform: none !important;
   }
 }
