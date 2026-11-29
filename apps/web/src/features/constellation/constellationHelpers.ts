@@ -195,6 +195,12 @@ export function clampPanCenter(
   return x === center.x && y === center.y ? null : { x, y };
 }
 
+/** Where a zoom stretched past a limit should spring back to, or null when it is within the limits. */
+export function clampZoom(zoom: number, min: number, max: number): number | null {
+  const clamped = Math.min(max, Math.max(min, zoom));
+  return clamped === zoom ? null : clamped;
+}
+
 /** Return the canvas font size in graph coordinates so labels render at a fixed screen pixel size. */
 export function computeLabelFontSize(
   globalScale: number,
