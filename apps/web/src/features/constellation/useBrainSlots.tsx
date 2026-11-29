@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { runViewTransition } from '../../components/ui';
 import type { AppRoute } from '../../app/router';
 import { SynthesizeView } from '../synthesize/SynthesizeView';
 import { ConstellationView } from './ConstellationView';
@@ -41,7 +43,7 @@ export function useBrainSlots({
         selectedMemoryIds={selectedMemoryIds}
         onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
         onOpenMemory={onFocusMemory}
-        onSynthesize={() => setSynthesizeOpen(true)}
+        onSynthesize={() => void runViewTransition(() => flushSync(() => setSynthesizeOpen(true)))}
         focusMemoryId={pendingFocusMemoryId}
         onFocusConsumed={onFocusConsumed}
         onNavigate={onNavigate}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { Citation, MemoryItem } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
-import { Button, Details, SourceCard } from '../../components/ui';
+import { Button, Details, SourceCard, staggerStyle } from '../../components/ui';
+import { setMoveOrigin } from '../constellation/sharedMove';
 import { enrichCitations, truncateChunkText } from './askHelpers';
 
 export interface CitedChunksListProps {
@@ -85,7 +86,7 @@ export function CitedChunksList({
 
   return (
     <div className="space-y-2">
-      {card(firstId, true)}
+      <div onClickCapture={(e) => setMoveOrigin(e.currentTarget)}>{card(firstId, true)}</div>
       {firstPassage?.isTruncated && memoryById.has(firstId) && (
         <Button variant="ghost" size="sm" aria-expanded={showFull} onClick={() => setShowFull((v) => !v)}>
           {showFull ? 'Show less' : 'Show full passage'}
@@ -96,11 +97,21 @@ export function CitedChunksList({
           <Button variant="ghost" size="sm" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
             {showAll ? 'Hide other sources' : 'Show ' + restIds.length + ' more source' + (restIds.length === 1 ? '' : 's')}
           </Button>
-          {showAll && restIds.map((id) => <div key={id}>{card(id, false)}</div>)}
+          {showAll &&
+            restIds.map((id, index) => (
+              <div
+                key={id}
+                className="stagger-row"
+                style={staggerStyle(index)}
+                onClickCapture={(e) => setMoveOrigin(e.currentTarget)}
+              >
+                {card(id, false)}
+              </div>
+            ))}
         </>
       )}
       <Details summary="Source details">
-        <ul className="space-y-2">
+        <ul className="stagger-details space-y-2">
           {enriched.map((item, index) => (
             <li key={item.citation.memoryId + ':' + item.citation.chunkIndex + ':' + index}>
               <p className="break-all font-mono">

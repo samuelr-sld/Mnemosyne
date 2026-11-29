@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Graph, GraphNode } from '@hybrid/contracts';
 import {
+  clampPanCenter,
   classifyConstellationNode,
   classifyPrivacyRing,
   groupTopics,
@@ -205,5 +206,22 @@ describe('groupTopics', () => {
   it('handles an empty graph and ignores links to missing nodes', () => {
     expect(groupTopics({ nodes: [], links: [] }).groups).toEqual([]);
     expect(groupTopics({ nodes: [node('a')], links: [link('a', 'gone')] }).topicById.get('a')).toBe(TOPIC_COLOR_COUNT);
+  });
+});
+
+describe('clampPanCenter', () => {
+  const bbox = { x: [0, 100] as [number, number], y: [0, 50] as [number, number] };
+
+  it('leaves a centre over the notes alone', () => {
+    expect(clampPanCenter({ x: 50, y: 25 }, bbox)).toBeNull();
+    expect(clampPanCenter({ x: 0, y: 50 }, bbox)).toBeNull();
+  });
+
+  it('pulls a centre panned past the bounds back to the edge', () => {
+    expect(clampPanCenter({ x: 500, y: -200 }, bbox)).toEqual({ x: 100, y: 0 });
+  });
+
+  it('does nothing without a graph', () => {
+    expect(clampPanCenter({ x: 500, y: 0 }, null)).toBeNull();
   });
 });

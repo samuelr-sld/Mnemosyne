@@ -16,10 +16,18 @@ import type {
 import type { Graph } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
-import { Button, Chip, Details } from '../../components/ui';
+import {
+  Button,
+  Chip,
+  Details,
+  MOTION_DURATIONS,
+  prefersReducedMotion,
+  staggerStyle,
+} from '../../components/ui';
 import { ConstellationLegend } from './ConstellationLegend';
 import { drawConstellationNode, readCanvasPalette } from './drawNode';
 import {
+  clampPanCenter,
   classifyConstellationNode,
   classifyPrivacyRing,
   cloneGraphForForce,
@@ -35,6 +43,7 @@ import {
   truncateNodeLabel,
   type PrivacyRing,
 } from './constellationHelpers';
+import { takeMoveOrigin } from './sharedMove';
 
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
@@ -100,6 +109,7 @@ export function ConstellationView({
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [staleFocus, setStaleFocus] = useState(false);
+  const [arc, setArc] = useState<{ id: string; from: { x: number; y: number } } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [canvasWidth, setCanvasWidth] = useState(640);
   const [canvasHeight, setCanvasHeight] = useState(460);
@@ -306,6 +316,8 @@ export function ConstellationView({
     fg.centerAt(target.x, target.y, duration);
     fg.zoom(FOCUS_ZOOM, duration);
     setStaleFocus(false);
+    const from = takeMoveOrigin();
+    setArc(from ? { id: focusMemoryId, from } : null);
     setActiveNodeId(focusMemoryId);
     setAnnouncement('Showing ' + nodeById.get(focusMemoryId)!.label + ' on the map.');
     onFocusConsumed?.();
@@ -317,6 +329,18 @@ export function ConstellationView({
       applyPendingFocus();
     }
   }, [applyPendingFocus]);
+
+  /** The map follows the pointer while held. Released past the notes, it springs back to them. */
+  function springBack(start: { x: number; y: number }, end: { x: number; y: number }) {
+    const fg = fgRef.current;
+    if (!fg || Math.hypot(end.x - start.x, end.y - start.y) < 4) {
+      return;
+    }
+    const back = clampPanCenter(fg.screen2GraphCoords(canvasWidth / 2, canvasHeight / 2), fg.getGraphBbox());
+    if (back) {
+      fg.centerAt(back.x, back.y, prefersReducedMotion() ? 0 : MOTION_DURATIONS.base);
+    }
+  }
 
   /** Nodes keep a fixed screen size, so the layout needs more room than the library default. Once per graph. */
   function spreadNodes() {
@@ -496,6 +520,13 @@ export function ConstellationView({
             <div className="relative">
               <div
                 ref={containerRef}
+                onPointerDownCapture={(e) => {
+                  const start = { x: e.clientX, y: e.clientY };
+                  // On window: a drag is often released over the legend or note list, outside the canvas.
+                  window.addEventListener('pointerup', (up) => springBack(start, { x: up.clientX, y: up.clientY }), {
+                    once: true,
+                  });
+                }}
                 className={CANVAS_HEIGHT_CLASS + ' overflow-hidden'}
               >
                 <Suspense
@@ -572,8 +603,20 @@ export function ConstellationView({
 
             {activeNode && (
               <section
+                key={activeNode.id}
+                ref={(el) => {
+                  // Measured once, before the first frame: later renders would read the moving card.
+                  if (el && arc?.id === activeNode.id && !el.style.getPropertyValue('--arc-x')) {
+                    const box = el.getBoundingClientRect();
+                    el.style.setProperty('--arc-x', arc.from.x - box.x + 'px');
+                    el.style.setProperty('--arc-y', arc.from.y - box.y + 'px');
+                  }
+                }}
                 aria-label="Selected Constellation node"
-                className="animate-popover origin-top-left pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5"
+                className={
+                  (arc?.id === activeNode.id ? 'animate-arc-enter' : 'animate-popover origin-trigger-top-left') +
+                  ' pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5'
+                }
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-text)]">
@@ -626,11 +669,11 @@ export function ConstellationView({
               badge={summary.highlightedCount > 0 ? <Chip tone="accent">{summary.highlightedCount} cited</Chip> : undefined}
             >
               <ul aria-label="Constellation node directory" className="max-h-64 space-y-1 overflow-y-auto">
-                {data.nodes.map((node) => {
+                {data.nodes.map((node, rowIndex) => {
                   const privacy = privacyById.get(node.id);
                   const topic = topics.groups.find((g) => g.index === topics.topicById.get(node.id));
                   return (
-                    <li key={node.id} className="flex items-center gap-2">
+                    <li key={node.id} className="stagger-row flex items-center gap-2" style={staggerStyle(rowIndex)}>
                       {onSelectedMemoryIdsChange && (
                         <input
                           type="checkbox"

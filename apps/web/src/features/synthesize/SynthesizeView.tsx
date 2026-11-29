@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { EgressPreview, EgressResult, MemoryItem, SafeCopyResult } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
@@ -12,7 +13,15 @@ import {
   summarizeSynthesizeSelection,
   type SafeCopyPendingSuggestion,
 } from './synthesizeHelpers';
-import { Button, Chip, Details } from '../../components/ui';
+import {
+  Button,
+  Chip,
+  Details,
+  MOTION_DURATIONS,
+  runViewTransition,
+  useAnimatedPresence,
+  viewTransitionName,
+} from '../../components/ui';
 import { plainCategoryLabel } from '../../components/egressGateHelpers';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -82,6 +91,10 @@ export function SynthesizeView({
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const toast = useAnimatedPresence(toastMessage !== null, MOTION_DURATIONS.exitBase);
+  const lastToastRef = useRef('');
+  lastToastRef.current = toastMessage ?? lastToastRef.current;
 
   const mountedRef = useRef(true);
   const listSeqRef = useRef(0);
@@ -441,6 +454,7 @@ export function SynthesizeView({
     // Without a Brain selection this is App.tsx's old form, framed in a fixed dark panel.
     <div
       data-theme={controlled ? undefined : 'dark'}
+      style={onOpenChange ? viewTransitionName('mn-synthesize-bar') : undefined}
       className={
         collapsed
           ? '[&>*:not(:first-child)]:hidden [&>:first-child>*:not(:first-child)]:hidden'
@@ -466,7 +480,7 @@ export function SynthesizeView({
               Clear selection
             </Button>
             {onOpenChange && (
-              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => onOpenChange(!open)}>
+              <Button variant="secondary" size="sm" aria-expanded={!collapsed} onClick={() => void runViewTransition(() => flushSync(() => onOpenChange(!open)))}>
                 {collapsed ? 'Open Synthesize' : 'Hide Synthesize'}
               </Button>
             )}
@@ -746,13 +760,13 @@ export function SynthesizeView({
         </div>
       )}
 
-      {toastMessage && (
+      {toast.mounted && (
         <div
           role="status"
           aria-live="polite"
-          className="animate-enter fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none"
+          className={(toast.state === 'exiting' ? 'animate-exit' : 'animate-enter') + ' fixed bottom-4 right-4 z-40 flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-success-border)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-success)] shadow-lg shadow-none'}
         >
-          <span>{toastMessage}</span>
+          <span>{lastToastRef.current}</span>
           <Button variant="secondary" size="sm"
             onClick={() => setToastMessage(null)}
           >
