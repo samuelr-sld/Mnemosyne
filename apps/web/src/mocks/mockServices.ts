@@ -23,6 +23,9 @@ import type {
   MemoryItem,
   MemoryService,
   NanoReport,
+  PrivacyChoice,
+  PrivacyChoiceKind,
+  PrivacyReview,
   SafeCopyResult,
   Services,
   Suggestion,
@@ -224,6 +227,49 @@ function findCaseInsensitiveSpans(haystack: string, needle: string): { start: nu
   return spans;
 }
 
+const MOCK_PRIVACY_KINDS: Record<string, PrivacyChoiceKind> = {
+  email: 'email',
+  phone: 'phone',
+  address: 'address',
+  name_with_affiliation: 'name',
+  person_name: 'name',
+  project_codename: 'project',
+};
+
+const MOCK_SOFT_PATTERNS: { regex: RegExp; category: string }[] = [
+  { regex: /\b(?:Maria Lopez|Juan Dela Cruz|Maria Santos|Alex Reyes)\b/g, category: 'person_name' },
+  { regex: /\b123 Rizal Ave, Makati City\b/g, category: 'address' },
+];
+
+function mockChoiceKey(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function scanMockSoftSuggestions(rawText: string, existingDetections: readonly Detection[]): Suggestion[] {
+  const out: Suggestion[] = [];
+  for (const { regex, category } of MOCK_SOFT_PATTERNS) {
+    regex.lastIndex = 0;
+    let match: RegExpExecArray | null = regex.exec(rawText);
+    while (match !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      const overlaps = existingDetections.some((d) => d.start < end && start < d.end);
+      if (!overlaps) {
+        out.push({
+          start,
+          end,
+          category,
+          tier: 'soft',
+          source: 'nano',
+          status: 'pending',
+        });
+      }
+      match = regex.exec(rawText);
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
 function computeMockEgressSuggestions(payload: string, defs: readonly MockSuggestionDef[]): EgressSuggestion[] {
   const out: EgressSuggestion[] = [];
   const base = { tier: 'soft' as const, source: 'nano' as const };
@@ -277,6 +323,7 @@ function toMemoryItem(record: SeedMemoryRecord): MemoryItem {
 export function createMockServices(): Services {
   let records: SeedMemoryRecord[] = createInitialSeedRecords();
   const memoryListeners = new Set<() => void>();
+  const answeredPrivacyKeys = new Map<string, Set<string>>();
   const drafts = new Map<string, MockDraft>();
   let nextDraftSeq = 1;
   let nextMemorySeq = records.length + 1;
@@ -450,6 +497,10 @@ export function createMockServices(): Services {
 
       const id = 'mem-' + nextMemorySeq++;
       const createdAt = Date.now();
+      const suggestions =
+        localStatus === 'ready' && !simulateNanoFailure
+          ? scanMockSoftSuggestions(rawText, detections)
+          : [];
       const newRecord: SeedMemoryRecord = {
         id,
         type: input.type,
@@ -464,7 +515,7 @@ export function createMockServices(): Services {
         tags: [input.type, protection === 'rules_only' ? 'rules-only' : 'shield'],
         createdAt,
         detections,
-        suggestions: [],
+        suggestions,
       };
 
       records = [newRecord, ...records];
@@ -555,6 +606,117 @@ export function createMockServices(): Services {
 
     async clearInjectionFlag(id: string): Promise<void> {
       records = records.map((r) => (r.id === id ? { ...r, injectionFlag: false } : r));
+      notifyMemory();
+    },
+
+    async privacyReview(id: string): Promise<PrivacyReview> {
+      const record = records.find((r) => r.id === id);
+      if (!record) {
+        throw new Error('Unknown memory: ' + id);
+      }
+      const answered = answeredPrivacyKeys.get(id) ?? new Set<string>();
+      const open = new Map<string, PrivacyChoice>();
+      const asked = [
+        ...record.detections.filter((d) => MOCK_PRIVACY_KINDS[d.category] !== undefined),
+        ...record.suggestions.filter(
+          (s) => s.status === 'pending' && MOCK_PRIVACY_KINDS[s.category] !== undefined
+        ),
+      ].sort((a, b) => a.start - b.start);
+
+      for (const f of asked) {
+        const rawSlice = record.rawText.slice(f.start, f.end).replace(/\s+/g, ' ').trim();
+        const key = mockChoiceKey(rawSlice);
+        if (!key || answered.has(key) || open.has(key)) {
+          continue;
+        }
+        open.set(key, {
+          text: rawSlice,
+          kind: MOCK_PRIVACY_KINDS[f.category],
+          suggestion: 'hide',
+        });
+      }
+
+      const hiddenAutomatically = new Set(
+        record.detections
+          .filter((d) => MOCK_PRIVACY_KINDS[d.category] === undefined)
+          .map((d) => mockChoiceKey(record.rawText.slice(d.start, d.end)))
+      ).size;
+
+      return { hiddenAutomatically, findings: [...open.values()] };
+    },
+
+    async answerPrivacy(
+      id: string,
+      answers: { text: string; hide: boolean }[]
+    ): Promise<void> {
+      const record = records.find((r) => r.id === id);
+      if (!record) {
+        throw new Error('Unknown memory: ' + id);
+      }
+      const answered = answeredPrivacyKeys.get(id) ?? new Set<string>();
+      const hideByKey = new Map<string, boolean>();
+      for (const ans of answers) {
+        const key = mockChoiceKey(ans.text);
+        hideByKey.set(key, ans.hide);
+        answered.add(key);
+      }
+      answeredPrivacyKeys.set(id, answered);
+
+      const usedPlaceholders = record.detections.map((d) => d.placeholder);
+      const nextSuggestions: Suggestion[] = record.suggestions.map((s) => {
+        if (s.status !== 'pending') {
+          return s;
+        }
+        const decision = hideByKey.get(mockChoiceKey(record.rawText.slice(s.start, s.end)));
+        if (decision === undefined) {
+          return s;
+        }
+        return { ...s, status: decision ? 'accepted' : 'dismissed' };
+      });
+
+      const acceptedDetections: Detection[] = [];
+      for (let i = 0; i < nextSuggestions.length; i++) {
+        const prev = record.suggestions[i];
+        const next = nextSuggestions[i];
+        if (prev.status === 'pending' && next.status === 'accepted') {
+          const placeholder = nextMockPlaceholder(next.category, usedPlaceholders);
+          usedPlaceholders.push(placeholder);
+          acceptedDetections.push({
+            start: next.start,
+            end: next.end,
+            category: next.category,
+            tier: next.tier,
+            source: next.source,
+            placeholder,
+          });
+        }
+      }
+
+      const remainingDetections = record.detections.filter((d) => {
+        if (MOCK_PRIVACY_KINDS[d.category] === undefined) {
+          return true;
+        }
+        const decision = hideByKey.get(mockChoiceKey(record.rawText.slice(d.start, d.end)));
+        return decision !== false;
+      });
+
+      const nextDetections = [...remainingDetections, ...acceptedDetections].sort(
+        (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start)
+      );
+      const nextSanitized = mockSanitized(
+        rebuildSanitizedFromDetections(record.rawText, nextDetections)
+      );
+
+      records = records.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              detections: nextDetections,
+              suggestions: nextSuggestions,
+              sanitizedText: nextSanitized,
+            }
+          : r
+      );
       notifyMemory();
     },
 
