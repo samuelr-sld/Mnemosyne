@@ -69,6 +69,10 @@ export function isWholeVaultQuestion(question: string): boolean {
 const THE_NOTES = /\bmy (?:[\p{L}\p{N}-]+ ){0,3}?(?:notes?|memories|brain|vault)\b|\b(?:did|have) i\b.*\bsaved?\b|\bi (?:have )?(?:saved|stored)\b/u;
 const NAMES_TOPIC = /\b(?:notes?|memories|brain|vault|save|saved|stored) (?:about|on|regarding|related to|mentioning) (?!this\b|the (?:past|last)\b)/;
 
+// A request about the notes that is scoped by time goes by recency even when similarity finds something: with the real
+// model, "what keys or deadlines did I save this week?" matched the grocery, gym and team notes and missed the deadline.
+const BY_TIME = /\b(?:recent|recently|latest|newest|today|this week|this month|past week|last week)\b/i;
+
 export function asksAboutNotes(question: string): boolean {
   const text = (question.toLowerCase().replace(/'/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
   return isWholeVaultQuestion(question) || (THE_NOTES.test(text) && !NAMES_TOPIC.test(text));
@@ -140,12 +144,12 @@ async function heal(db: HybridDb, embed: Embed, chunks: Chunk[]): Promise<void> 
 
 export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string, threshold = RETRIEVAL_THRESHOLD): Promise<Citation[]> {
   const chunks = await candidates(db);
-  if (isWholeVaultQuestion(question)) return newestFirst(db, chunks); // no similarity floor and no TOP_K
+  // Neither rule applies to the follow-up retry, which passes a stricter floor: its text holds the previous question, so
+  // "hello" after "summarize my notes" would pull every note.
+  const aboutNotes = threshold === RETRIEVAL_THRESHOLD && asksAboutNotes(question);
+  if (isWholeVaultQuestion(question) || (aboutNotes && BY_TIME.test(question))) return newestFirst(db, chunks); // no floor, no TOP_K
   const found = bm25 ? lexical(chunks, question) : await similar({ db, embed }, chunks, question, threshold);
-  // Not for the follow-up retry, which passes a stricter floor: its text holds the previous question, so "hello" after
-  // "summarize my notes" would pull every note.
-  if (found.length || threshold !== RETRIEVAL_THRESHOLD || !asksAboutNotes(question)) return found;
-  return newestFirst(db, chunks);
+  return found.length || !aboutNotes ? found : newestFirst(db, chunks);
 }
 
 async function similar({ db, embed }: RetrievalDeps, chunks: Chunk[], question: string, threshold: number): Promise<Citation[]> {

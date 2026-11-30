@@ -75,6 +75,13 @@ describe('requests about the notes in general', () => {
     expect((await cloudPayload(q)).memoryIds).toEqual([]);
   });
 
+  it('takes the newest notes for a time-scoped request even when some unrelated note clears the floor', async () => {
+    const { ask } = await wired(7);
+    // This embedder puts a "Meeting note..." question on the notes' own axis, so similarity alone would return TOP_K of them.
+    expect((await ask.askLocal('Meeting note: what did I save this week?')).citations).toHaveLength(7);
+    expect((await ask.askLocal('Meeting note: compare my notes')).citations).toHaveLength(4);
+  });
+
   it('does not let the follow-up retry pull every note into an unrelated message', async () => {
     const { ask } = await wired(7);
     await ask.askLocal('Summarize my recent notes');
