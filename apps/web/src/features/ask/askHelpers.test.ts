@@ -9,12 +9,15 @@ import {
   enrichCitations,
   formatChatUpdatedAt,
   formatCitationScore,
+  formatSourceDetailMeta,
   getAskComposerState,
+  getCitedNoteTitle,
   getImproveWithCloudState,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
   listSavedChats,
+  needsSourcePassageExpand,
   nextQuestionAfterAskAbort,
   nextQuestionAfterAskStart,
   OFFLINE_CLOUD_REASON,
@@ -599,5 +602,25 @@ describe('pendingDecisionsNotice', () => {
   it('uses the singular only for one', () => {
     expect(pendingDecisionsNotice(1)).toBe('1 memory needs your decision');
     expect(pendingDecisionsNotice(2)).toBe('2 memories need your decision');
+  });
+});
+
+describe('Source details plain formatting helpers', () => {
+  it('formats note titles, deleted/loading fallbacks, meta lines, and Show more thresholds', () => {
+    const seeds = createInitialSeedRecords();
+    const note = seeds[0];
+
+    expect(getCitedNoteTitle(note, true)).toBe(note.title);
+    expect(getCitedNoteTitle({ ...note, title: '   ' }, true)).toBe('Untitled note');
+    expect(getCitedNoteTitle(undefined, true)).toBe('Deleted note');
+    expect(getCitedNoteTitle(undefined, false)).toBe('Loading note...');
+
+    expect(formatSourceDetailMeta('Note', 'full')).toBe('Note \u00B7 Full privacy');
+    expect(formatSourceDetailMeta('Code', 'rules_only')).toBe('Code \u00B7 Basic privacy');
+
+    expect(needsSourcePassageExpand('')).toBe(false);
+    expect(needsSourcePassageExpand('One short line.')).toBe(false);
+    expect(needsSourcePassageExpand('a\nb\nc\nd\ne')).toBe(true);
+    expect(needsSourcePassageExpand('x'.repeat(245))).toBe(true);
   });
 });

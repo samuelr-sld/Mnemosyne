@@ -444,3 +444,26 @@ export function buildAnswerAnnouncement(input: {
 export function pendingDecisionsNotice(count: number): string {
   return count === 1 ? '1 memory needs your decision' : count + ' memories need your decision';
 }
+
+export function formatSourceDetailMeta(
+  typeLabel: string,
+  protection: MemoryItem['protection']
+): string {
+  const privacy = protection === 'full' ? 'Full privacy' : 'Basic privacy';
+  return typeLabel + ' \u00B7 ' + privacy;
+}
+
+export function getCitedNoteTitle(memory: MemoryItem | undefined, memoriesLoaded: boolean): string {
+  if (memory) {
+    return memory.title.trim() || 'Untitled note';
+  }
+  return memoriesLoaded ? 'Deleted note' : 'Loading note...';
+}
+
+export function needsSourcePassageExpand(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return trimmed.split(/\r?\n/).length > 4 || trimmed.length > 240;
+}
