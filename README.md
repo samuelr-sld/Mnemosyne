@@ -1,11 +1,19 @@
-# Mnemosyne: a local privacy firewall and second brain
+<p align="center">
+  <img src="apps/web/public/brand/mnemosyne-logo.png" alt="Mnemosyne logo" width="120">
+</p>
 
-Mnemosyne stores your notes, files and links on your device and lets you ask questions about them. A local Shield
-removes secrets and personal data before anything is stored for the cloud, and nothing leaves the device unless you
-approve the exact text in the Egress Gate. Questions are answered on the device by Gemini Nano when it can, and in the
-cloud (Firebase AI Logic) when you ask for it.
+<h1 align="center">Mnemosyne</h1>
 
-Live app: https://mnemosyne-zeta.vercel.app (Chrome desktop; Gemini Nano is optional).
+<p align="center"><b>A private second brain with a privacy firewall for AI chats.</b></p>
+
+<p align="center">
+  <a href="https://mnemosyne-zeta.vercel.app"><b>Open the live app → mnemosyne-zeta.vercel.app</b></a><br>
+  Chrome desktop recommended. Gemini Nano is optional.
+</p>
+
+Mnemosyne stores your notes, code, files and links on your device and lets you chat with them. A local Shield scrubs
+secrets and personal data on your device before anything can reach the cloud. Answers come from the cloud by default
+(Firebase AI Logic) and fall back to on-device Gemini Nano automatically when you are offline or the cloud call fails.
 
 ## Why it matters
 
@@ -13,10 +21,10 @@ People paste API keys, customer names and internal notes into AI chats every day
 by collecting all of it in one place. Mnemosyne keeps the useful part, asking an AI about everything you have saved,
 without handing the raw data to a cloud model:
 
-- Private by default: memories stay in the browser, and on-device Gemini Nano answers most questions with no network.
-- Cloud quality when you choose it: one click sends a scrubbed copy to a cloud model, and you see and approve the exact
-  text first. Names come back restored on your device.
-- Works offline, and works without Nano (rules-only protection), so there is no dead end on any Chrome.
+- Approve once, at save: keys and tokens are always hidden; names, phone numbers, emails and addresses are asked once,
+  with Hide as the default. After that, questions go to the cloud with no extra prompts.
+- Only scrubbed text leaves the device. Placeholders like `[PERSON_1]` come back restored on your device.
+- Works offline (on-device Nano) and without Nano (rules-only protection), so there is no dead end on any Chrome.
 
 ## Firebase AI Logic in the code
 
@@ -24,32 +32,71 @@ Every model call, on the device and in the cloud, goes through the `firebase/ai`
 
 - `apps/web/src/ai/firebase.ts`: `getAI(app, { backend: new GoogleAIBackend() })` and App Check.
 - `apps/web/src/ai/hybridRouter.ts`: `getGenerativeModel(...)` with `InferenceMode.ONLY_ON_DEVICE` (Gemini Nano: Shield
-  pass, titles and summaries, on-device Ask) and `InferenceMode.ONLY_IN_CLOUD` (Ask "Improve with cloud", Synthesize),
-  then `generateContent(...)`.
+  pass, titles and summaries, offline Ask) and `InferenceMode.ONLY_IN_CLOUD` (Ask by default, Synthesize), then
+  `generateContent(...)`.
 - `apps/web/src/ai/remoteConfig.ts`: the cloud model name and chat limits from Firebase Remote Config.
 
 ## What it does
 
-- **Capture**: paste a note or code, drop a PDF or text file (`.md`, `.env`, `.json`, `.ts`, ...), or save a link. Files
-  are parsed locally and links are never fetched.
-- **Shield**: deterministic rules redact secrets, keys, contacts, IDs, cards and IPs (hard tier). Gemini Nano, on the
-  device, suggests names and other soft items for you to accept or dismiss (soft tier). Each memory keeps the raw text
-  on the device and a sanitized copy that is the only thing eligible for the cloud.
-- **Vault**: compare raw and sanitized text, review suggestions, and regenerate titles, tags and summaries.
-- **Ask**: a chat over your memories with cited chunks. It runs on the device by default, offline too. "Improve with
-  cloud" sends a scrubbed request through the Egress Gate, and names come back restored on the device. Chats are saved
-  locally; the model reads the most recent turns.
-- **Egress Gate**: shows the exact outbound payload, lets you edit or redact it, and logs every approved send.
-- **Synthesize and Safe Copy**: combine several memories through the gate, or copy a sanitized version.
-- **Trace**: shows for every answer whether it ran on the device or in the cloud, and what was redacted.
-- **Constellation**: a graph of related memories, labelled with sanitized titles only.
-- **Companion extension**: "Save this page" into an inbox that the app drains (E1), and a guard on claude.ai that flags
-  secrets in the prompt box and copies a safe version (E2). It never edits or blocks the site's input.
+- **Capture** (the **+** button): paste a note or code, drop a PDF or text file (`.md`, `.env`, `.json`, `.ts`, ...), or
+  save a link. Files are parsed locally and links are never fetched. Each memory gets a title, summary and tags.
+- **Shield, at save**: deterministic rules hide secrets, keys, tokens, IDs, cards and IPs automatically (hard tier).
+  Names, phone numbers, emails and addresses (soft tier, found by rules and on-device Nano) are shown once in a small
+  "Hide these before saving?" card, each set to Hide. Your choices are stored with the note.
+- **Ask**: a chat over your memories. Cloud first, with automatic on-device fallback. "Summarize all my notes" and
+  "my recent notes" work across the whole Brain. Each reply shows its time, where it ran and how long it took
+  ("7:21 PM · Cloud · 2.3 s"), a **Show trace** link and the cited note titles. The model knows the current local time.
+- **Trace**: Query → Retrieve → Shield → Model → Answer, with the redaction count and the exact text that was sent.
+- **Brain**: a map of related memories (topic colors, source icons, privacy badges, a "?" legend and a note card on
+  click) and a list view to browse, filter and review each memory.
+- **Inbox**: captures from the extension save straight to the Brain when they are safe. Only captures that need a
+  privacy decision wait here; the sidebar and the Ask page show a count.
+- **Synthesize and Safe Copy**: combine selected memories through the Egress Gate, or copy a sanitized version.
+- **Companion extension**: a Grammarly-style guard on ChatGPT, Claude, Gemini, Gmail and GitHub that underlines secrets
+  and contacts as you type, offers Redact per item and "Copy safe version", and never sends anything itself. It can
+  also save a selection or page into Mnemosyne.
+
+## How to use it
+
+### Web app
+
+1. Open **https://mnemosyne-zeta.vercel.app** in Chrome on a desktop. No account is needed; everything is stored in
+   this browser. If an **Enable private AI** button shows under the prompt box, click it once to download Gemini Nano
+   (optional, enables offline answers and name detection).
+2. **Save something**: click **+** next to the prompt box and pick **Paste note or code**, **Upload PDF or text file**
+   or **Save a link**. Press **Ctrl+Enter** or the capture button.
+3. **Answer the privacy question** if one appears: "Hide these before saving?" lists names, phone numbers, emails and
+   addresses, each set to **Hide**. Tap a chip to switch it to Keep, then **Save**. Keys and tokens are hidden
+   automatically.
+4. **Ask**: type a question in the prompt box, for example "What did I save about MQTT?" or "Summarize all my notes",
+   and press **Enter**. Under each reply: the time, where it ran and how long it took, **Show trace** to see the exact
+   scrubbed text that was sent, and **Source details** with the notes it used.
+5. **Explore the Brain** (sidebar): **Map** shows related memories; click a node for its card (Open note, Ask about it),
+   hover **?** for the legend, use the toolbar icons to select, refresh or fit. **List** lets you browse, filter,
+   review privacy and regenerate summaries.
+6. **Inbox** (sidebar) shows only extension captures that need a privacy decision. A count badge appears when there
+   are any.
+7. **Recents** in the sidebar reopens past chats; **+ New chat** starts a fresh one. **Settings** has light/dark mode,
+   the Nano status and how the app was tested.
+
+### Chrome extension
+
+1. Install it (see [Companion extension](#companion-extension) below) and pin **Mnemosyne** in the Chrome toolbar.
+2. **Guard**: open ChatGPT, Claude, Gemini, Gmail or GitHub and type as usual. Secrets and contacts are underlined and
+   a **Shield: N findings** badge appears at the bottom right.
+3. Hover an underlined item to see what it is and its placeholder, then click **Redact** or **Ignore**. Click the
+   badge for the **Privacy Check** panel: redact items one by one or use **Copy safe version** and paste that instead.
+   The extension never sends or blocks anything itself.
+4. **Save to your Brain**: select text, right-click and choose **Remember this**, or right-click anywhere on a page and
+   choose **Save this page**. Safe captures go straight into your Brain the next time the app is open; captures with
+   names or numbers wait in the app's **Inbox** for one Hide/Keep decision.
+5. Click the toolbar icon to turn the guard on or off for the current site.
 
 ## How privacy is kept
 
 - Memories are stored in IndexedDB in this browser only. There is no account, no sync and no encryption at rest.
-- Only a sanitized copy can be sent, only through the Egress Gate, and only after you approve it.
+- Only a sanitized copy can be sent. Every cloud request is re-scanned on the device and logged, and anything you were
+  never asked about is hidden. Flagged memories (possible prompt injection) still need your explicit OK.
 - Cloud calls are protected by Firebase App Check (reCAPTCHA Enterprise).
 - The embedding model (MiniLM) and its runtime are served by the app and cached for offline use. Their hashes are
   pinned at build time.
@@ -88,7 +135,7 @@ Needs Node 24 and pnpm 12.21.0. Run these from the repo root, in order:
 ### Gemini Nano
 
 The app works without Nano (rules-only protection). For full protection and on-device answers, use a Chrome version with
-the Prompt API. When the model still needs a download, the header shows an "Enable on-device AI" button.
+the Prompt API. When the model still needs a download, an "Enable private AI" button appears under the prompt box.
 
 ### Remote Config (optional)
 
@@ -142,13 +189,15 @@ After a deploy, a browser that already had the app open runs the cached version 
   summary. See `docs/known-limits.md`.
 - About half of the clean evaluation prompts get at least one Nano suggestion to review (46.25%, in-sample).
 - The first Nano request after Chrome starts can take several seconds; the app warms Nano up at start.
-- Memories saved before a fix keep their old titles and tags until you run Regenerate in Vault.
+- Memories saved before a fix keep their old titles and tags until you run Regenerate summaries (Brain, List view).
+- Without on-device Nano (Safari, iPad, Firefox), rules still hide keys, phones and emails, but names and addresses are
+  not detected.
 
 ## Repository layout
 
 ```
 apps/web/            the app (React, Vite, Dexie, Workbox)
-  src/features/      Capture, Vault, Inbox, Ask, Synthesize, Trace, Constellation
+  src/features/      Capture, Vault (Brain list), Inbox, Ask, Synthesize, Trace, Constellation (Brain map)
   src/services/      service implementations behind the contracts
   src/memory/        storage, ingest pipeline, Nano pass, embeddings, retrieval
   src/ai/            Firebase AI Logic, App Check and Remote Config
