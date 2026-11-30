@@ -45,7 +45,32 @@ async function candidates(db: HybridDb): Promise<Chunk[]> {
   return (await db.chunks.toArray()).filter((c) => !flagged.has(c.memoryId));
 }
 
-const BATCH = 8; // texts per worker message, so capture can report progress
+// A request about the whole vault has no topic, so no chunk reaches the floor. It counts only when every word is a generic
+// one: "summarize all my notes" is, "summarize the thesis notes" is a normal question, and so is "summarize everything so
+// far" (about the chat).
+const GENERIC = new Set(
+  ('a about all an and any are brain brief can could do entire everything full get give have i in is know list me memories memory my note notes of ' +
+    'overview please quick recap review save saved short show stored summarise summarize summary tell the vault what whats whole you your').split(' '),
+);
+const ASKS = /\b(summari[sz]e|summary|overview|recap|list|show|review|what|whats)\b/;
+const EVERY_NOTE = /\b(all|everything|notes|memories|vault|brain)\b|\bi (have )?(know|saved?|stored)\b|\bdo i have\b/;
+
+export function isWholeVaultQuestion(question: string): boolean {
+  const q = question.toLowerCase().replace(/'/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+  const text = q.join(' ');
+  return ASKS.test(text) && EVERY_NOTE.test(text) && q.every((w) => GENERIC.has(w));
+}
+
+// One chunk (the first) of every candidate memory, newest memory first. The caller takes as many as its budget holds.
+// shortcut: only the opening ~800 chars of a long note are shown on device; use stored summaries if that reads too thin.
+async function newestFirst(db: HybridDb, chunks: Chunk[]): Promise<Citation[]> {
+  const first = new Map<string, Chunk>();
+  for (const c of chunks) if (c.index < (first.get(c.memoryId)?.index ?? Infinity)) first.set(c.memoryId, c);
+  const memories = await db.memories.orderBy('createdAt').reverse().primaryKeys();
+  return memories.flatMap((id) => (first.has(id) ? [cite(first.get(id)!, 0)] : []));
+}
+
+const BATCH = 8;// texts per worker message, so capture can report progress
 // A stalled model download never rejects, and a capture stores nothing until embedding ends. Per batch, so a large file
 // that keeps moving is not cut off. The first batch includes the model load.
 // shortcut: the call is abandoned and the worker kept, so while it stays stuck each capture waits this long again.
@@ -102,6 +127,7 @@ async function heal(db: HybridDb, embed: Embed, chunks: Chunk[]): Promise<void> 
 
 export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string, threshold = RETRIEVAL_THRESHOLD): Promise<Citation[]> {
   const chunks = await candidates(db);
+  if (isWholeVaultQuestion(question)) return newestFirst(db, chunks); // no similarity floor and no TOP_K
   if (!bm25) {
     const query = (await embed([question]))[0];
     await heal(db, embed, chunks);

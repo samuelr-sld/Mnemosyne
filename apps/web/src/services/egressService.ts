@@ -13,9 +13,10 @@ import type {
 } from '@hybrid/contracts';
 import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
-import { latestMark, type ChatSnapshot } from './askService';
+import { coverageNote, latestMark, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
+import { isWholeVaultQuestion } from '../memory/retrieval';
 
 // The Egress gate (invariant 5, G6; spec 4.3). Nothing reaches the cloud except through approve(), which sends the last
 // clean mint and writes the EgressLog row first.
@@ -53,6 +54,7 @@ interface Draft {
   gate: Map<string, string>; // [GATE_*_N] -> the value the user accepted, read off each edit
   chat?: ChatSnapshot; // cloud_ask only
   flagged: boolean; // an acknowledged flagged memory is attached
+  coverage?: string; // a whole-vault ask that does not attach every note says so under the answer
 }
 
 // Added to a cloud_ask that has earlier turns and no notes. It goes last: the drawer expects the history block first.
@@ -197,8 +199,14 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       const minted = mintSanitized(final);
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
 
+      const attached = memories.filter((m) => !m.injectionFlag).length;
+      const partial =
+        req.purpose === 'cloud_ask' && attached > 0 && isWholeVaultQuestion(req.prompt) &&
+        attached < (await db.memories.filter((m) => !m.injectionFlag).count());
+
       const draftId = crypto.randomUUID();
       const draft: Draft = {
+        ...(partial && { coverage: coverageNote(attached) }),
         req,
         payload: minted.text,
         rulesOnlyMemoryIds: memories.filter((m) => m.protection === 'rules_only').map((m) => m.id),
@@ -265,6 +273,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       await db.egressLogs.update(log.id, { inferenceSource: result.inferenceSource });
       drafts.delete(draftId);
       const answer = await rehydrate(result.text, d.gate);
+      if (d.coverage) answer.text += `\n\n${d.coverage}`; // appended, so offsets into the text stay valid
       // Saved restored. An answer built on a flagged memory is marked, so its content never reaches the local prompt or a
       // later send without a new acknowledgement (D12).
       await d.chat?.record({
