@@ -2,7 +2,7 @@ import type { CaptureProgress, Finding, MemoryType, Provenance } from '@hybrid/c
 import { findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb, StoredMemory, StoredSuggestion } from './db';
 import type { Embed } from './embedClient';
-import { collapse, nanoPass, type NanoRun, type NanoStats } from './nanoPass';
+import { collapse, nanoPass, type NanoPassResult, type NanoRun, type NanoStats } from './nanoPass';
 import { embedChunks } from './retrieval';
 import { hideValues } from './summary';
 
@@ -62,19 +62,10 @@ export async function resolvePlaceholders(db: HybridDb, findings: Finding[], val
   return placeholders;
 }
 
-export async function ingest(
-  { db, nano, embed }: IngestDeps,
-  input: IngestInput,
-  onProgress?: (p: CaptureProgress) => void,
-): Promise<IngestResult> {
-  const { text } = input;
-  onProgress?.({ stage: 'rules' });
-  const rules = findRules(text);
-
-  const pass = await nanoPass(text, nano, (done, total) => onProgress?.({ stage: 'nano', done, total }));
-  // Add-only for the hard tier: the rules result is redacted whatever Nano says. Nano findings are soft tier (contract change
-  // 002): they are stored as suggestions the user reviews, never redacted here. A Nano span that touches a rules span is
-  // dropped (hard beats soft, G4).
+// What will be hidden at once, and what stays a suggestion. Shared with the inbox, which scans a capture before saving it.
+// Add-only: the rules result is redacted whatever Nano says. Nano findings are soft tier (contract change 002): stored as
+// suggestions the user reviews. A Nano span that touches a rules span is dropped (hard beats soft, G4).
+export function analyze(text: string, rules: ReturnType<typeof findRules>, pass: NanoPassResult) {
   const ruled = mergeFindings(rules.findings);
   const extra = mergeFindings(pass.findings).filter((n) => !ruled.some((r) => n.start < r.end && r.start < n.end));
   const nanoValue = (n: Finding) => pass.canonical.get(`${n.start}:${n.end}`) ?? collapse(text.slice(n.start, n.end));
@@ -84,6 +75,20 @@ export async function ingest(
   const suggestions: StoredSuggestion[] = extra
     .filter((n) => n.category !== 'account_id')
     .map((n) => ({ ...n, status: 'pending' as const, value: nanoValue(n) }));
+  return { findings, valueOf, suggestions };
+}
+
+export async function ingest(
+  { db, nano, embed }: IngestDeps,
+  input: IngestInput,
+  onProgress?: (p: CaptureProgress) => void,
+  scanned?: NanoPassResult, // a pass already run on this text (an inbox decision), so the choices match what was found
+): Promise<IngestResult> {
+  const { text } = input;
+  onProgress?.({ stage: 'rules' });
+  const rules = findRules(text);
+  const pass = scanned ?? (await nanoPass(text, nano, (done, total) => onProgress?.({ stage: 'nano', done, total })));
+  const { findings, valueOf, suggestions } = analyze(text, rules, pass);
 
   const chunks = embed ? await embedChunks(embed, text, (done, total) => onProgress?.({ stage: 'embed', done, total })) : [];
 

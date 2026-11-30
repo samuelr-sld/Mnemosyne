@@ -4,7 +4,7 @@ import { initializeLocalModel,runCloudCapable, runLocalOnly, warmLocalModel } fr
 import { chatLimits, loadRemoteConfig } from '../ai/remoteConfig';
 import { db } from '../memory/db';
 import { createEmbedder } from '../memory/embedClient';
-import { createMemoryService } from '../memory/memoryService';
+import { createMemoryService, scanCapture } from '../memory/memoryService';
 import { NANO_UNAVAILABLE } from '../memory/nanoPass';
 import { retrieve } from '../memory/retrieval';
 import { mockServices } from '../mocks';
@@ -70,7 +70,8 @@ const inbox = createInboxService({
   send: createExtensionSend(import.meta.env.VITE_EXTENSION_ID),
   has: async (id) => !!(await db.memories.get(id)),
   list: () => memory.list(),
-  add: (input, committed) => memory.addCaptured(input, committed),
+  add: (input, committed, scanned) => memory.addCaptured(input, committed, scanned),
+  decisions: { table: db.decisions, scan: (text) => scanCapture(text, nano), memory },
 });
 
 // Drain when the app opens and every time its window regains focus (spec 4.2). Without the extension this does nothing.

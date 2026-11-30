@@ -322,7 +322,24 @@ export interface InboxStatus {
   pending: number;
 }
 
+// Contract change 012: an extension capture that is not saved until the user decides.
+export interface PendingDecision {
+  id: string; // the outbox item id; it becomes the memory id
+  title: string; // raw page title, shown locally only
+  text: string; // raw capture, shown locally only
+  siteUrl: string;
+  capturedAt: number;
+  findings: PrivacyChoice[]; // may be empty when only `flagged` holds it back
+  hiddenAutomatically: number;
+  flagged: boolean; // possible prompt injection: saving keeps the flag, so it stays out of Ask until reviewed
+}
+
 export interface InboxService {
+  // Contract change 012. Optional only until the mock has them.
+  pendingDecisions?(): Promise<PendingDecision[]>; // oldest first; the count is its length
+  resolve?(id: string, choices: { text: string; hide: boolean }[]): Promise<MemoryItem>; // saves; unlisted findings are hidden
+  discard?(id: string): Promise<void>; // drops the capture for good
+  subscribe?(listener: () => void): Unsubscribe; // fires when the pending list changes, in any tab
   status(): Promise<InboxStatus>;
   sync(): Promise<MemoryItem[]>; // drain, ingest through the Shield, ack after commit; returns the new memories
   list(): Promise<MemoryItem[]>; // memories whose provenance.channel is 'extension'
