@@ -18,6 +18,21 @@ import {
   summarizeGraph,
   truncateNodeLabel,
 } from './constellationHelpers';
+import { drawConstellationNode, getNodeRadiusPx, type CanvasPalette, type DrawNodeInput } from './drawNode';
+import {
+  captureHomePositions,
+  computeCursorRepelImpulse,
+  createCursorRepelForce,
+  CURSOR_CORE_DEADZONE_PX,
+  CURSOR_REPEL_RADIUS_PX,
+  CURSOR_REPEL_STRENGTH_PX,
+  hasDisplacedNodes,
+  hasNodeNearPointer,
+  wrapForceForCursorMode,
+  type D3ForceLike,
+  type PhysicsNode,
+  type Point2D,
+} from './cursorPhysics';
 
 const SAMPLE_NODES: GraphNode[] = [
   { id: 'mem-1', label: 'Typed note [API_KEY_1]', type: 'note', channel: 'app', protection: 'full' },
@@ -236,5 +251,304 @@ describe('clampZoom', () => {
   it('pulls a stretched zoom back to the limit it passed', () => {
     expect(clampZoom(7.5, 0.25, 6)).toBe(6);
     expect(clampZoom(0.2, 0.25, 6)).toBe(0.25);
+  });
+});
+
+describe('drawConstellationNode (ring-free polish)', () => {
+  const palette: CanvasPalette = {
+    bg: '#FCFBF7',
+    edge: '#8C8577',
+    edgeActive: '#85621F',
+    label: '#1A1814',
+    selected: '#1A1814',
+    cited: '#85621F',
+    topics: ['#2F6690', '#2F7A57', '#7A4988', '#B05A36', '#387278', '#6E6A61'],
+    ring: { secret: '#A32A29', suggestion: '#6B3B7B' },
+  };
+
+  function makeMockCtx() {
+    const fills: Array<{ alpha: number; fillStyle: string; radii: number[] }> = [];
+    const circleStrokes: number[] = [];
+    const setLineDashCalls: number[][] = [];
+    const arcRadii: number[] = [];
+    let currentArcRadii: number[] = [];
+    let currentAlpha = 1;
+    let currentFillStyle = '';
+
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {
+        currentArcRadii = [];
+      },
+      closePath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      rect: () => {},
+      translate: () => {},
+      scale: () => {},
+      arc: (_x: number, _y: number, r: number) => {
+        currentArcRadii.push(r);
+        arcRadii.push(r);
+      },
+      fill: () => {
+        fills.push({ alpha: currentAlpha, fillStyle: currentFillStyle, radii: [...currentArcRadii] });
+      },
+      stroke: (path?: unknown) => {
+        if (path === undefined) {
+          circleStrokes.push(...currentArcRadii);
+        }
+      },
+      setLineDash: (segments: number[]) => {
+        setLineDashCalls.push(segments);
+      },
+      fillText: () => {},
+      get globalAlpha() {
+        return currentAlpha;
+      },
+      set globalAlpha(v: number) {
+        currentAlpha = v;
+      },
+      get fillStyle() {
+        return currentFillStyle;
+      },
+      set fillStyle(v: string) {
+        currentFillStyle = v;
+      },
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      strokeStyle: '#000',
+      font: '',
+      textAlign: 'start',
+      textBaseline: 'alphabetic',
+    } as unknown as CanvasRenderingContext2D;
+
+    return { ctx, fills, circleStrokes, setLineDashCalls, arcRadii };
+  }
+
+  const baseInput: DrawNodeInput = {
+    x: 100,
+    y: 100,
+    scale: 1,
+    topic: 0,
+    source: 'typed',
+    ring: 'none',
+    flagged: false,
+    basicPrivacy: false,
+    cited: false,
+    selected: false,
+    active: false,
+    hovered: false,
+    label: 'Test note',
+    strongLabel: false,
+  };
+
+  it('draws zero outer ring strokes or dashed strokes across all node states', () => {
+    const states: Partial<DrawNodeInput>[] = [
+      { ring: 'none' },
+      { ring: 'secret' },
+      { ring: 'suggestion' },
+      { ring: 'unknown' },
+      { cited: true, ring: 'secret' },
+      { selected: true, active: true, hovered: true, flagged: true, basicPrivacy: true },
+    ];
+    for (const patch of states) {
+      const mock = makeMockCtx();
+      drawConstellationNode(mock.ctx, palette, { ...baseInput, ...patch });
+      expect(mock.circleStrokes).toEqual([]);
+      expect(mock.setLineDashCalls).toEqual([]);
+    }
+  });
+
+  it('increases node radius for hovered, selected/cited, and active states', () => {
+    const rDefault = getNodeRadiusPx(baseInput);
+    const rHovered = getNodeRadiusPx({ ...baseInput, hovered: true });
+    const rSelected = getNodeRadiusPx({ ...baseInput, selected: true });
+    const rCited = getNodeRadiusPx({ ...baseInput, cited: true });
+    const rActive = getNodeRadiusPx({ ...baseInput, active: true });
+    const rActiveSelected = getNodeRadiusPx({ ...baseInput, active: true, selected: true });
+
+    expect(rDefault).toBe(11);
+    expect(rHovered).toBeGreaterThan(rDefault);
+    expect(rSelected).toBeGreaterThan(rHovered);
+    expect(rCited).toBe(rSelected);
+    expect(rActive).toBeGreaterThan(rSelected);
+    expect(rActiveSelected).toBeGreaterThan(rActive);
+  });
+
+  it('draws translucent glow layers for cited/secret/suggestion/selected and a clean single disc for none', () => {
+    const clean = makeMockCtx();
+    drawConstellationNode(clean.ctx, palette, baseInput);
+    expect(clean.fills).toHaveLength(1);
+    expect(clean.fills[0].alpha).toBe(1);
+    expect(clean.fills[0].fillStyle).toBe(palette.topics[0]);
+
+    const cited = makeMockCtx();
+    drawConstellationNode(cited.ctx, palette, { ...baseInput, cited: true });
+    expect(cited.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.cited)).toHaveLength(2);
+
+    const secret = makeMockCtx();
+    drawConstellationNode(secret.ctx, palette, { ...baseInput, ring: 'secret' });
+    expect(secret.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.secret)).toHaveLength(2);
+
+    const suggestion = makeMockCtx();
+    drawConstellationNode(suggestion.ctx, palette, { ...baseInput, ring: 'suggestion' });
+    expect(suggestion.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.suggestion)).toHaveLength(2);
+
+    const selected = makeMockCtx();
+    drawConstellationNode(selected.ctx, palette, { ...baseInput, selected: true });
+    expect(selected.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.selected)).toHaveLength(2);
+  });
+});
+
+describe('cursorPhysics', () => {
+  it('pushes nodes gently within radius, skips inside core deadzone, and stops past radius', () => {
+    const insideDeadzone = computeCursorRepelImpulse(
+      10,
+      0,
+      CURSOR_REPEL_RADIUS_PX,
+      CURSOR_CORE_DEADZONE_PX,
+      CURSOR_REPEL_STRENGTH_PX
+    );
+    expect(insideDeadzone).toEqual({ vx: 0, vy: 0 });
+
+    const inRing = computeCursorRepelImpulse(
+      40,
+      0,
+      CURSOR_REPEL_RADIUS_PX,
+      CURSOR_CORE_DEADZONE_PX,
+      CURSOR_REPEL_STRENGTH_PX
+    );
+    expect(inRing.vx).toBeGreaterThan(0);
+    expect(inRing.vy).toBe(0);
+
+    const beyond = computeCursorRepelImpulse(
+      CURSOR_REPEL_RADIUS_PX + 1,
+      0,
+      CURSOR_REPEL_RADIUS_PX,
+      CURSOR_CORE_DEADZONE_PX,
+      CURSOR_REPEL_STRENGTH_PX
+    );
+    expect(beyond).toEqual({ vx: 0, vy: 0 });
+  });
+
+  it('skips hovered node, respects isEnabled=false (reduced motion), and springs back on leave', () => {
+    let pointer: Point2D | null = { x: 0, y: 0 };
+    let enabled = false;
+    let hoveredId: string | null = 'hovered';
+    const homePositions = new Map<string, Point2D>([
+      ['near', { x: 40, y: 0 }],
+      ['hovered', { x: 35, y: 0 }],
+      ['far', { x: 200, y: 0 }],
+    ]);
+    const nodes: PhysicsNode[] = [
+      { id: 'near', x: 40, y: 0, vx: 0, vy: 0 },
+      { id: 'hovered', x: 35, y: 0, vx: 0, vy: 0 },
+      { id: 'far', x: 200, y: 0, vx: 0, vy: 0 },
+    ];
+    const force = createCursorRepelForce({
+      getPointer: () => pointer,
+      getZoom: () => 1,
+      isEnabled: () => enabled,
+      getHoveredId: () => hoveredId,
+      homePositions,
+    });
+    force.initialize(nodes);
+
+    // Disabled (e.g. prefers-reduced-motion): zero impulse.
+    force(1);
+    expect(nodes[0].vx).toBe(0);
+    expect(nodes[1].vx).toBe(0);
+
+    // Enabled: pushes 'near' away from pointer, leaves 'hovered' and 'far' untouched.
+    enabled = true;
+    force(1);
+    expect(nodes[0].vx).toBeGreaterThan(0);
+    expect(nodes[1].vx).toBe(0);
+    expect(nodes[2].vx).toBe(0);
+
+    // Simulate displacement then pointer leaving: home spring pulls 'near' back toward x=40.
+    nodes[0].x = 55;
+    nodes[0].vx = 0;
+    pointer = null;
+    hoveredId = null;
+    expect(hasDisplacedNodes(nodes, homePositions)).toBe(true);
+    force(1);
+    expect(nodes[0].vx).toBeLessThan(0);
+  });
+
+  it('captures home positions, detects nearby nodes without sqrt, and handles 250 nodes smoothly', () => {
+    const nodes: PhysicsNode[] = Array.from({ length: 250 }, (_, i) => ({
+      id: 'n-' + i,
+      x: (i % 25) * 30,
+      y: Math.floor(i / 25) * 30,
+      vx: 0,
+      vy: 0,
+    }));
+    const homes = new Map<string, Point2D>();
+    captureHomePositions(nodes, homes);
+    expect(homes.size).toBe(250);
+    expect(hasNodeNearPointer(nodes, { x: 100, y: 100 }, CURSOR_REPEL_RADIUS_PX)).toBe(true);
+    expect(hasNodeNearPointer(nodes, { x: -500, y: -500 }, CURSOR_REPEL_RADIUS_PX)).toBe(false);
+
+    const force = createCursorRepelForce({
+      getPointer: () => ({ x: 100, y: 100 }),
+      getZoom: () => 1,
+      isEnabled: () => true,
+      getHoveredId: () => null,
+      homePositions: homes,
+    });
+    force.initialize(nodes);
+    force(1);
+    const movedCount = nodes.filter((n) => (n.vx ?? 0) !== 0 || (n.vy ?? 0) !== 0).length;
+    expect(movedCount).toBeGreaterThan(0);
+    expect(movedCount).toBeLessThan(30);
+  });
+
+  it('wrapForceForCursorMode preserves d3-force methods and skips force ticks during cursor-only mode', () => {
+    const calls: number[] = [];
+    const initCalls: number[] = [];
+    const idCalls: unknown[] = [];
+    const linkCalls: unknown[] = [];
+    const distanceCalls: number[] = [];
+
+    const orig = ((alpha: number) => {
+      calls.push(alpha);
+    }) as D3ForceLike;
+    orig.initialize = (...args: unknown[]) => {
+      initCalls.push(args.length);
+    };
+    orig.id = (fn: (d: unknown) => unknown) => {
+      idCalls.push(fn({ id: 'a' }));
+      return orig;
+    };
+    orig.links = (links: unknown[]) => {
+      linkCalls.push(links.length);
+      return orig;
+    };
+    orig.distance = (d: number) => {
+      distanceCalls.push(d);
+      return orig;
+    };
+
+    let cursorOnly = false;
+    const wrapped = wrapForceForCursorMode(orig, () => cursorOnly);
+
+    wrapped.initialize?.([], () => 0.5);
+    wrapped.id?.((d) => (d as { id: string }).id).links?.([1, 2, 3]);
+    wrapped.distance?.(90);
+
+    expect(initCalls).toEqual([2]);
+    expect(idCalls).toEqual(['a']);
+    expect(linkCalls).toEqual([3]);
+    expect(distanceCalls).toEqual([90]);
+
+    wrapped(0.75);
+    expect(calls).toEqual([0.75]);
+
+    cursorOnly = true;
+    wrapped(0.5);
+    expect(calls).toEqual([0.75]);
   });
 });
