@@ -503,7 +503,7 @@ export function CaptureView({
         )}
 
         {onDeviceAI?.status === 'downloading' && (
-          <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs text-[var(--color-text)]">
+          <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-3 py-2 text-xs text-[var(--color-text)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 <strong>Setting up private AI...</strong> Captures save with automatic privacy rules

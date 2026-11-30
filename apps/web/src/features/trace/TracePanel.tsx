@@ -96,7 +96,7 @@ export function TracePanel({
           )}
 
           {transition !== null && (
-            <span className="rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-primary-strong)]">
+            <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-2.5 py-0.5 font-mono font-medium text-[var(--color-primary-strong)]">
               {transition.label}
             </span>
           )}
@@ -122,7 +122,7 @@ export function TracePanel({
       </div>
 
       {transition !== null && (
-        <div className="mb-3 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-muted)]">
+        <div className="mb-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-muted)]">
           Cycle: {transition.fromMode} ({transition.fromSource}, {transition.fromLatencyLabel}) {'->'}{' '}
           {transition.toMode} ({transition.toSource}, {transition.toLatencyLabel})
         </div>

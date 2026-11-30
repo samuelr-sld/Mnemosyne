@@ -50,7 +50,7 @@ export function OnDeviceAIPanel({
                 {statusCopy.chipLabel}
               </span>
               {statusCopy.progressLabel && (
-                <span className="rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary-strong)]">
+                <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary-strong)]">
                   {statusCopy.progressLabel}
                 </span>
               )}

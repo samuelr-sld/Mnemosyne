@@ -635,7 +635,7 @@ export function ConstellationView({
                 aria-label="Selected Constellation node"
                 className={
                   (arc?.id === activeNode.id ? 'animate-arc-enter' : 'animate-popover origin-trigger-top-left') +
-                  ' pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5'
+                  ' pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3.5'
                 }
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">

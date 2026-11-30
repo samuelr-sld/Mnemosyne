@@ -410,7 +410,7 @@ export function EgressGatePreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"
-        className="animate-popover flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface)] shadow-2xl shadow-none"
+        className="animate-popover flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl shadow-none"
       >
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
           <div className="space-y-1">
@@ -611,11 +611,11 @@ export function EgressGatePreview({
           {payloadHistory.rawHistoryBlock !== null && (
             <section
               aria-label="Earlier chat turns in outbound payload"
-              className="space-y-2 rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] p-3.5 text-xs text-[var(--color-primary-strong)]"
+              className="space-y-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-accent-tint)] p-3.5 text-xs text-[var(--color-primary-strong)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-semibold text-[var(--color-primary-strong)]">Earlier chat turns being sent</div>
-                <span className="rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-2 py-0.5 text-xs font-medium text-[var(--color-primary-strong)]">
+                <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-2 py-0.5 text-xs font-medium text-[var(--color-primary-strong)]">
                   {payloadHistory.earlierTurns.length > 0
                     ? payloadHistory.earlierTurns.length +
                       ' turn' +
@@ -632,7 +632,7 @@ export function EgressGatePreview({
                   {payloadHistory.earlierTurns.map((turn, idx) => (
                     <li
                       key={idx}
-                      className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]"
+                      className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]"
                     >
                       <div className="whitespace-pre-wrap">
                         <span className="font-semibold text-[var(--color-primary-strong)]">Q: </span>
@@ -648,7 +648,7 @@ export function EgressGatePreview({
                   ))}
                 </ol>
               ) : (
-                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border-accent)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
+                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
                   {renderSegmentedPlaceholders(payloadHistory.rawHistoryBlock)}
                 </pre>
               )}

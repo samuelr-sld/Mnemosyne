@@ -167,7 +167,7 @@ export function Composer({
 
   return (
     <div className={['w-full', className].filter(Boolean).join(' ')}>
-      <div className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3 shadow-[var(--shadow-elevated)] transition-colors focus-within:border-[var(--color-border-accent)]">
+      <div className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3 shadow-[var(--shadow-elevated)] transition-colors focus-within:border-[var(--color-focus-soft)]">
         {topRow && (
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-1 pb-2 text-xs text-[var(--color-text-muted)]">
             {topRow}

@@ -16,7 +16,7 @@ export interface CitedChunksListProps {
 }
 
 // The same gold edge marks the cited note's node in Brain.
-const CITED_EDGE = 'border-l-4 !border-l-[var(--color-secondary)]';
+const CITED_EDGE = 'border-l-2 !border-l-[var(--color-border-accent)]';
 
 /** "From second brain": one card per cited note. The whole card is the deep link into Brain. */
 export function CitedChunksList({
