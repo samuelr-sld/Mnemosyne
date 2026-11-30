@@ -96,6 +96,6 @@ describe('requests about the notes in general', () => {
     const empty = await wired(0);
     await empty.ask.askLocal('hello');
     expect(empty.local[0]).not.toContain('cannot access');
-    expect((await empty.cloudPayload('hello')).payload).toBe('hello');
+    expect((await empty.cloudPayload('hello')).payload).toMatch(/^Current local time: [^\n]+\n\nhello$/);
   });
 });

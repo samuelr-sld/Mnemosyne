@@ -19,6 +19,8 @@ const noEntities = async () => JSON.stringify({ entities: [] });
 const nanoDown = async (): Promise<string> => {
   throw new Error('Nano unavailable');
 };
+// A cloud ask payload without its first line, the clock.
+const unclocked = (payload: string) => payload.replace(/^Current local time: [^\n]+\n\n/, '');
 const cloudReply: InferenceResult = { text: 'Done for [EMAIL_1]', requestedMode: 'ONLY_IN_CLOUD', inferenceSource: 'IN_CLOUD', latencyMs: 5 };
 
 const add = (text: string, nano: (prompt: string) => Promise<string> = noEntities) => ingest({ db, nano }, { type: 'note', text, provenance }).then((r) => r.memory);
@@ -35,6 +37,25 @@ const ready = async (svc: ReturnType<typeof service>, req: Parameters<typeof svc
   if (p.status !== 'ready') throw new Error('expected ready');
   return p.preview;
 };
+
+describe('the clock line in the payload (cloud ask)', () => {
+  const now = () => new Date(2026, 10, 30, 14, 5);
+
+  it('starts a cloud ask and is neither redacted nor counted, even when the registry holds a word from it', async () => {
+    await db.entities.add({ placeholder: '[PROJECT_CODENAME_1]', value: 'Monday', category: 'project_codename' });
+    const p = await ready(service({ now }), { purpose: 'cloud_ask', prompt: 'what time is it?', memoryIds: [] });
+    expect(p.payload.startsWith('Current local time: Monday, Nov 30 2026, 2:05 PM (')).toBe(true);
+    expect(p.payload).toContain('what time is it?');
+    expect(p.redactedCount).toBe(0);
+    expect(p.categoryCounts).toEqual({});
+    expect(p.suggestions).toEqual([]);
+  });
+
+  it('is not added to a synthesis payload', async () => {
+    const p = await ready(service({ now }), { purpose: 'synthesis', prompt: 'Summarize', memoryIds: [] });
+    expect(p.payload).not.toContain('Current local time');
+  });
+});
 
 describe('EgressService.prepare', () => {
   it('sanitizes the question and appends the sanitized memories, never the raw text', async () => {
@@ -331,7 +352,7 @@ describe('EgressService.edit and approve', () => {
       await egress.approve(first.draftId);
 
       const p = await ready(egress, { purpose: 'cloud_ask', prompt: 'Summarize everything so far.', memoryIds: [] });
-      expect(p.payload.startsWith('Earlier in this chat:')).toBe(true);
+      expect(unclocked(p.payload).startsWith('Earlier in this chat:')).toBe(true);
       expect(p.payload).toContain('Current question:\nSummarize everything so far.');
       expect(p.payload).toContain('have a normal conversation');
       expect(p.payload).not.toContain(maria);
@@ -351,7 +372,7 @@ describe('EgressService.edit and approve', () => {
     it('adds no instruction to a cloud ask with no notes and no history, or to synthesis', async () => {
       const { egress } = await wired(() => 'ok');
       const p = await ready(egress, { purpose: 'cloud_ask', prompt: 'what is a monad?', memoryIds: [] });
-      expect(p.payload).toBe('what is a monad?');
+      expect(unclocked(p.payload)).toBe('what is a monad?');
       const s = await ready(egress, { purpose: 'synthesis', prompt: 'combine', memoryIds: [] });
       expect(s.payload).toBe('combine');
     });

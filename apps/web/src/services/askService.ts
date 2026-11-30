@@ -14,6 +14,7 @@ export interface AskDeps {
   hasNotes?: () => Promise<boolean>; // any unflagged memory; without it the vault is taken to be empty
   chats: HybridDb['chats']; // saved chats, local only
   limits?: () => ChatLimits; // read at each use: Remote Config (ai/remoteConfig.ts) can change them after startup
+  now?: () => Date; // the device clock; injected in tests
 }
 
 // Prompt budget. Spike 0 (docs/spikes/00-nano.md, Chrome 157): the context window is 9216 tokens and a 41,472 char prompt of
@@ -81,6 +82,15 @@ const clipWords = (s: string, max: number) => {
   return t.slice(0, space > max / 2 ? space : max - 1) + '…';
 };
 
+// The first line of every ask prompt, on device and cloud: a model has no clock. Built from parts so the wording does not
+// follow the browser's locale. It is not user content, so it is never scrubbed.
+export function clockLine(now: Date): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = new Intl.DateTimeFormat('en-US', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(now);
+  const p = (type: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === type)!.value;
+  return `Current local time: ${p('weekday')}, ${p('month')} ${p('day')} ${p('year')}, ${p('hour')}:${p('minute')} ${p('dayPeriod')} (${zone}).`;
+}
+
 // Single-turn on-device inference: one prompt carries the instruction, the short earlier turns (oldest first), the notes and
 // the question. With no notes the model chats normally, with the turns as context. Over budget,the oldest turns go before any note, then the lowest-ranked notes. The best-ranked note is
 // always in, cut short if it alone is too long. The notes that fit are the citations.
@@ -89,16 +99,18 @@ export function buildAskPrompt(
   citations: Citation[],
   history: Pick<AskExchange, 'question' | 'answer'>[] = [],
   vaultHasNotes = false,
+  now = new Date(),
 ): { prompt: string; used: Citation[] } {
+  const clock = `${clockLine(now)}\n`;
   const tail = `\nQuestion: ${question.length > QUESTION_MAX ? question.slice(0, QUESTION_MAX) : question}`;
   const turns = history.map((t, i) => `\nQ: ${latestMark(i, history.length)}${clipWords(t.question, TURN_Q_MAX)}\nA: ${clipWords(t.answer, TURN_A_MAX)}`);
   if (!citations.length) {
     // The per-turn and question caps keep this far inside the budget.
-    const system = SYSTEM_CHAT + (vaultHasNotes ? NOTES_EXIST : '');
+    const system = clock + SYSTEM_CHAT + (vaultHasNotes ? NOTES_EXIST : '');
     const prompt = turns.length ? `${system}${USE_CHAT}\n\nEarlier in this chat:${turns.join('')}\n${tail}` : `${system}\n${tail}`;
     return { prompt, used: [] };
   }
-  const system = isWholeVaultQuestion(question) ? SYSTEM_OVERVIEW : SYSTEM_NOTES;
+  const system = clock + (isWholeVaultQuestion(question) ? SYSTEM_OVERVIEW : SYSTEM_NOTES);
   const headOf = () => system +(turns.length ? `\n\nEarlier in this chat:${turns.join('')}` : '') + '\n\nNotes:\n';
   const entries = citations.map((c) => `- ${c.text}\n`);
   const allNotes = entries.reduce((n, e) => n + e.length, 0);
@@ -141,7 +153,7 @@ const carried = (turns: ChatTurn[], keep: number, withUncited = false): AskExcha
 // replaces that turn. Pass a turn id in EgressRequest if that matters.
 const turnOf = (turns: ChatTurn[], question: string) => turns.map((t) => t.question).lastIndexOf(question);
 
-export function createAskService({ retrieve, runLocal, initModel, status, chats, hasNotes = async () => false, limits = () => DEFAULT_LIMITS }: AskDeps): Required<AskService> & { chat: () => ChatSnapshot } {
+export function createAskService({ retrieve, runLocal, initModel, status, chats, hasNotes = async () => false, limits = () => DEFAULT_LIMITS, now = () => new Date() }: AskDeps): Required<AskService> & { chat: () => ChatSnapshot } {
   const view = (turns: ChatTurn[], withUncited?: boolean) => carried(turns, limits().historyTurns, withUncited);
   let enabling = false;
   // The active chat. A new object on every switch, so a request in flight can tell its chat is no longer the active one.
@@ -223,7 +235,7 @@ export function createAskService({ retrieve, runLocal, initModel, status, chats,
       // holds only answers that had notes behind them, from the active chat.
       const last = earlier.at(-1);
       if (!citations.length && last) citations = await retrieve(`${oneLine(last.question, TURN_Q_MAX)} ${question}`, FOLLOWUP_THRESHOLD);
-      const { prompt, used } = buildAskPrompt(question, citations, citations.length ? earlier : talk, !citations.length && (await hasNotes()));
+      const { prompt, used } = buildAskPrompt(question, citations, citations.length ? earlier : talk, !citations.length && (await hasNotes()), now());
       const inference = await runLocal(prompt);
       // Notes picked by recency carry score 0 (a similarity or BM25 match never does). Only they can be "the N most recent".
       const partial = citations[0]?.score === 0 && used.length < citations.length;

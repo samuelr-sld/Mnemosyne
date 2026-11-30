@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Citation, InferenceResult, LocalStatus } from '@hybrid/contracts';
 import { FOLLOWUP_THRESHOLD } from '../memory/retrieval';
-import { buildAskPrompt, createAskService, PROMPT_BUDGET_CHARS, type AskDeps } from './askService';
+import { buildAskPrompt, clockLine, createAskService, PROMPT_BUDGET_CHARS, type AskDeps } from './askService';
 
 const cite = (n: number, text = `note ${n}`): Citation => ({ memoryId: `m${n}`, chunkIndex: 0, text, score: 0.9 - n / 100 });
 const reply = (text: string): InferenceResult => ({ text, requestedMode: 'only_on_device', inferenceSource: 'ON_DEVICE', latencyMs: 5 });
@@ -35,6 +35,31 @@ const enabled = async (over: Partial<AskDeps> = {}) => {
   await m.ask.enableLocal();
   return m;
 };
+
+describe('the clock line', () => {
+  const now = new Date(2026, 10, 30, 14, 5); // local time, so the expected text holds in any zone
+  const line = `Current local time: Monday, Nov 30 2026, 2:05 PM (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`;
+
+  it('states weekday, date, 12-hour time and IANA zone', () => {
+    expect(clockLine(now)).toBe(line);
+    expect(clockLine(new Date(2026, 0, 1, 0, 0))).toContain('Thursday, Jan 1 2026, 12:00 AM (');
+  });
+
+  it('starts every on-device prompt: notes, whole vault, no notes, and no notes in a vault that has some', () => {
+    for (const [question, notes, has] of [['q', [cite(1)], false], ['summarize all my notes', [cite(1)], false], ['what time is it?', [], false], ['what time is it?', [], true]] as const) {
+      expect(buildAskPrompt(question, [...notes], [], has, now).prompt.startsWith(`${line}\n`)).toBe(true);
+    }
+  });
+
+  it('comes from the injected clock, inside the budget', async () => {
+    const { ask, runLocal } = await enabled({ now: () => now, retrieve: async () => [] });
+    await ask.askLocal('what time is it?');
+    expect(runLocal.mock.calls[0][0].startsWith(line)).toBe(true);
+    const { prompt } = buildAskPrompt('q', [cite(1, 'x'.repeat(60_000))], [], false, now);
+    expect(prompt.startsWith(line)).toBe(true);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+  });
+});
 
 describe('localStatus and enableLocal', () => {
   it('walks needs_download, downloading, ready, and reports progress', async () => {

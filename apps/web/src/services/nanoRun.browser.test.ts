@@ -35,7 +35,7 @@ describe.each([
     vi.stubGlobal('LanguageModel', { availability });
     const egress = createEgressService({ db, nano: createNanoRun(timeoutMs), runCloud: vi.fn(), rehydrate: vi.fn() });
     const r = await egress.prepare({ purpose: 'cloud_ask', prompt: `Reply to ${email}`, memoryIds: [] });
-    expect(r).toMatchObject({ status: 'ready', preview: { payload: 'Reply to [EMAIL_1]' } });
+    expect(r).toMatchObject({ status: 'ready', preview: { payload: expect.stringMatching(/^Current local time: [^\n]+\n\nReply to \[EMAIL_1\]$/) } });
     expect(runLocalOnly).toHaveBeenCalledTimes(calls);
   });
 });
