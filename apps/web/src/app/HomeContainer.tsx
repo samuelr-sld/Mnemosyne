@@ -195,10 +195,12 @@ export function HomeContainer({
   return (
     <div data-full-bleed="true" className="flex h-full w-full flex-col">
       {onDeviceAI.status === 'needs_download' && (
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6">
-          <Chip tone="warning" size="sm">
-            Basic privacy active until on-device AI is enabled
-          </Chip>
+        <div className="px-4 pt-4 sm:px-6">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-end gap-2">
+            <Chip tone="warning" size="sm">
+              Basic privacy active until on-device AI is enabled
+            </Chip>
+          </div>
         </div>
       )}
 
@@ -206,7 +208,7 @@ export function HomeContainer({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6 sm:px-6">
             {streamSlot ? (
-              <div className="mx-auto w-full max-w-5xl space-y-4">
+              <div className="mx-auto w-full max-w-3xl space-y-4">
                 {captureStreamSlot}
                 {streamSlot}
               </div>
@@ -249,26 +251,28 @@ export function HomeContainer({
             )}
           </div>
 
-          <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-4 sm:px-6">
-            <Composer
-              {...composerProps}
-              inputId={composerProps?.inputId ?? 'ask-question-input'}
-              inputLabel={composerProps?.inputLabel ?? 'Ask Mnemosyne or add to memory'}
-              value={resolvedValue}
-              onChange={handleQuestionChange}
-              onSubmit={handleDefaultSubmit}
-              placeholder={
-                composerProps?.placeholder ??
-                'Write a question, or click + to save a note, file, or link...'
-              }
-              submitLabel={composerProps?.submitLabel ?? 'Ask'}
-              plusLabel={composerProps?.plusLabel ?? 'Add to memory'}
-              plusMenuOpen={resolvedPlusOpen}
-              onPlusMenuOpenChange={handlePlusOpenChange}
-              plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
-              actionChips={mergedActionChips}
-              footerNote={composerProps?.footerNote ?? defaultFooterNote}
-            />
+          <div className="px-4 pt-2 pb-4 sm:px-6">
+            <div className="mx-auto w-full max-w-3xl">
+              <Composer
+                {...composerProps}
+                inputId={composerProps?.inputId ?? 'ask-question-input'}
+                inputLabel={composerProps?.inputLabel ?? 'Ask Mnemosyne or add to memory'}
+                value={resolvedValue}
+                onChange={handleQuestionChange}
+                onSubmit={handleDefaultSubmit}
+                placeholder={
+                  composerProps?.placeholder ??
+                  'Write a question, or click + to save a note, file, or link...'
+                }
+                submitLabel={composerProps?.submitLabel ?? 'Ask'}
+                plusLabel={composerProps?.plusLabel ?? 'Add to memory'}
+                plusMenuOpen={resolvedPlusOpen}
+                onPlusMenuOpenChange={handlePlusOpenChange}
+                plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
+                actionChips={mergedActionChips}
+                footerNote={composerProps?.footerNote ?? defaultFooterNote}
+              />
+            </div>
           </div>
         </div>
       </div>
