@@ -158,16 +158,27 @@ export function AskTurnCard({
         )}
 
         {showTrace && hasTrace && (
-          <div id={traceId} className="animate-clip-reveal">
+          <div id={traceId} className="animate-clip-reveal space-y-2">
             {turn.cloudResult ? (
-              <TracePanel
-                title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
-                inference={turn.cloudResult.result}
-                previousInference={turn.localAnswer?.inference ?? null}
-                citationCount={citedCount}
-                redactedCount={turn.cloudResult.log.redactedCount}
-                isOffline={isOffline}
-              />
+              <>
+                <TracePanel
+                  title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
+                  inference={turn.cloudResult.result}
+                  previousInference={turn.localAnswer?.inference ?? null}
+                  citationCount={citedCount}
+                  redactedCount={turn.cloudResult.log.redactedCount}
+                  isOffline={isOffline}
+                />
+                <section aria-label="Exact outbound payload" className="space-y-1.5">
+                  <h4 className="text-xs font-medium text-[var(--color-text)]">Exactly what was sent</h4>
+                  <pre
+                    tabIndex={0}
+                    className="focus-ring max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-text)]"
+                  >
+                    {turn.cloudResult.log.payload}
+                  </pre>
+                </section>
+              </>
             ) : (
               turn.localAnswer && (
                 <TracePanel

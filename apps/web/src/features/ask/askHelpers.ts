@@ -3,9 +3,9 @@ import type { AskService, Citation, LocalStatus, MemoryItem } from '@hybrid/cont
 export type AskRouteTarget = 'checking' | 'local_fallback' | 'cloud';
 
 /**
- * Where a submitted question goes. Cloud is the default and always passes the Egress gate, where the text is scrubbed
- * on-device and approved. Offline with on-device AI ready answers on the device instead. Offline without it stays on
- * the cloud route, so there is no dead end: the gate opens and waits for a connection.
+ * Where a submitted question goes. Cloud is the default and always goes through the Egress service, which scrubs the
+ * text on-device and logs it before sending (contract change 011). Offline with on-device AI ready answers on the
+ * device instead. Offline without it stays on the cloud route: the send fails and the question stays in the box.
  */
 export function resolveAskRoute(input: {
   localStatus: LocalStatus | null;
