@@ -14,6 +14,7 @@ import {
   CONSTELLATION_FIT_MIN_ZOOM,
   CONSTELLATION_FIT_PADDING_PX,
   CONSTELLATION_LABEL_SCREEN_PX,
+  filterCitedHighlightIds,
   getNodeNeighbors,
   summarizeGraph,
   truncateNodeLabel,
@@ -378,7 +379,7 @@ describe('drawConstellationNode (ring-free polish)', () => {
     expect(rActiveSelected).toBeGreaterThan(rActive);
   });
 
-  it('draws translucent glow layers for cited/secret/suggestion/selected and a clean single disc for none', () => {
+  it('draws translucent glow layers only for cited/selected/active/hovered and never for privacy rings', () => {
     const clean = makeMockCtx();
     drawConstellationNode(clean.ctx, palette, baseInput);
     expect(clean.fills).toHaveLength(1);
@@ -391,11 +392,13 @@ describe('drawConstellationNode (ring-free polish)', () => {
 
     const secret = makeMockCtx();
     drawConstellationNode(secret.ctx, palette, { ...baseInput, ring: 'secret' });
-    expect(secret.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.secret)).toHaveLength(2);
+    expect(secret.fills.filter((f) => f.alpha < 1)).toHaveLength(0);
+    expect(secret.fills.some((f) => f.fillStyle === palette.ring.secret && f.alpha === 1)).toBe(true);
 
     const suggestion = makeMockCtx();
     drawConstellationNode(suggestion.ctx, palette, { ...baseInput, ring: 'suggestion' });
-    expect(suggestion.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.suggestion)).toHaveLength(2);
+    expect(suggestion.fills.filter((f) => f.alpha < 1)).toHaveLength(0);
+    expect(suggestion.fills.some((f) => f.fillStyle === palette.ring.suggestion && f.alpha === 1)).toBe(true);
 
     const selected = makeMockCtx();
     drawConstellationNode(selected.ctx, palette, { ...baseInput, selected: true });
@@ -571,5 +574,17 @@ describe('ConstellationLegend popover visibility', () => {
     expect(
       isLegendPopoverOpen({ hovered: true, focused: true, tappedOpen: true, dismissedByEsc: true })
     ).toBe(false);
+  });
+});
+
+describe('filterCitedHighlightIds', () => {
+  it('keeps partial citations and clears whole-vault summarize-all citations', () => {
+    const nodes = ['m1', 'm2', 'm3', 'm4', 'm-flagged'];
+    const flagged = new Set(['m-flagged']);
+
+    expect(filterCitedHighlightIds(nodes, flagged, [])).toEqual([]);
+    expect(filterCitedHighlightIds(nodes, flagged, ['m2', 'm4', 'm2', 'missing'])).toEqual(['m2', 'm4']);
+    expect(filterCitedHighlightIds(nodes, flagged, ['m1', 'm2', 'm3', 'm4'])).toEqual([]);
+    expect(filterCitedHighlightIds(['only-one'], new Set(), ['only-one'])).toEqual(['only-one']);
   });
 });

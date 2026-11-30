@@ -45,14 +45,13 @@ export function isLegendPopoverOpen({
   return (hovered || focused || tappedOpen) && !dismissedByEsc;
 }
 
-/** Ring-free privacy glyphs matching the canvas node glow and non-colour corner marks. */
+/** Halo-free privacy glyphs matching the canvas non-colour corner marks. */
 function PrivacySample({ kind }: { kind: 'secret' | 'suggestion' | 'none' }) {
   if (kind === 'secret') {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
-        style={{ background: 'color-mix(in srgb, var(--color-danger) 20%, transparent)' }}
+        className="inline-flex h-4 w-4 items-center justify-center"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <polygon points="6,0.5 11.5,6 6,11.5 0.5,6" fill="var(--color-danger)" />
@@ -65,8 +64,7 @@ function PrivacySample({ kind }: { kind: 'secret' | 'suggestion' | 'none' }) {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
-        style={{ background: 'color-mix(in srgb, var(--color-soft) 20%, transparent)' }}
+        className="inline-flex h-4 w-4 items-center justify-center"
       >
         <span className="inline-flex h-3 w-3 items-center justify-center rounded-full bg-[var(--color-soft)] text-[9px] font-bold text-[var(--color-bg)]">
           ?

@@ -51,6 +51,7 @@ import {
   CONSTELLATION_FIT_MIN_ZOOM,
   CONSTELLATION_FIT_PADDING_PX,
   CONSTELLATION_GROUP_LABEL,
+  filterCitedHighlightIds,
   getNodeNeighbors,
   groupTopics,
   PRIVACY_RING_LABEL,
@@ -300,10 +301,27 @@ export function ConstellationView({
     return () => observer.disconnect();
   }, [data]);
 
+  const effectiveHighlightedIds = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+    const flaggedIds = new Set<string>();
+    for (const [id, info] of privacyById) {
+      if (info.flagged) {
+        flaggedIds.add(id);
+      }
+    }
+    return filterCitedHighlightIds(
+      data.nodes.map((n) => n.id),
+      flaggedIds,
+      highlightedMemoryIds
+    );
+  }, [data, highlightedMemoryIds, privacyById]);
+
   const summary = useMemo(
     () =>
       data
-        ? summarizeGraph(data, highlightedMemoryIds)
+        ? summarizeGraph(data, effectiveHighlightedIds)
         : {
             nodeCount: 0,
             linkCount: 0,
@@ -312,7 +330,7 @@ export function ConstellationView({
             highlightedCount: 0,
             activeHighlightedIds: [],
           },
-    [data, highlightedMemoryIds]
+    [data, effectiveHighlightedIds]
   );
 
   const activeHighlightedSet = useMemo(
