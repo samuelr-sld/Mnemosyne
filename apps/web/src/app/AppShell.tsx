@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type 
 import type { InboxStatus } from '@hybrid/contracts';
 import { shouldShowInbox } from '../features/inbox/inboxHelpers';
 import { PRODUCT_NAME } from './branding';
-import { getPlainPrivacyStatusCopy, type OnDeviceAIState } from './onDeviceAI';
+import { type OnDeviceAIState } from './onDeviceAI';
 import { PRIMARY_ROUTES, type AppRoute, type PrimaryRoute } from './router';
 import type { ThemeMode } from './theme';
 import {
@@ -19,8 +19,6 @@ import {
   PanelLeftOpenIcon,
   SettingsIcon,
   ShieldAlertIcon,
-  ShieldCheckIcon,
-  ShieldIcon,
   SunIcon,
   useAnimatedPresence,
   WifiOffIcon,
@@ -140,17 +138,6 @@ export function AppShell({
 
   const visibleRoutes = PRIMARY_ROUTES.filter(
     (item) => item.id !== 'inbox' || shouldShowInbox(inboxStatus)
-  );
-  const plainStatus = getPlainPrivacyStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
-
-  const statusIcon = (
-    <IconSwap iconKey={plainStatus.tone}>
-      {plainStatus.tone === 'success' ? (
-        <ShieldCheckIcon size={13} />
-      ) : (
-        <ShieldIcon size={13} />
-      )}
-    </IconSwap>
   );
 
   return (
@@ -338,39 +325,25 @@ export function AppShell({
       </aside>
 
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg)]/90 px-4 py-3 backdrop-blur-xs sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            {!expanded && (
-              <h1 className="font-serif-display truncate text-lg font-semibold tracking-tight text-[var(--color-text)]">
-                {PRODUCT_NAME}
-              </h1>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={plainStatus.tone} size="md" icon={statusIcon}>
-              {plainStatus.label}
-              {plainStatus.progressLabel ? ` (${plainStatus.progressLabel})` : ''}
-            </Chip>
-
-            {plainStatus.showEnableAction && (
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={onDeviceAI.isEnabling}
-                onClick={() => void onDeviceAI.enableLocal()}
-              >
-                {onDeviceAI.isEnabling ? 'Enabling...' : 'Enable private AI'}
-              </Button>
-            )}
+        {(!expanded || isOffline) && (
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg)]/90 px-4 py-3 backdrop-blur-xs sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {!expanded && (
+                <h1 className="font-serif-display truncate text-lg font-semibold tracking-tight text-[var(--color-text)]">
+                  {PRODUCT_NAME}
+                </h1>
+              )}
+            </div>
 
             {isOffline && (
-              <Chip tone="warning" size="md" icon={<WifiOffIcon size={13} />}>
-                Offline
-              </Chip>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone="warning" size="md" icon={<WifiOffIcon size={13} />}>
+                  Offline
+                </Chip>
+              </div>
             )}
-          </div>
-        </header>
+          </header>
+        )}
 
         <main
           className={[

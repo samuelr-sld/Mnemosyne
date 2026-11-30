@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PRIVACY_CLAIM, PRODUCT_NAME } from './branding';
 import type { HomeContainerProps } from './containerSlots';
+import { getPlainPrivacyStatusCopy } from './onDeviceAI';
 import {
   Chip,
   CodeIcon,
@@ -158,6 +159,41 @@ export function HomeContainer({
     </>
   );
 
+  const plainStatus = getPlainPrivacyStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
+  const statusDotClass =
+    plainStatus.tone === 'success'
+      ? 'bg-[var(--color-success)]'
+      : plainStatus.tone === 'warning'
+        ? 'bg-[var(--color-warning)]'
+        : 'bg-[var(--color-text-muted)]';
+
+  const defaultFooterNote = (
+    <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 leading-relaxed tabular-nums">
+      <span role="status" className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass}`} />
+        <span>
+          {plainStatus.label}
+          {plainStatus.progressLabel ? ` (${plainStatus.progressLabel})` : ''}
+        </span>
+      </span>
+      {plainStatus.showEnableAction && (
+        <>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            disabled={onDeviceAI.isEnabling}
+            onClick={() => void onDeviceAI.enableLocal()}
+            className="focus-ring cursor-pointer font-medium text-[var(--color-primary-strong)] underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {onDeviceAI.isEnabling ? 'Enabling...' : 'Enable private AI'}
+          </button>
+        </>
+      )}
+      <span aria-hidden="true">·</span>
+      <span>{PRIVACY_CLAIM}</span>
+    </div>
+  );
+
   return (
     <div className="mx-auto flex h-full w-full max-w-5xl flex-col">
       {onDeviceAI.status === 'needs_download' && (
@@ -233,7 +269,7 @@ export function HomeContainer({
               onPlusMenuOpenChange={handlePlusOpenChange}
               plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
               actionChips={mergedActionChips}
-              footerNote={composerProps?.footerNote ?? PRIVACY_CLAIM}
+              footerNote={composerProps?.footerNote ?? defaultFooterNote}
             />
           </div>
         </div>
