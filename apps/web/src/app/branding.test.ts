@@ -17,7 +17,7 @@ describe('app/branding (P3-FE-02 D15/D16 copy)', () => {
 
   it('uses the approved privacy claim without claiming zero PII leaves the device', () => {
     expect(PRIVACY_CLAIM).toBe(
-      'Nothing leaves the device without local scrubbing and user approval.'
+      "Nothing leaves the device without local scrubbing. You choose what's kept when you save."
     );
     expect(PRIVACY_CLAIM.toLowerCase()).not.toContain('zero pii');
   });

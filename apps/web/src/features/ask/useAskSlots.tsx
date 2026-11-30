@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Citation, EgressPreview, MemoryItem } from '@hybrid/contracts';
+import type { Citation, EgressPrepared, EgressResult, MemoryItem } from '@hybrid/contracts';
 import type { OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
-import { EgressGatePreview } from '../../components/EgressGatePreview';
 import { Button, Details, type ComposerProps } from '../../components/ui';
 import { TracePanel } from '../trace/TracePanel';
 import type { AskFallbackReason } from '../trace/traceHelpers';
@@ -67,14 +66,13 @@ function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
   }));
 }
 
-interface CloudGateState {
+interface CloudSend {
   mode: 'new_turn' | 'improve_turn';
   turnId: string | null;
   question: string;
   citations: Citation[];
   memoryIds: string[];
-  hasFlaggedMemory?: boolean;
-  preview: EgressPreview;
+  hasFlaggedMemory: boolean;
 }
 
 interface BlockedCloudAskState {
@@ -115,7 +113,6 @@ export function useAskSlots({
   const [chats, setChats] = useState<SavedChatSummary[]>([]);
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => readActiveChatId(ask));
-  const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
   const [blockedCloudAsk, setBlockedCloudAsk] = useState<BlockedCloudAskState | null>(null);
   const [cloudFlagAckChecked, setCloudFlagAckChecked] = useState(false);
   const [isAskingLocal, setIsAskingLocal] = useState(false);
@@ -259,15 +256,6 @@ export function useAskSlots({
   const composerState = getAskComposerState({ isBusy, isChatFull, routeTarget });
   const improveCloudState = getImproveWithCloudState({ isBusy, isOffline });
 
-  function closeActiveCloudGate() {
-    setCloudGate((prev) => {
-      if (prev) {
-        egress.cancel(prev.preview.draftId);
-      }
-      return null;
-    });
-  }
-
   function clearPendingAndAlertState() {
     setBlockedCloudAsk(null);
     setCloudFlagAckChecked(false);
@@ -284,7 +272,6 @@ export function useAskSlots({
     askSeqRef.current++;
     chatOpSeqRef.current++;
     nextTurnNumberRef.current = 1;
-    closeActiveCloudGate();
     ask.newConversation();
     setTurns([]);
     setActiveChatId(null);
@@ -298,7 +285,6 @@ export function useAskSlots({
   async function handleOpenChat(id: string) {
     const opSeq = ++chatOpSeqRef.current;
     askSeqRef.current++;
-    closeActiveCloudGate();
     clearPendingAndAlertState();
 
     try {
@@ -337,7 +323,6 @@ export function useAskSlots({
     if (wasActive) {
       askSeqRef.current++;
       nextTurnNumberRef.current = 1;
-      closeActiveCloudGate();
       setTurns([]);
       setActiveChatId(null);
       onLastAskCitationsChange?.([]);
@@ -378,7 +363,6 @@ export function useAskSlots({
     }
 
     const seq = ++askSeqRef.current;
-    closeActiveCloudGate();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
@@ -455,6 +439,106 @@ export function useAskSlots({
     }
   }
 
+  function discardDraft(prepared: EgressPrepared) {
+    if (prepared.status === 'ready') {
+      egress.cancel(prepared.preview.draftId);
+    }
+  }
+
+  // Contract change 011: a ready cloud Ask is sent at once. A flagged memory is 'blocked' until acknowledged.
+  async function sendCloud(send: CloudSend, draftId: string, seq: number) {
+    let res: EgressResult;
+    try {
+      res = await egress.approve(draftId);
+    } catch (err) {
+      egress.cancel(draftId);
+      throw err;
+    }
+    if (!mountedRef.current) {
+      return;
+    }
+    if (seq !== askSeqRef.current) {
+      // The user moved on while it was in flight. The service saved it to the chat it was asked in.
+      void refreshChats();
+      return;
+    }
+    applyCloudAnswer(send, res);
+  }
+
+  function applyCloudAnswer(send: CloudSend, res: EgressResult) {
+    setErrorMsg(null);
+    setLastLocalError(null);
+    setLastCloudErrorQuestion(null);
+    onLastAskCitationsChange?.(uniqueCitedMemoryIds(send.citations));
+
+    if (send.mode === 'new_turn') {
+      const answeredFromChat = isChatOnlyCloudPayload(
+        res.log.payload,
+        send.citations.length
+      );
+      const turnNumber = nextTurnNumberRef.current++;
+      const newTurn: AskTurn = {
+        id: 'turn-' + turnNumber + '-' + Date.now(),
+        turnNumber,
+        question: send.question,
+        askedAt: Date.now(),
+        localAnswer: null,
+        restoredAnswerText: null,
+        restoredCitationIds: [],
+        restoredSource: null,
+        hasFlaggedMemory: send.hasFlaggedMemory,
+        answeredFromChat,
+        cloudCitations: send.citations,
+        cloudResult: res,
+      };
+      setTurns((prev) => [...prev, newTurn]);
+      setActiveChatId(readActiveChatId(ask));
+      void refreshChats();
+      setLiveAnnouncement(
+        buildAnswerAnnouncement({
+          turnNumber,
+          source: res.result.inferenceSource ?? 'IN_CLOUD',
+          citationCount: send.citations.length,
+          answeredFromChat,
+          answerText: res.answer.text,
+        })
+      );
+      return;
+    }
+
+    const targetTurn = turns.find((item) => item.id === send.turnId);
+    setTurns((prev) =>
+      prev.map((item) => {
+        if (item.id !== send.turnId) {
+          return item;
+        }
+        const turnCitedCount =
+          (item.localAnswer?.citations.length ?? item.cloudCitations.length) ||
+          item.restoredCitationIds.length;
+        return {
+          ...item,
+          cloudResult: res,
+          hasFlaggedMemory: item.hasFlaggedMemory || send.hasFlaggedMemory,
+          answeredFromChat:
+            turnCitedCount === 0
+              ? item.answeredFromChat || isChatOnlyCloudPayload(res.log.payload, 0)
+              : false,
+        };
+      })
+    );
+    setActiveChatId(readActiveChatId(ask));
+    void refreshChats();
+    setLiveAnnouncement(
+      buildAnswerAnnouncement({
+        turnNumber: targetTurn?.turnNumber ?? turns.length,
+        source: res.result.inferenceSource ?? 'IN_CLOUD',
+        improved: true,
+        citationCount: send.citations.length,
+        answerText: res.answer.text,
+      })
+    );
+  }
+
   async function prepareCloudAskForNewTurn(
     questionOverride?: string,
     acknowledgedFlagged?: string[],
@@ -475,7 +559,6 @@ export function useAskSlots({
     }
 
     const seq = ++askSeqRef.current;
-    closeActiveCloudGate();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
@@ -503,6 +586,7 @@ export function useAskSlots({
         acknowledgedFlagged,
       });
       if (!mountedRef.current || seq !== askSeqRef.current) {
+        discardDraft(prepared);
         return;
       }
 
@@ -518,15 +602,18 @@ export function useAskSlots({
         return;
       }
 
-      setCloudGate({
-        mode: 'new_turn',
-        turnId: null,
-        question: trimmed,
-        citations,
-        memoryIds,
-        hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
-        preview: prepared.preview,
-      });
+      await sendCloud(
+        {
+          mode: 'new_turn',
+          turnId: null,
+          question: trimmed,
+          citations,
+          memoryIds,
+          hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
+        },
+        prepared.preview.draftId,
+        seq
+      );
     } catch (err) {
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
@@ -536,10 +623,10 @@ export function useAskSlots({
         setLastCloudErrorQuestion(null);
         void refreshChats();
       } else if (onDeviceAI.status === 'ready') {
-        void runLocalAsk(trimmed, isOffline ? 'offline' : 'cloud_failed');
+        void runLocalAsk(trimmed, navigator.onLine === false ? 'offline' : 'cloud_failed');
       } else {
         setLastCloudErrorQuestion(trimmed);
-        setErrorMsg('The cloud request could not be prepared.');
+        setErrorMsg('The cloud request failed.');
         setErrorDetail(err instanceof Error ? err.message : null);
         setQuestion((prev) => nextQuestionAfterAskAbort(prev, trimmed));
       }
@@ -568,7 +655,6 @@ export function useAskSlots({
       : rawFallbackIds;
     const memoryIds = memoryIdsOverride ?? fallbackMemoryIds;
 
-    closeActiveCloudGate();
     clearPendingAndAlertState();
     setIsPreparingCloud(true);
 
@@ -580,6 +666,7 @@ export function useAskSlots({
         acknowledgedFlagged,
       });
       if (!mountedRef.current || seq !== askSeqRef.current) {
+        discardDraft(prepared);
         return;
       }
 
@@ -595,20 +682,23 @@ export function useAskSlots({
         return;
       }
 
-      setCloudGate({
-        mode: 'improve_turn',
-        turnId: turn.id,
-        question: turn.question,
-        citations,
-        memoryIds,
-        hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
-        preview: prepared.preview,
-      });
+      await sendCloud(
+        {
+          mode: 'improve_turn',
+          turnId: turn.id,
+          question: turn.question,
+          citations,
+          memoryIds,
+          hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
+        },
+        prepared.preview.draftId,
+        seq
+      );
     } catch (err) {
       if (!mountedRef.current || seq !== askSeqRef.current) {
         return;
       }
-      setErrorMsg('The cloud request could not be prepared.');
+      setErrorMsg('The cloud request failed.');
       setErrorDetail(err instanceof Error ? err.message : null);
     } finally {
       if (mountedRef.current && seq === askSeqRef.current) {
@@ -679,7 +769,7 @@ export function useAskSlots({
   const hasStream =
     turns.length > 0 ||
     isBusy ||
-    Boolean(lastLocalError || errorMsg || blockedCloudAsk || cloudGate) ||
+    Boolean(lastLocalError || errorMsg || blockedCloudAsk) ||
     isChatFull ||
     showAIPanel;
 
@@ -719,14 +809,14 @@ export function useAskSlots({
 
         {isBusy && pendingQuestion && (
           <section
-            aria-label={isAskingLocal ? 'Pending on-device Ask' : 'Preparing Cloud Ask'}
+            aria-label={isAskingLocal ? 'Pending on-device Ask' : 'Pending Cloud Ask'}
             className="space-y-3"
           >
             <QuestionBubble question={pendingQuestion} />
             <p role="status" className="text-sm text-[var(--color-text-muted)]">
               {isAskingLocal
                 ? 'Answering on your device...'
-                : 'Hiding private info before you review it...'}
+                : 'Hiding private info, then asking the cloud...'}
             </p>
             <Details summary="Details">
               <TracePanel
@@ -780,7 +870,7 @@ export function useAskSlots({
                 disabled={isBusy}
                 onClick={() => void prepareCloudAskForNewTurn(lastLocalError.question)}
               >
-                Ask with cloud
+                Ask
               </Button>
             </div>
           )}
@@ -847,7 +937,7 @@ export function useAskSlots({
               className="mt-0.5"
             />
             <span>
-              I know these notes are flagged. Show me their safe copies before anything is sent.
+              I know these notes are flagged. Send their safe copies to the cloud with my question.
             </span>
           </label>
           <Details summary="Details">
@@ -858,7 +948,7 @@ export function useAskSlots({
               disabled={!cloudFlagAckChecked || isBusy}
               onClick={handleAcknowledgeBlockedCloudAsk}
             >
-              Confirm and review
+              Confirm and send
             </Button>
             <Button variant="secondary" size="sm"
               disabled={isBusy}
@@ -894,110 +984,6 @@ export function useAskSlots({
         </div>
       )}
 
-      {cloudGate && (
-        <EgressGatePreview
-          preview={cloudGate.preview}
-          isOffline={isOffline}
-          memoryTitles={memoryTitles}
-          questionRulesOnly={onDeviceAI.status !== 'ready'}
-          noteCount={cloudGate.memoryIds.length}
-          // Only a new question falls back: an "Improve with cloud" turn already has its answer.
-          onFallback={
-            cloudGate.mode === 'new_turn' && onDeviceAI.status === 'ready'
-              ? (reason) => {
-                  setCloudGate(null);
-                  void runLocalAsk(cloudGate.question, reason);
-                }
-              : undefined
-          }
-          onPreviewUpdate={(next) =>
-            setCloudGate((prev) =>
-              prev && prev.preview.draftId === next.draftId ? { ...prev, preview: next } : prev
-            )
-          }
-          onApproved={(res) => {
-            const approvedGate = cloudGate;
-            setCloudGate(null);
-            setErrorMsg(null);
-            setLastLocalError(null);
-            setLastCloudErrorQuestion(null);
-            onLastAskCitationsChange?.(uniqueCitedMemoryIds(approvedGate.citations));
-
-            if (approvedGate.mode === 'new_turn') {
-              const answeredFromChat = isChatOnlyCloudPayload(
-                res.log.payload,
-                approvedGate.citations.length
-              );
-              const turnNumber = nextTurnNumberRef.current++;
-              const newTurn: AskTurn = {
-                id: 'turn-' + turnNumber + '-' + Date.now(),
-                turnNumber,
-                question: approvedGate.question,
-                askedAt: Date.now(),
-                localAnswer: null,
-                restoredAnswerText: null,
-                restoredCitationIds: [],
-                restoredSource: null,
-                hasFlaggedMemory: approvedGate.hasFlaggedMemory,
-                answeredFromChat,
-                cloudCitations: approvedGate.citations,
-                cloudResult: res,
-              };
-              setTurns((prev) => [...prev, newTurn]);
-              setActiveChatId(readActiveChatId(ask));
-              void refreshChats();
-              setLiveAnnouncement(
-                buildAnswerAnnouncement({
-                  turnNumber,
-                  source: res.result.inferenceSource ?? 'IN_CLOUD',
-                  citationCount: approvedGate.citations.length,
-                  answeredFromChat,
-                  answerText: res.answer.text,
-                })
-              );
-              return;
-            }
-
-            const targetTurn = turns.find((item) => item.id === approvedGate.turnId);
-            setTurns((prev) =>
-              prev.map((item) => {
-                if (item.id !== approvedGate.turnId) {
-                  return item;
-                }
-                const turnCitedCount =
-                  (item.localAnswer?.citations.length ?? item.cloudCitations.length) ||
-                  item.restoredCitationIds.length;
-                return {
-                  ...item,
-                  cloudResult: res,
-                  hasFlaggedMemory: item.hasFlaggedMemory || approvedGate.hasFlaggedMemory,
-                  answeredFromChat:
-                    turnCitedCount === 0
-                      ? item.answeredFromChat || isChatOnlyCloudPayload(res.log.payload, 0)
-                      : false,
-                };
-              })
-            );
-            setActiveChatId(readActiveChatId(ask));
-            void refreshChats();
-            setLiveAnnouncement(
-              buildAnswerAnnouncement({
-                turnNumber: targetTurn?.turnNumber ?? turns.length,
-                source: res.result.inferenceSource ?? 'IN_CLOUD',
-                improved: true,
-                citationCount: approvedGate.citations.length,
-                answerText: res.answer.text,
-              })
-            );
-          }}
-          onCancel={() => {
-            if (cloudGate.mode === 'new_turn') {
-              setQuestion((prev) => nextQuestionAfterAskAbort(prev, cloudGate.question));
-            }
-            setCloudGate(null);
-          }}
-        />
-      )}
     </div>
   ) : undefined;
 
@@ -1040,7 +1026,7 @@ export function useAskSlots({
           </Button>
         )}
         {onDeviceAI.status === 'unavailable' && (
-          <span>On-device answers are not available here. You review every cloud request first.</span>
+          <span>On-device AI is not available here, so names in your question may not be hidden.</span>
         )}
         {routeTarget === 'cloud' && isOffline && (
           <>
@@ -1067,7 +1053,7 @@ export function useAskSlots({
     disabledReason: isChatFull ? 'This chat is full. Start a new chat to keep asking.' : undefined,
     submitDisabled: composerState.submitDisabled,
     isSubmitting: isBusy,
-    submitLabel: routeTarget === 'cloud' ? 'Ask with cloud' : 'Ask',
+    submitLabel: 'Ask',
     placeholder: isBusy
       ? 'Type your next question while this answer finishes...'
       : 'Ask about your notes...',

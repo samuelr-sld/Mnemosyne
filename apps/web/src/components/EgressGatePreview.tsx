@@ -37,15 +37,9 @@ export interface EgressGatePreviewProps {
   onCancel: () => void;
   isOffline?: boolean;
   memoryTitles?: ReadonlyMap<string, string>;
-  questionRulesOnly?: boolean;
   /** Notes in the outbound payload, for the summary line. */
   noteCount: number;
   requestLabel?: string;
-  /**
-   * Set when this question can be answered on the device instead. If the connection drops or the send fails, the gate
-   * drops its draft and calls this; the gate sends nothing more.
-   */
-  onFallback?: (reason: 'offline' | 'cloud_failed') => void;
 }
 
 function renderSegmentedPlaceholders(text: string) {
@@ -106,10 +100,8 @@ export function EgressGatePreview({
   onCancel,
   isOffline = false,
   memoryTitles,
-  questionRulesOnly = false,
   noteCount,
   requestLabel = 'your question',
-  onFallback,
 }: EgressGatePreviewProps) {
   const { egress } = useServices();
   const [draftText, setDraftText] = useState<string>(preview.payload);
@@ -206,31 +198,6 @@ export function EgressGatePreview({
     target?.focus({ preventScroll: true });
   }, [preview.draftId]);
 
-  const fellBackRef = useRef<string | null>(null);
-  const fallBack = useCallback(
-    (reason: 'offline' | 'cloud_failed') => {
-      if (!onFallback || fellBackRef.current === preview.draftId) {
-        return;
-      }
-      fellBackRef.current = preview.draftId;
-      opSeqRef.current++;
-      gateKeyToPlaceholderRef.current.clear();
-      gatePlaceholderToValueRef.current.clear();
-      gatePlaceholderCategoryRef.current.clear();
-      egress.cancel(preview.draftId);
-      leaveTowardTrigger(overlayRef.current);
-      onFallback(reason);
-    },
-    [egress, onFallback, preview.draftId]
-  );
-
-  // A send in flight is left to fail or finish by itself, so an answer can never arrive twice.
-  useEffect(() => {
-    if (isOffline && !isBusy) {
-      fallBack('offline');
-    }
-  }, [isOffline, isBusy, fallBack]);
-
   const gateState = useMemo(
     () =>
       computeEgressGateState({
@@ -288,7 +255,6 @@ export function EgressGatePreview({
   // Anything that may still be visible is said on the card itself, so one click never hides that risk.
   const visibleCount = visibleSuggestions.filter((s) => !s.redacted).length;
   const cardWarnings = [
-    questionRulesOnly ? 'Your question got basic privacy only.' : null,
     preview.rulesOnlyMemoryIds.length > 0
       ? preview.rulesOnlyMemoryIds.length +
         (preview.rulesOnlyMemoryIds.length === 1 ? ' note has' : ' notes have') +
@@ -400,10 +366,6 @@ export function EgressGatePreview({
       onApproved({ ...result, answer });
     } catch (err) {
       if (!mountedRef.current || seq !== opSeqRef.current) {
-        return;
-      }
-      if (onFallback && !(err instanceof Error && err.name === 'ChatFullError')) {
-        fallBack(navigator.onLine === false ? 'offline' : 'cloud_failed');
         return;
       }
       setGateError(err instanceof Error ? err.message : 'Egress approval failed.');
@@ -571,18 +533,6 @@ export function EgressGatePreview({
           <section aria-label="Redaction counts by category">
             <p className="text-sm text-[var(--color-text)]">{hiddenSummary}</p>
           </section>
-
-          {questionRulesOnly && (
-            <div className="rounded-[var(--radius-lg)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3.5 text-xs text-[var(--color-warning)]">
-              <div className="font-semibold text-[var(--color-warning)]">
-                Your question got basic privacy only
-              </div>
-              <p className="mt-1 text-[var(--color-warning)]">
-                On-device AI is not running, so names, addresses, or project names in your question
-                may not be hidden. Read the exact text before you approve.
-              </p>
-            </div>
-          )}
 
           {preview.rulesOnlyMemoryIds.length > 0 && (
             <div className="rounded-[var(--radius-lg)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3.5 text-xs text-[var(--color-warning)]">

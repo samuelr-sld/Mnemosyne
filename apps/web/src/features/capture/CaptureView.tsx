@@ -571,7 +571,7 @@ export function CaptureView({
             </span>
             {onNavigate && (
               <Button variant="secondary" size="sm" onClick={() => onNavigate('ask')}>
-                Ask with cloud
+                Ask
               </Button>
             )}
           </div>

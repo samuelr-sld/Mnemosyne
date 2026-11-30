@@ -1,5 +1,10 @@
-import type { AckResponse, DrainResponse, ExternalMessage, InboxService, MemoryItem, OutboxItem } from '@hybrid/contracts';
+import type { AckResponse, DrainResponse, ExternalMessage, InboxService, MemoryItem, MemoryService, OutboxItem, PendingDecision } from '@hybrid/contracts';
+import { choiceKey } from '@hybrid/shield';
+import { liveQuery } from 'dexie';
+import type { HybridDb } from '../memory/db';
 import type { IngestInput } from '../memory/ingest';
+import type { scanCapture } from '../memory/memoryService';
+import type { NanoPassResult } from '../memory/nanoPass';
 
 // Real InboxService (card P2-BE-06, spec 4.2 step 4 and Table 6). The outbox lives in the extension until it is acked, and an
 // item is acked only after its memory is committed. The memory id IS the outbox item id, so an item delivered twice (the
@@ -47,14 +52,32 @@ export interface InboxDeps {
   has: (id: string) => Promise<boolean>; // is a memory with this id already committed?
   list: () => Promise<MemoryItem[]>; // memory.list(), newest first
   // Ingests and commits, then awaits committed() before subscribers hear of the new memory (memoryService.addCaptured).
-  add: (input: IngestInput & { id: string }, committed: () => Promise<void>) => Promise<MemoryItem>;
+  add: (input: IngestInput & { id: string }, committed: () => Promise<void>, scanned?: NanoPassResult) => Promise<MemoryItem>;
+  // Contract change 012. Without it every capture is saved at once.
+  decisions?: {
+    table: HybridDb['decisions'];
+    scan: (text: string) => ReturnType<typeof scanCapture>;
+    memory: Required<Pick<MemoryService, 'get' | 'privacyReview' | 'answerPrivacy'>>;
+  };
   lock?: <T>(run: () => Promise<T>) => Promise<T>;
 }
 
 // One drain at a time across tabs, so two tabs never ingest the same item. The lock is released if the tab dies.
 const webLock = <T>(run: () => Promise<T>): Promise<T> => navigator.locks.request('hybrid-inbox-drain', run) as Promise<T>;
 
-export function createInboxService({ send, has, list, add, lock = webLock }: InboxDeps): InboxService {
+const inputOf = (item: Pick<OutboxItem, 'id' | 'kind' | 'title' | 'text' | 'siteUrl' | 'capturedAt'>) => ({
+  id: item.id,
+  type: item.kind,
+  title: item.title,
+  text: item.text,
+  provenance: { channel: 'extension' as const, siteUrl: item.siteUrl, capturedAt: item.capturedAt },
+});
+
+export function createInboxService({ send, has, list, add, decisions, lock = webLock }: InboxDeps): Required<InboxService> {
+  const waiting = () => {
+    if (!decisions) throw new Error('Inbox decisions are not configured.');
+    return decisions;
+  };
   // null: not installed, or it refused this origin.
   async function drain(): Promise<OutboxItem[] | null> {
     const r = (await send({ type: 'drain' })) as DrainResponse | undefined;
@@ -69,18 +92,20 @@ export function createInboxService({ send, has, list, add, lock = webLock }: Inb
     const errors: string[] = [];
     for (const item of (await drain()) ?? []) {
       try {
-        if (await has(item.id)) {
+        if ((await has(item.id)) || (await decisions?.table.get(item.id))) {
           await ack(item.id);
           continue;
         }
-        const input = {
-          id: item.id,
-          type: item.kind,
-          title: item.title,
-          text: item.text,
-          provenance: { channel: 'extension' as const, siteUrl: item.siteUrl, capturedAt: item.capturedAt },
-        };
-        added.push(await add(input, () => ack(item.id)));
+        // Personal details or a possible prompt injection need the user: the capture is kept here, unsaved. Anything else
+        // is saved at once, its secrets and ids replaced.
+        const scan = await decisions?.scan(item.text);
+        if (scan && (scan.findings.length || scan.flagged)) {
+          const { id, kind, title, text, siteUrl, capturedAt } = item;
+          await decisions!.table.put({ id, kind, title, text, siteUrl, capturedAt, ...scan });
+          await ack(id); // only now that it is stored here
+          continue;
+        }
+        added.push(await add(inputOf(item), () => ack(item.id), scan?.pass));
       } catch (e) {
         errors.push(e instanceof Error ? e.message : String(e)); // stays in the outbox; the others still drain
       }
@@ -103,6 +128,35 @@ export function createInboxService({ send, has, list, add, lock = webLock }: Inb
     },
     async list() {
       return (await list()).filter((m) => m.provenance.channel === 'extension');
+    },
+    async pendingDecisions(): Promise<PendingDecision[]> {
+      if (!decisions) return [];
+      const rows = await decisions.table.orderBy('capturedAt').toArray();
+      return rows.map(({ kind: _kind, pass: _pass, ...row }) => row);
+    },
+    // Under the drain lock, so two tabs cannot save one decision twice. Every step can be repeated: if the tab dies after
+    // the save, the next try finds the memory and finishes. Until the answers land, found emails and phones stay hidden.
+    resolve(id, choices) {
+      const { table, memory } = waiting();
+      return lock(async () => {
+        const row = await table.get(id);
+        if (!row) throw new Error('No pending decision: ' + id);
+        if (!(await memory.get(id))) await add(inputOf(row), async () => {}, row.pass);
+        const chosen = new Map(choices.map((c) => [choiceKey(c.text), c.hide]));
+        const { findings } = await memory.privacyReview(id);
+        await memory.answerPrivacy(id, findings.map((f) => ({ text: f.text, hide: chosen.get(choiceKey(f.text)) ?? true })));
+        await table.delete(id);
+        return (await memory.get(id))!;
+      });
+    },
+    async discard(id) {
+      await waiting().table.delete(id);
+    },
+    subscribe(listener) {
+      if (!decisions) return () => {};
+      // liveQuery also sees writes made by other tabs.
+      const sub = liveQuery(() => decisions.table.toArray()).subscribe({ next: () => listener() });
+      return () => sub.unsubscribe();
     },
   };
 }
