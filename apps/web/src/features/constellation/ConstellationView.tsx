@@ -54,6 +54,7 @@ import {
   filterCitedHighlightIds,
   getNodeNeighbors,
   groupTopics,
+  isEdgeHighlighted,
   PRIVACY_RING_LABEL,
   summarizeGraph,
   TOPIC_COLOR_COUNT,
@@ -603,14 +604,9 @@ export function ConstellationView({
     (link: ForceLink) => {
       const src = linkEndpointId(link.source);
       const tgt = linkEndpointId(link.target);
-      return (
-        activeHighlightedSet.has(src) ||
-        activeHighlightedSet.has(tgt) ||
-        src === activeNodeId ||
-        tgt === activeNodeId
-      );
+      return isEdgeHighlighted(src, tgt, activeNodeId, activeHighlightedSet, data?.nodes.length ?? 0);
     },
-    [activeHighlightedSet, activeNodeId]
+    [activeHighlightedSet, activeNodeId, data]
   );
 
   const linkColor = useCallback(

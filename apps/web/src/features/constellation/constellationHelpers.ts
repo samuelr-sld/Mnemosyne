@@ -355,3 +355,21 @@ export function filterCitedHighlightIds(
   }
   return matched;
 }
+
+/**
+ * Whether a map edge is drawn highlighted. With a note clicked, only its own edges are. Otherwise the cited notes'
+ * edges are, but only for a small cited set: a large one would light nearly the whole map.
+ */
+export function isEdgeHighlighted(
+  source: string,
+  target: string,
+  activeNodeId: string | null,
+  citedIds: ReadonlySet<string>,
+  nodeCount: number
+): boolean {
+  if (activeNodeId !== null) {
+    return source === activeNodeId || target === activeNodeId;
+  }
+  const isSmallSet = citedIds.size <= 5 || citedIds.size < nodeCount / 2;
+  return isSmallSet && (citedIds.has(source) || citedIds.has(target));
+}

@@ -6,6 +6,7 @@ import {
   classifyConstellationNode,
   classifyPrivacyRing,
   groupTopics,
+  isEdgeHighlighted,
   TOPIC_COLOR_COUNT,
   cloneGraphForForce,
   computeConstellationFitView,
@@ -586,5 +587,25 @@ describe('filterCitedHighlightIds', () => {
     expect(filterCitedHighlightIds(nodes, flagged, ['m2', 'm4', 'm2', 'missing'])).toEqual(['m2', 'm4']);
     expect(filterCitedHighlightIds(nodes, flagged, ['m1', 'm2', 'm3', 'm4'])).toEqual([]);
     expect(filterCitedHighlightIds(['only-one'], new Set(), ['only-one'])).toEqual(['only-one']);
+  });
+});
+
+describe('isEdgeHighlighted', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'n' + i);
+  const edges = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
+  const lit = (active: string | null, cited: string[]) =>
+    edges.filter(([a, b]) => isEdgeHighlighted(a, b, active, new Set(cited), ids.length));
+
+  it('lights only the clicked node edges, even when 11 of 12 notes are cited', () => {
+    const result = lit('n3', ids.slice(0, 11));
+    expect(result).toHaveLength(11);
+    expect(result.every((edge) => edge.includes('n3'))).toBe(true);
+  });
+
+  it('lights cited edges only for a small cited set with no node clicked', () => {
+    expect(lit(null, ids.slice(0, 11))).toEqual([]);
+    expect(lit(null, ids.slice(0, 6))).toEqual([]);
+    expect(lit(null, ['n0'])).toHaveLength(11);
+    expect(lit(null, ids.slice(0, 5)).length).toBeGreaterThan(0);
   });
 });
