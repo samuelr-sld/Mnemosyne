@@ -158,29 +158,24 @@ export function AppShell({
         ].join(' ')}
       >
         <div className="flex flex-col gap-5 p-3">
-          <div
-            className={[
-              'pt-1',
-              expanded
-                ? 'flex items-center justify-between gap-1.5 px-0.5'
-                : 'flex flex-col items-center gap-2',
-            ].join(' ')}
-          >
+          <div className="flex flex-col items-start gap-2 pt-1">
             <button
               type="button"
               onClick={() => onNavigate('home')}
               aria-label={`${PRODUCT_NAME} Home`}
               title={expanded ? undefined : `${PRODUCT_NAME} Home`}
-              className="focus-ring pressable flex min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-0.5 text-left"
+              className="focus-ring pressable ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] text-left"
             >
-              <img
-                src="/brand/mnemosyne-logo.png"
-                alt=""
-                aria-hidden="true"
-                className="h-7 w-auto shrink-0 object-contain"
-              />
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center">
+                <img
+                  src="/brand/mnemosyne-logo.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="h-7 w-auto object-contain"
+                />
+              </span>
               {expanded && (
-                <span className="font-serif-display truncate text-[19px] font-semibold tracking-tight text-[var(--color-text)]">
+                <span className="font-serif-display truncate text-[19px] font-semibold leading-none tracking-tight text-[var(--color-text)]">
                   {PRODUCT_NAME}
                 </span>
               )}
@@ -192,7 +187,7 @@ export function AppShell({
               aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
               aria-expanded={expanded}
               title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-              className="focus-ring pressable inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
+              className="focus-ring pressable ml-2 inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
             >
               <IconSwap iconKey={expanded ? 'collapse' : 'expand'}>
                 {expanded ? <PanelLeftCloseIcon size={17} /> : <PanelLeftOpenIcon size={17} />}

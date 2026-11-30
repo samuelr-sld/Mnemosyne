@@ -33,6 +33,7 @@ import {
   type PhysicsNode,
   type Point2D,
 } from './cursorPhysics';
+import { isLegendPopoverOpen } from './ConstellationLegend';
 
 const SAMPLE_NODES: GraphNode[] = [
   { id: 'mem-1', label: 'Typed note [API_KEY_1]', type: 'note', channel: 'app', protection: 'full' },
@@ -550,5 +551,25 @@ describe('cursorPhysics', () => {
     cursorOnly = true;
     wrapped(0.5);
     expect(calls).toEqual([0.75]);
+  });
+});
+
+describe('ConstellationLegend popover visibility', () => {
+  it('opens on hover, focus, or tap, and closes when dismissed by Escape', () => {
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: false, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(false);
+    expect(
+      isLegendPopoverOpen({ hovered: true, focused: false, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: true, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: false, tappedOpen: true, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: true, focused: true, tappedOpen: true, dismissedByEsc: true })
+    ).toBe(false);
   });
 });

@@ -62,7 +62,6 @@ const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
 // The map fills the screen below the shell header and Brain's title row, and never drops under 360px.
 const CANVAS_HEIGHT_CLASS = 'h-[max(360px,calc(100dvh-15rem))]';
-const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
 const MAX_ZOOM = 6;
 // How far past a limit a zoom may stretch before it springs back, and how long it must be still first.
@@ -130,8 +129,6 @@ export function ConstellationView({
   const [announcement, setAnnouncement] = useState('');
   const [canvasWidth, setCanvasWidth] = useState(640);
   const [canvasHeight, setCanvasHeight] = useState(460);
-  // The legend floats over the map, so it starts closed where it would cover the notes.
-  const [legendStartsOpen] = useState(() => window.innerWidth >= 1100);
 
   const mountedRef = useRef(true);
   const buildSeqRef = useRef(0);
@@ -345,18 +342,16 @@ export function ConstellationView({
         return;
       }
       const bbox = fg.getGraphBbox();
-      const inset = legendStartsOpen && canvasWidth >= 800 ? LEGEND_INSET_PX : 0;
       // The height trim keeps nodes and labels clear of the floating toolbar and note list.
-      const fit = computeConstellationFitView(bbox, canvasWidth - inset, canvasHeight - 120);
+      const fit = computeConstellationFitView(bbox, canvasWidth, canvasHeight - 120);
       if (fit) {
-        // Shift the graph right of the legend.
-        fg.centerAt(fit.centerX - inset / 2 / fit.zoom, fit.centerY, durationMs);
+        fg.centerAt(fit.centerX, fit.centerY, durationMs);
         fg.zoom(fit.zoom, durationMs);
         return;
       }
       fg.zoomToFit(durationMs, CONSTELLATION_FIT_PADDING_PX);
     },
-    [canvasHeight, canvasWidth, legendStartsOpen]
+    [canvasHeight, canvasWidth]
   );
 
   /** Centres the deep-linked node once the layout has positions. Returns true when nothing is left pending. */
@@ -841,8 +836,8 @@ export function ConstellationView({
                 </div>
 
                 <div className="flex items-end justify-between gap-2">
-                  <div className="pointer-events-auto max-h-[45dvh] w-full min-w-0 max-w-[290px] overflow-y-auto">
-                    <ConstellationLegend groups={topics.groups} defaultCollapsed={!legendStartsOpen} />
+                  <div className="pointer-events-auto shrink-0">
+                    <ConstellationLegend groups={topics.groups} />
                   </div>
             {/* Keyboard and screen reader equivalent of the canvas. */}
             <Details
