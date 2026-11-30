@@ -213,7 +213,7 @@ describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
         answerText: 'Your first question asked about worker config.',
       })
     ).toBe(
-      'Turn 3 answered on device (ON_DEVICE), answered from this chat (no notes cited). Your first question asked about worker config.'
+      'Turn 3 answered on device (ON_DEVICE), no notes cited. Your first question asked about worker config.'
     );
 
     expect(
