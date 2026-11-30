@@ -13,7 +13,7 @@ import type {
 } from '@hybrid/contracts';
 import { choiceKey, findRules, keptIn, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
-import { CLOUD_VAULT_NOTES, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
+import { CLOUD_VAULT_NOTES, clockLine, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
 import { asksAboutNotes, isWholeVaultQuestion } from '../memory/retrieval';
@@ -32,6 +32,7 @@ export interface EgressDeps {
   chat?: () => ChatSnapshot;
   warm?: () => void; // warms the App Check token when the gate opens (G2)
   isOnline?: () => boolean;
+  now?: () => Date; // the device clock; injected in tests
 }
 
 // A soft-tier Nano value (contract change 002). Sam's rule: account_id is pre-redacted in the gate (the user may dismiss
@@ -71,7 +72,7 @@ const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
 const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
 const valueIn = (text: string) => (f: Finding) => collapse(text.slice(f.start, f.end));
 
-export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm, isOnline = () => navigator.onLine }: EgressDeps): EgressService {
+export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm, isOnline = () => navigator.onLine, now = () => new Date() }: EgressDeps): EgressService {
   const drafts = new Map<string, Draft>();
 
   // Replaces findings with registry placeholders. The registry transaction holds only Dexie calls (G3). Pass escape=false for
@@ -217,7 +218,8 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       for (const d of defs.filter(isPre)) {
         d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
       }
-      const minted = mintSanitized(final, kept);
+      // The clock goes on after the redaction passes, so no registry value can blank part of it. mint still scans it.
+      const minted = mintSanitized(req.purpose === 'cloud_ask' ? `${clockLine(now())}\n\n${final}` : final, kept);
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
 
       const attached = memories.filter((m) => !m.injectionFlag).length;
