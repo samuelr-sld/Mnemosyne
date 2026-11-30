@@ -6,6 +6,7 @@ import { SafeMarkdown } from '../../components/SafeMarkdown';
 import { Chip } from '../../components/ui';
 import { formatRanLine, type AskFallbackReason } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
+import { formatMessageTime } from './askHelpers';
 import { CitedChunksList } from './CitedChunksList';
 
 export interface AskTurn {
@@ -13,6 +14,8 @@ export interface AskTurn {
   turnNumber: number;
   question: string;
   askedAt: number | null;
+  /** Only known for a turn answered in this session. A saved chat keeps one time per turn. */
+  answeredAt?: number;
   localAnswer: AskAnswer | null;
   /** Set when the question was meant for the cloud and was answered on the device. Not saved with the chat. */
   fallback?: AskFallbackReason;
@@ -24,6 +27,10 @@ export interface AskTurn {
   answeredFromChat?: boolean;
   cloudCitations: Citation[];
   cloudResult: EgressResult | null;
+}
+
+function MessageTime({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{formatMessageTime(at)}</time>;
 }
 
 export function QuestionBubble({ question }: { question: string }) {
@@ -52,7 +59,10 @@ export function AskTurnCard({
   onOpenMemory,
 }: AskTurnCardProps) {
   // Only a turn that has just arrived animates; reopened chats do not.
-  const [isFresh] = useState(() => turn.askedAt !== null && Date.now() - turn.askedAt < 1000);
+  const [isFresh] = useState(
+    () => turn.answeredAt !== undefined && Date.now() - turn.answeredAt < 1000
+  );
+  const repliedAt = turn.answeredAt ?? turn.askedAt;
   const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
   const citedCount = citations.length || turn.restoredCitationIds.length;
   const hasRestoredAnswer = !turn.localAnswer && turn.restoredAnswerText !== null;
@@ -66,7 +76,14 @@ export function AskTurnCard({
 
   return (
     <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3 tabular-nums">
-      <QuestionBubble question={turn.question} />
+      <div className="space-y-1">
+        <QuestionBubble question={turn.question} />
+        {turn.askedAt !== null && (
+          <p className="text-right text-xs text-[var(--color-text-muted)]">
+            <MessageTime at={turn.askedAt} />
+          </p>
+        )}
+      </div>
 
       <div className="max-w-[92%] space-y-2">
         <div className="state-overlap">
@@ -99,6 +116,12 @@ export function AskTurnCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-text-muted)]">
+          {repliedAt !== null && (
+            <>
+              <MessageTime at={repliedAt} />
+              <span aria-hidden="true">{'·'}</span>
+            </>
+          )}
           <p>{ranLine}</p>
           {hasTrace && (
             <>

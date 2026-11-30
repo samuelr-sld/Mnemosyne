@@ -67,6 +67,7 @@ function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
 
 interface CloudSend {
   question: string;
+  askedAt: number;
   citations: Citation[];
   memoryIds: string[];
   hasFlaggedMemory: boolean;
@@ -385,6 +386,7 @@ export function useAskSlots({
     }
 
     const seq = ++askSeqRef.current;
+    const askedAt = Date.now();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
@@ -415,7 +417,8 @@ export function useAskSlots({
         id: 'turn-' + turnNumber + '-' + Date.now(),
         turnNumber,
         question: trimmed,
-        askedAt: Date.now(),
+        askedAt,
+        answeredAt: Date.now(),
         localAnswer: res,
         fallback,
         restoredAnswerText: null,
@@ -502,7 +505,8 @@ export function useAskSlots({
       id: 'turn-' + turnNumber + '-' + Date.now(),
       turnNumber,
       question: send.question,
-      askedAt: Date.now(),
+      askedAt: send.askedAt,
+      answeredAt: Date.now(),
       localAnswer: null,
       restoredAnswerText: null,
       restoredCitationIds: [],
@@ -546,6 +550,7 @@ export function useAskSlots({
     }
 
     const seq = ++askSeqRef.current;
+    const askedAt = Date.now();
     clearPendingAndAlertState();
     setPendingQuestion(trimmed);
     setQuestion((prev) => nextQuestionAfterAskStart(prev, trimmed, questionOverride !== undefined));
@@ -590,6 +595,7 @@ export function useAskSlots({
       await sendCloud(
         {
           question: trimmed,
+          askedAt,
           citations,
           memoryIds,
           hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),

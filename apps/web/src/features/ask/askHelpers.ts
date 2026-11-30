@@ -433,3 +433,19 @@ export function needsSourcePassageExpand(text: string): boolean {
   }
   return trimmed.split(/\r?\n/).length > 4 || trimmed.length > 240;
 }
+
+/** "5:20 PM", "Yesterday 5:20 PM" or "Nov 28, 5:20 PM", in the device locale. */
+export function formatMessageTime(at: number, now = Date.now(), locale?: string): string {
+  const sent = new Date(at);
+  const time = sent.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  const today = new Date(now);
+  if (sent.toDateString() === today.toDateString()) {
+    return time;
+  }
+  today.setDate(today.getDate() - 1);
+  if (sent.toDateString() === today.toDateString()) {
+    return 'Yesterday ' + time;
+  }
+  const year = sent.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric';
+  return sent.toLocaleDateString(locale, { month: 'short', day: 'numeric', year }) + ', ' + time;
+}

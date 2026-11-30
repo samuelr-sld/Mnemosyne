@@ -29,6 +29,7 @@ import {
   summarizeAskMemories,
   truncateChunkText,
   uniqueCitedMemoryIds,
+  formatMessageTime,
 } from './askHelpers';
 
 describe('formatCitationScore', () => {
@@ -609,5 +610,19 @@ describe('Source details plain formatting helpers', () => {
     expect(needsSourcePassageExpand('One short line.')).toBe(false);
     expect(needsSourcePassageExpand('a\nb\nc\nd\ne')).toBe(true);
     expect(needsSourcePassageExpand('x'.repeat(245))).toBe(true);
+  });
+});
+
+describe('formatMessageTime', () => {
+  // Local-time constructors, so the result does not depend on the machine's time zone.
+  const now = new Date(2026, 10, 30, 18, 0).getTime();
+  const show = (...parts: [number, number, number, number, number]) =>
+    formatMessageTime(new Date(...parts).getTime(), now, 'en-US').replace(/\u202f/g, ' ');
+
+  it('shows today, yesterday and older times', () => {
+    expect(show(2026, 10, 30, 17, 20)).toBe('5:20 PM');
+    expect(show(2026, 10, 29, 23, 59)).toBe('Yesterday 11:59 PM');
+    expect(show(2026, 10, 28, 17, 20)).toBe('Nov 28, 5:20 PM');
+    expect(show(2025, 10, 28, 17, 20)).toBe('Nov 28, 2025, 5:20 PM');
   });
 });
