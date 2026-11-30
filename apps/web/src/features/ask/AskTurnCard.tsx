@@ -4,7 +4,7 @@ import type { AppRoute } from '../../app/router';
 import { EgressResultView } from '../../components/EgressGatePreview';
 import { SafeMarkdown } from '../../components/SafeMarkdown';
 import { Button, Chip } from '../../components/ui';
-import { formatRanLine } from '../trace/traceHelpers';
+import { formatRanLine, type AskFallbackReason } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
 import type { ImproveWithCloudState } from './askHelpers';
 import { CitedChunksList } from './CitedChunksList';
@@ -15,6 +15,8 @@ export interface AskTurn {
   question: string;
   askedAt: number | null;
   localAnswer: AskAnswer | null;
+  /** Set when the question was meant for the cloud and was answered on the device. Not saved with the chat. */
+  fallback?: AskFallbackReason;
   restoredAnswerText: string | null;
   restoredCitationIds: string[];
   restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
@@ -66,7 +68,7 @@ export function AskTurnCard({
   const hasTrace = Boolean(turn.localAnswer || turn.cloudResult);
   const ranLine = turn.cloudResult
     ? formatRanLine(turn.cloudResult.result)
-    : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
+    : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource, turn.fallback ?? null);
 
   return (
     <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3 tabular-nums">

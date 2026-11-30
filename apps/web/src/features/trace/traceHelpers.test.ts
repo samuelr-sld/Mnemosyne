@@ -244,6 +244,12 @@ describe('AskService to Trace integration with mockServices', () => {
 });
 
 describe('formatRanLine', () => {
+  it('says why a question meant for the cloud was answered on the device', () => {
+    const local = { inferenceSource: 'ON_DEVICE' as const, latencyMs: 1400 };
+    expect(formatRanLine(local, null, 'offline')).toBe('On device · 1.4 s · offline');
+    expect(formatRanLine(local, null, 'cloud_failed')).toBe('On device · 1.4 s · cloud unavailable');
+  });
+
   it('shows the real source and latency in seconds', () => {
     expect(formatRanLine({ inferenceSource: 'ON_DEVICE', latencyMs: 1792 })).toBe('On device · 1.8 s');
     expect(formatRanLine({ inferenceSource: 'IN_CLOUD', latencyMs: 2400 })).toBe('Cloud · 2.4 s');

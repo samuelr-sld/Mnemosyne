@@ -28,6 +28,9 @@ Recorded deviations:
 - Title, tags and summary run on-device only (`ONLY_ON_DEVICE`), not `PREFER_ON_DEVICE` with SDK cloud
   fallback as in spec Table 8, because that fallback would send text to the cloud without the Egress gate
   (invariant 5 wins). Without Nano the title is the first line. Recorded 2026-11-24.
+- Ask is cloud first, with on-device scrubbing always and automatic on-device fallback when the connection
+  drops, in place of Nano-first (spec D17, Table 8). Every cloud answer still passes the Egress gate with
+  per-request approval, now a compact card with the full preview one click away. Approved by Sam 2026-11-30.
 
 ## Project
 
@@ -169,7 +172,8 @@ These are the product. Breaking one is a bug even if tests pass.
 4. **Everything through Firebase AI Logic.** All generative calls use `getGenerativeModel` from
    `firebase/ai`. Never call Chrome's `LanguageModel` directly.
 5. **Every cloud-bound request passes the Egress gate:** sanitize the user's prompt, rules re-scan
-   the assembled payload, show the preview drawer, allow manual redaction, require approval, write
+   the assembled payload, show the gate (a compact card whose "Review what's sent" holds the exact
+   payload preview), allow manual redaction, require approval, write
    the `EgressLog` entry (`egressLogs` table) before sending. Text edited in the gate is re-scanned
    before re-minting. Memories with `injectionFlag === true` cannot enter the gate without explicit
    acknowledgement. With Nano unavailable, the Ask question alone still passes through the gate.
@@ -250,10 +254,11 @@ on the device; the app never fetches URLs.
 Degraded mode: if Nano is unavailable or returns invalid JSON, keep the rules result, mark `rules_only`,
 and show the persistent "Rules only" badge. The app must stay fully usable.
 
-Ask is Nano-first (D17). Cloud answers come only through the Egress gate with per-request user approval,
-via "Improve with cloud" or the opt-in "Use cloud answers by default" setting (off by default). Ask never
-falls back to the cloud automatically (spec 4.4.4). With Nano unavailable, Ask offers the gated cloud
-option and is never a dead end.
+Ask is cloud first, with on-device scrubbing always and automatic on-device fallback when the connection
+drops. A cloud answer comes only through the Egress gate with per-request user approval. When the browser is
+offline, or preparing or sending a new question fails, Ask answers on the device without another click and the
+reply line says why. Ask never sends to the cloud without that approval (spec 4.4.4). With Nano unavailable,
+Ask still offers the gated cloud answer and is never a dead end.
 
 ### Routing table (spec Table 8)
 
@@ -261,8 +266,8 @@ option and is never a dead end.
 | --- | --- | --- | --- |
 | Entity detection | raw chunk | `ONLY_ON_DEVICE` + schema | keep the rules result, mark `rules_only` |
 | Title, tags, summary | sanitized | `PREFER_ON_DEVICE` | SDK cloud fallback (safe) |
-| Ask (default) | raw top-k + question | `ONLY_ON_DEVICE` | offer the cloud answer via the gate |
-| Ask, "Improve with cloud" or cloud-by-default setting | sanitized chunks + question, user-approved | `ONLY_IN_CLOUD` | fall back to the Nano answer when offline or cloud disabled |
+| Ask (default) and "Improve with cloud" | sanitized chunks + question, user-approved | `ONLY_IN_CLOUD` | new question: automatic Nano answer; "Improve": keep the existing answer |
+| Ask fallback (offline or cloud failure) | raw top-k + question | `ONLY_ON_DEVICE` | show the error and offer the gated cloud answer |
 | Synthesize | sanitized, approved | `ONLY_IN_CLOUD` | disabled offline |
 | Embeddings, Constellation | raw chunks | Transformers.js worker | BM25 (MiniSearch), `USE_BM25_FALLBACK` |
 

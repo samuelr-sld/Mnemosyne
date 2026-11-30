@@ -6,6 +6,7 @@ import { useServices } from '../../app/services';
 import { EgressGatePreview } from '../../components/EgressGatePreview';
 import { Button, Details, type ComposerProps } from '../../components/ui';
 import { TracePanel } from '../trace/TracePanel';
+import type { AskFallbackReason } from '../trace/traceHelpers';
 import { AskTurnCard, QuestionBubble, type AskTurn } from './AskTurnCard';
 import {
   buildAnswerAnnouncement,
@@ -24,11 +25,9 @@ import {
   readAskHistory,
   readAskLimits,
   readAskTurnsLeft,
-  readCloudByDefaultPref,
   resolveAskRoute,
   summarizeAskMemories,
   uniqueCitedMemoryIds,
-  writeCloudByDefaultPref,
   type SavedChat,
   type SavedChatSummary,
 } from './askHelpers';
@@ -73,6 +72,7 @@ interface CloudGateState {
   turnId: string | null;
   question: string;
   citations: Citation[];
+  memoryIds: string[];
   hasFlaggedMemory?: boolean;
   preview: EgressPreview;
 }
@@ -115,7 +115,6 @@ export function useAskSlots({
   const [chats, setChats] = useState<SavedChatSummary[]>([]);
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => readActiveChatId(ask));
-  const [cloudByDefault, setCloudByDefault] = useState<boolean>(() => readCloudByDefaultPref());
   const [cloudGate, setCloudGate] = useState<CloudGateState | null>(null);
   const [blockedCloudAsk, setBlockedCloudAsk] = useState<BlockedCloudAskState | null>(null);
   const [cloudFlagAckChecked, setCloudFlagAckChecked] = useState(false);
@@ -249,7 +248,6 @@ export function useAskSlots({
 
   const routeTarget = resolveAskRoute({
     localStatus: onDeviceAI.status,
-    cloudByDefault,
     isOffline,
   });
 
@@ -268,11 +266,6 @@ export function useAskSlots({
       }
       return null;
     });
-  }
-
-  function handleToggleCloudDefault(checked: boolean) {
-    setCloudByDefault(checked);
-    writeCloudByDefaultPref(checked);
   }
 
   function clearPendingAndAlertState() {
@@ -369,7 +362,8 @@ export function useAskSlots({
     }
   }
 
-  async function runLocalAsk(questionOverride?: string) {
+  // `fallback` marks a question that was meant for the cloud; its reply line says why it ran here.
+  async function runLocalAsk(questionOverride?: string, fallback?: AskFallbackReason) {
     if (isBusy) {
       return;
     }
@@ -417,6 +411,7 @@ export function useAskSlots({
         question: trimmed,
         askedAt: Date.now(),
         localAnswer: res,
+        fallback,
         restoredAnswerText: null,
         restoredCitationIds: [],
         restoredSource: null,
@@ -528,6 +523,7 @@ export function useAskSlots({
         turnId: null,
         question: trimmed,
         citations,
+        memoryIds,
         hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
         preview: prepared.preview,
       });
@@ -539,6 +535,8 @@ export function useAskSlots({
         setErrorMsg('This chat is full. Start a new chat.');
         setLastCloudErrorQuestion(null);
         void refreshChats();
+      } else if (onDeviceAI.status === 'ready') {
+        void runLocalAsk(trimmed, isOffline ? 'offline' : 'cloud_failed');
       } else {
         setLastCloudErrorQuestion(trimmed);
         setErrorMsg('The cloud request could not be prepared.');
@@ -602,6 +600,7 @@ export function useAskSlots({
         turnId: turn.id,
         question: turn.question,
         citations,
+        memoryIds,
         hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
         preview: prepared.preview,
       });
@@ -622,8 +621,8 @@ export function useAskSlots({
     if (!composerState.canSubmitOnEnter) {
       return;
     }
-    if (routeTarget === 'local' || routeTarget === 'local_fallback') {
-      void runLocalAsk();
+    if (routeTarget === 'local_fallback') {
+      void runLocalAsk(undefined, 'offline');
       return;
     }
     void prepareCloudAskForNewTurn();
@@ -901,6 +900,16 @@ export function useAskSlots({
           isOffline={isOffline}
           memoryTitles={memoryTitles}
           questionRulesOnly={onDeviceAI.status !== 'ready'}
+          noteCount={cloudGate.memoryIds.length}
+          // Only a new question falls back: an "Improve with cloud" turn already has its answer.
+          onFallback={
+            cloudGate.mode === 'new_turn' && onDeviceAI.status === 'ready'
+              ? (reason) => {
+                  setCloudGate(null);
+                  void runLocalAsk(cloudGate.question, reason);
+                }
+              : undefined
+          }
           onPreviewUpdate={(next) =>
             setCloudGate((prev) =>
               prev && prev.preview.draftId === next.draftId ? { ...prev, preview: next } : prev
@@ -997,16 +1006,6 @@ export function useAskSlots({
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveAnnouncement}
       </div>
-      <label className="flex min-h-[28px] cursor-pointer items-center gap-2 text-[var(--color-text)]" title="Off by default. Cloud answers always hide private info first and ask you before sending.">
-        <input
-          type="checkbox"
-          className="focus-ring"
-          checked={cloudByDefault}
-          disabled={isBusy}
-          onChange={(e) => handleToggleCloudDefault(e.target.checked)}
-        />
-        <span>Use cloud answers by default</span>
-      </label>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {turns.length > 0 && (
           <span title={'The model reads the last ' + historyTurns + ' answers that used notes.'}>
