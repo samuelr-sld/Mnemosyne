@@ -1,7 +1,6 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Button, CloseIcon, PlusIcon } from '../../components/ui';
 import {
-  DEFAULT_ASK_LIMITS,
   formatChatUpdatedAt,
   sortChatSummariesNewestFirst,
   type SavedChatSummary,
@@ -10,7 +9,6 @@ import {
 export interface ChatListPanelProps {
   chats: readonly SavedChatSummary[];
   activeChatId: string | null;
-  maxChatTurns?: number;
   isLoading?: boolean;
   disabled?: boolean;
   onNewChat: () => void;
@@ -21,7 +19,6 @@ export interface ChatListPanelProps {
 export function ChatListPanel({
   chats,
   activeChatId,
-  maxChatTurns = DEFAULT_ASK_LIMITS.maxChatTurns,
   isLoading = false,
   disabled = false,
   onNewChat,
@@ -93,7 +90,7 @@ export function ChatListPanel({
               const isActive = chat.id === activeChatId;
               const isConfirmingDelete = confirmDeleteId === chat.id;
               const titleText = chat.title || 'Untitled chat';
-              const metaSummary = `${titleText} (${formatChatUpdatedAt(chat.updatedAt)}, ${chat.turnCount}/${maxChatTurns} turns)`;
+              const metaSummary = `${titleText} (${formatChatUpdatedAt(chat.updatedAt)})`;
 
               return (
                 <li

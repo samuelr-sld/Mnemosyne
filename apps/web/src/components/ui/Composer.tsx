@@ -36,6 +36,7 @@ export interface ComposerProps {
   topRow?: ReactNode;
   actionChips?: ReactNode;
   footerNote?: ReactNode;
+  replacedBy?: ReactNode;
   maxRows?: number;
   className?: string;
 }
@@ -75,6 +76,7 @@ export function Composer({
   topRow,
   actionChips,
   footerNote,
+  replacedBy,
   maxRows = 6,
   className = '',
 }: ComposerProps) {
@@ -163,6 +165,26 @@ export function Composer({
         onSubmit();
       }
     }
+  }
+
+  if (replacedBy) {
+    return (
+      <div className={['w-full', className].filter(Boolean).join(' ')}>
+        <div className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-4 shadow-[var(--shadow-elevated)]">
+          {topRow && (
+            <div className="has-[>.sr-only:first-child]:has-[>span:empty:last-child]:contents mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-1 pb-2 text-xs text-[var(--color-text-muted)]">
+              {topRow}
+            </div>
+          )}
+          {replacedBy}
+        </div>
+        {footerNote && (
+          <div className="mt-2 px-2 text-center text-xs text-[var(--color-text-muted)]">
+            {footerNote}
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (

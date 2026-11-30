@@ -23,7 +23,6 @@ import {
   pendingDecisionsNotice,
   readActiveChatId,
   readAskHistory,
-  readAskLimits,
   readAskTurnsLeft,
   resolveAskRoute,
   summarizeAskMemories,
@@ -136,6 +135,8 @@ export function useAskSlots({
   const nextTurnNumberRef = useRef(1);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const questionInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const limitNewChatButtonRef = useRef<HTMLButtonElement | null>(null);
+  const wasChatFullRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -276,12 +277,17 @@ export function useAskSlots({
   });
 
   const isBusy = isAskingLocal || isPreparingCloud;
-  const { maxChatTurns, historyTurns } = readAskLimits(ask);
   const turnsRemaining = readAskTurnsLeft(ask, turns.length);
-  const usedTurns = Math.min(maxChatTurns, Math.max(0, maxChatTurns - turnsRemaining));
   const isChatFull = turnsRemaining === 0;
   const composerState = getAskComposerState({ isBusy, isChatFull, routeTarget });
   const improveCloudState = getImproveWithCloudState({ isBusy, isOffline });
+
+  useEffect(() => {
+    if (isChatFull && !wasChatFullRef.current) {
+      limitNewChatButtonRef.current?.focus();
+    }
+    wasChatFullRef.current = isChatFull;
+  }, [isChatFull]);
 
   function clearPendingAndAlertState() {
     setBlockedCloudAsk(null);
@@ -307,6 +313,9 @@ export function useAskSlots({
     void refreshChats();
     setLiveAnnouncement('Started a new chat.');
     questionInputRef.current?.focus();
+    requestAnimationFrame(() => {
+      questionInputRef.current?.focus();
+    });
   }
 
   async function handleOpenChat(id: string) {
@@ -326,15 +335,7 @@ export function useAskSlots({
       const lastCitations = mapped[mapped.length - 1]?.restoredCitationIds ?? [];
       onLastAskCitationsChange?.(lastCitations);
       void refreshChats();
-      setLiveAnnouncement(
-        'Opened chat ' +
-          (chat.title || 'Untitled chat') +
-          ', ' +
-          mapped.length +
-          ' of ' +
-          readAskLimits(ask).maxChatTurns +
-          ' turns.'
-      );
+      setLiveAnnouncement('Opened chat ' + (chat.title || 'Untitled chat') + '.');
     } catch (err) {
       if (!mountedRef.current || opSeq !== chatOpSeqRef.current) {
         return;
@@ -380,7 +381,7 @@ export function useAskSlots({
       return;
     }
     if (isChatFull) {
-      setErrorMsg('This chat is full. Start a new chat.');
+      setErrorMsg('This chat has reached its limit. Start a new chat to keep going.');
       return;
     }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
@@ -448,7 +449,7 @@ export function useAskSlots({
         return;
       }
       if (isChatFullError(err)) {
-        setErrorMsg('This chat is full. Start a new chat.');
+        setErrorMsg('This chat has reached its limit. Start a new chat to keep going.');
         setLastLocalError(null);
         void refreshChats();
       } else {
@@ -576,7 +577,7 @@ export function useAskSlots({
       return;
     }
     if (isChatFull) {
-      setErrorMsg('This chat is full. Start a new chat.');
+      setErrorMsg('This chat has reached its limit. Start a new chat to keep going.');
       return;
     }
     const trimmed = normalizeAskQuestion(questionOverride ?? question);
@@ -646,7 +647,7 @@ export function useAskSlots({
         return;
       }
       if (isChatFullError(err)) {
-        setErrorMsg('This chat is full. Start a new chat.');
+        setErrorMsg('This chat has reached its limit. Start a new chat to keep going.');
         setLastCloudErrorQuestion(null);
         void refreshChats();
       } else if (onDeviceAI.status === 'ready') {
@@ -797,7 +798,6 @@ export function useAskSlots({
     turns.length > 0 ||
     isBusy ||
     Boolean(lastLocalError || errorMsg || blockedCloudAsk) ||
-    isChatFull ||
     showAIPanel;
 
   const streamSlot = hasStream ? (
@@ -999,18 +999,6 @@ export function useAskSlots({
         </section>
       )}
 
-      {isChatFull && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-4 py-3 text-sm text-[var(--color-warning)]"
-        >
-          <span>This chat is full. Start a new chat</span>
-          <Button variant="primary" size="sm" onClick={handleNewChat}>
-            Start a new chat
-          </Button>
-        </div>
-      )}
-
     </div>
   ) : undefined;
 
@@ -1036,11 +1024,6 @@ export function useAskSlots({
             >
               Dismiss
             </Button>
-          </span>
-        )}
-        {turns.length > 0 && (
-          <span title={'The model reads the last ' + historyTurns + ' answers that used notes.'}>
-            {usedTurns} of {maxChatTurns} turns
           </span>
         )}
         {!hasLoadedMemories && <span role="status">Loading your notes...</span>}
@@ -1095,7 +1078,6 @@ export function useAskSlots({
     onChange: setQuestion,
     onSubmit: submitCurrentQuestion,
     disabled: composerState.inputDisabled,
-    disabledReason: isChatFull ? 'This chat is full. Start a new chat to keep asking.' : undefined,
     submitDisabled: composerState.submitDisabled,
     isSubmitting: isBusy,
     submitLabel: 'Ask',
@@ -1103,13 +1085,28 @@ export function useAskSlots({
       ? 'Type your next question while this answer finishes...'
       : 'Ask about your notes...',
     topRow,
+    replacedBy: isChatFull ? (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-3 px-1 py-0.5 text-sm text-[var(--color-text)]"
+      >
+        <span>This chat has reached its limit. Start a new chat to keep going.</span>
+        <Button
+          ref={limitNewChatButtonRef}
+          variant="primary"
+          size="sm"
+          onClick={handleNewChat}
+        >
+          New chat
+        </Button>
+      </div>
+    ) : undefined,
   };
 
   const chatHistorySlot = (
     <ChatListPanel
       chats={chats}
       activeChatId={activeChatId}
-      maxChatTurns={maxChatTurns}
       isLoading={isLoadingChats}
       onNewChat={() => {
         handleNewChat();
