@@ -44,7 +44,7 @@ describe('the clock line in the payload (cloud ask)', () => {
   it('starts a cloud ask and is neither redacted nor counted, even when the registry holds a word from it', async () => {
     await db.entities.add({ placeholder: '[PROJECT_CODENAME_1]', value: 'Monday', category: 'project_codename' });
     const p = await ready(service({ now }), { purpose: 'cloud_ask', prompt: 'what time is it?', memoryIds: [] });
-    expect(p.payload.startsWith('Current local time: Monday, Nov 30 2026, 2:05 PM (')).toBe(true);
+    expect(p.payload.startsWith('Current local time: Monday, Nov 30 2026, 2:05 PM.')).toBe(true);
     expect(p.payload).toContain('what time is it?');
     expect(p.redactedCount).toBe(0);
     expect(p.categoryCounts).toEqual({});

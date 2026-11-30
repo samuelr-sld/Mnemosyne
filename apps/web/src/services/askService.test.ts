@@ -38,11 +38,11 @@ const enabled = async (over: Partial<AskDeps> = {}) => {
 
 describe('the clock line', () => {
   const now = new Date(2026, 10, 30, 14, 5); // local time, so the expected text holds in any zone
-  const line = `Current local time: Monday, Nov 30 2026, 2:05 PM (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`;
+  const line = 'Current local time: Monday, Nov 30 2026, 2:05 PM.';
 
-  it('states weekday, date, 12-hour time and IANA zone', () => {
+  it('states weekday, date and 12-hour time, with no time zone or place', () => {
     expect(clockLine(now)).toBe(line);
-    expect(clockLine(new Date(2026, 0, 1, 0, 0))).toContain('Thursday, Jan 1 2026, 12:00 AM (');
+    expect(clockLine(new Date(2026, 0, 1, 0, 0))).toBe('Current local time: Thursday, Jan 1 2026, 12:00 AM.');
   });
 
   it('starts every on-device prompt: notes, whole vault, no notes, and no notes in a vault that has some', () => {

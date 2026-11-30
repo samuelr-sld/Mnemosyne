@@ -83,12 +83,11 @@ const clipWords = (s: string, max: number) => {
 };
 
 // The first line of every ask prompt, on device and cloud: a model has no clock. Built from parts so the wording does not
-// follow the browser's locale. It is not user content, so it is never scrubbed.
+// follow the browser's locale. No time zone or place name: that would send a location. Not user content, so never scrubbed.
 export function clockLine(now: Date): string {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const parts = new Intl.DateTimeFormat('en-US', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(now);
   const p = (type: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === type)!.value;
-  return `Current local time: ${p('weekday')}, ${p('month')} ${p('day')} ${p('year')}, ${p('hour')}:${p('minute')} ${p('dayPeriod')} (${zone}).`;
+  return `Current local time: ${p('weekday')}, ${p('month')} ${p('day')} ${p('year')}, ${p('hour')}:${p('minute')} ${p('dayPeriod')}.`;
 }
 
 // Single-turn on-device inference: one prompt carries the instruction, the short earlier turns (oldest first), the notes and
