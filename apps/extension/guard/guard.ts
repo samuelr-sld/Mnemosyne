@@ -54,9 +54,9 @@ function buildStyles(): string {
       --mn-danger: #A32A29;
       --mn-danger-bg: #FBECEB;
       --mn-danger-border: #D98C8B;
-      --mn-soft: #6B3B7B;
-      --mn-soft-bg: #F4ECF7;
-      --mn-soft-border: #BE99CC;
+      --mn-soft: #85621F;
+      --mn-soft-bg: #F7F1DF;
+      --mn-soft-border: rgba(212, 175, 55, 0.35);
       --mn-success: #236345;
       --mn-success-bg: #E8F3EC;
       --mn-shadow: 0 10px 30px rgba(26, 24, 20, 0.14), 0 2px 6px rgba(26, 24, 20, 0.08);
@@ -78,9 +78,9 @@ function buildStyles(): string {
         --mn-danger: #F28B82;
         --mn-danger-bg: #331A19;
         --mn-danger-border: #8F3A38;
-        --mn-soft: #CFA0E0;
-        --mn-soft-bg: #2B1B33;
-        --mn-soft-border: #6F4582;
+        --mn-soft: #D4AF37;
+        --mn-soft-bg: #372F1B;
+        --mn-soft-border: rgba(212, 175, 55, 0.35);
         --mn-success: #6FC99A;
         --mn-success-bg: #152B20;
         --mn-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
@@ -118,8 +118,8 @@ function buildStyles(): string {
       text-underline-offset: 2px;
     }
     .mn-mark-soft {
-      background: rgba(107, 59, 123, 0.20);
-      text-decoration: underline dotted #6B3B7B 2px;
+      background: rgba(212, 175, 55, 0.28);
+      text-decoration: underline dotted #85621F 2px;
       text-underline-offset: 2px;
     }
     .mn-mark-injection {

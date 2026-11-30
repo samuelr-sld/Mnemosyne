@@ -264,8 +264,8 @@ describe('drawConstellationNode (ring-free polish)', () => {
     label: '#1A1814',
     selected: '#1A1814',
     cited: '#85621F',
-    topics: ['#2F6690', '#2F7A57', '#7A4988', '#B05A36', '#387278', '#6E6A61'],
-    ring: { secret: '#A32A29', suggestion: '#6B3B7B' },
+    topics: ['#2F6690', '#2F7A57', '#66701F', '#B05A36', '#387278', '#6E6A61'],
+    ring: { secret: '#A32A29', suggestion: '#85621F' },
   };
 
   function makeMockCtx() {

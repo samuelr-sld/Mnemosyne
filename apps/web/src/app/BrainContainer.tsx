@@ -38,16 +38,17 @@ export function BrainContainer({
       className="bg-constellation-dots flex h-full min-h-0 flex-col gap-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <h2 className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--color-text)]">
-              Brain
-            </h2>
-            <p className="text-xs text-[var(--color-text-muted)]">
-              Explore connected memories, inspect privacy details, or synthesize selected notes.
-            </p>
-          </div>
+        <h2 className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--color-text)]">
+          Brain
+        </h2>
 
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {toolbarSlot}
+          {isOffline && (
+            <Chip tone="warning" size="sm">
+              Offline (cloud synthesis paused)
+            </Chip>
+          )}
           <div
             role="group"
             aria-label="Brain view mode"
@@ -82,15 +83,6 @@ export function BrainContainer({
               <span>List</span>
             </button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {toolbarSlot}
-          {isOffline && (
-            <Chip tone="warning" size="sm">
-              Offline (cloud synthesis paused)
-            </Chip>
-          )}
         </div>
       </div>
 
