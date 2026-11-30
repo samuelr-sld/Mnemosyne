@@ -145,19 +145,17 @@ export function HomeContainer({
     </div>
   );
 
-  const mergedActionChips = (
-    <>
-      <Chip tone="accent" size="sm" onClick={() => handlePlusOpenChange(true)}>
-        + Capture
-      </Chip>
-      {composerProps?.actionChips}
-      {isOffline && (
-        <Chip tone="warning" size="sm">
-          Offline (local answers still work)
-        </Chip>
-      )}
-    </>
-  );
+  const mergedActionChips =
+    composerProps?.actionChips || isOffline ? (
+      <>
+        {composerProps?.actionChips}
+        {isOffline && (
+          <Chip tone="warning" size="sm">
+            Offline (local answers still work)
+          </Chip>
+        )}
+      </>
+    ) : undefined;
 
   const plainStatus = getPlainPrivacyStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
   const statusDotClass =
