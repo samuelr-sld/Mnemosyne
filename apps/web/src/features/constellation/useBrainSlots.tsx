@@ -8,6 +8,8 @@ export interface BrainSlotsProps {
   isOffline: boolean;
   onNavigate: (route: AppRoute) => void;
   onFocusMemory: (memoryId: string | null) => void;
+  onOpenMemoryInList?: (memoryId: string) => void;
+  onAskAboutMemory?: (title: string) => void;
   selectedMemoryIds: string[];
   onSelectedMemoryIdsChange: (ids: string[]) => void;
   pendingFocusMemoryId?: string | null;
@@ -18,6 +20,7 @@ export interface BrainSlotsProps {
 export interface BrainSlots {
   constellationSlot: ReactNode; // the legend is part of it, because it names this graph's topics
   synthesizeBarSlot: ReactNode;
+  openSynthesize: () => void;
 }
 
 /** Brain's FE-2 slots. The selection is App's state, so the map, the list and the Synthesize bar share it. */
@@ -25,7 +28,8 @@ export function useBrainSlots({
   refreshKey,
   isOffline,
   onNavigate,
-  onFocusMemory,
+  onOpenMemoryInList,
+  onAskAboutMemory,
   selectedMemoryIds,
   onSelectedMemoryIdsChange,
   pendingFocusMemoryId,
@@ -36,18 +40,20 @@ export function useBrainSlots({
   return {
     constellationSlot: (
       <ConstellationView
+        embedded
         refreshKey={refreshKey}
         highlightedMemoryIds={highlightedMemoryIds}
         selectedMemoryIds={selectedMemoryIds}
         onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
-        onOpenMemory={onFocusMemory}
+        onInspectMemory={onOpenMemoryInList}
+        onAskAboutMemory={onAskAboutMemory}
         onSynthesize={() => setSynthesizeOpen(true)}
         focusMemoryId={pendingFocusMemoryId}
         onFocusConsumed={onFocusConsumed}
         onNavigate={onNavigate}
       />
     ),
-    synthesizeBarSlot: (
+    synthesizeBarSlot: synthesizeOpen ? (
       <SynthesizeView
         refreshKey={refreshKey}
         isOffline={isOffline}
@@ -57,6 +63,7 @@ export function useBrainSlots({
         open={synthesizeOpen}
         onOpenChange={setSynthesizeOpen}
       />
-    ),
+    ) : null,
+    openSynthesize: () => setSynthesizeOpen(true),
   };
 }

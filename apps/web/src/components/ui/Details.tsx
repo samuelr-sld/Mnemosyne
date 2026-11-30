@@ -35,14 +35,15 @@ export function Details({
           onOpenChange(next);
         }
       }}
-      className={[
-        'group rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)]/70',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={['group', className].filter(Boolean).join(' ')}
     >
-      <summary className="focus-ring pressable flex cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
+      <summary
+        aria-expanded={resolvedOpen}
+        className={[
+          'focus-ring pressable cursor-pointer list-none items-center gap-2 rounded-[var(--radius-sm)] py-1 pr-1 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden',
+          badge ? 'flex w-full justify-between' : 'inline-flex',
+        ].join(' ')}
+      >
         <span className="inline-flex items-center gap-1.5">
           <ChevronRightIcon
             size={14}
@@ -54,7 +55,7 @@ export function Details({
       </summary>
       <div
         key={resolvedOpen ? 'open' : 'closed'}
-        className="animate-clip-reveal stagger-details border-t border-[var(--color-border)] px-3 py-2.5 text-xs text-[var(--color-text-muted)]"
+        className="animate-clip-reveal stagger-details mt-1 pl-5 text-xs text-[var(--color-text-muted)]"
       >
         {children}
       </div>

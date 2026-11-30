@@ -75,9 +75,9 @@ function ensurePageHighlightStyles(): void {
       text-underline-offset: 2px;
     }
     ::highlight(${HIGHLIGHT_SOFT}) {
-      background-color: rgba(107, 59, 123, 0.20);
+      background-color: rgba(212, 175, 55, 0.28);
       color: inherit;
-      text-decoration: underline dotted #6B3B7B 2px;
+      text-decoration: underline dotted #85621F 2px;
       text-underline-offset: 2px;
     }
     ::highlight(${HIGHLIGHT_INJECTION}) {

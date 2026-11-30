@@ -11,11 +11,12 @@ import type {
   RehydratedText,
   SanitizedText,
 } from '@hybrid/contracts';
-import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
+import { choiceKey, findPrivate, keptIn, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
-import { latestMark, type ChatSnapshot } from './askService';
+import { CLOUD_VAULT_NOTES, clockLine, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
+import { asksAboutNotes, isWholeVaultQuestion } from '../memory/retrieval';
 
 // The Egress gate (invariant 5, G6; spec 4.3). Nothing reaches the cloud except through approve(), which sends the last
 // clean mint and writes the EgressLog row first.
@@ -31,6 +32,7 @@ export interface EgressDeps {
   chat?: () => ChatSnapshot;
   warm?: () => void; // warms the App Check token when the gate opens (G2)
   isOnline?: () => boolean;
+  now?: () => Date; // the device clock; injected in tests
 }
 
 // A soft-tier Nano value (contract change 002). Sam's rule: account_id is pre-redacted in the gate (the user may dismiss
@@ -53,19 +55,24 @@ interface Draft {
   gate: Map<string, string>; // [GATE_*_N] -> the value the user accepted, read off each edit
   chat?: ChatSnapshot; // cloud_ask only
   flagged: boolean; // an acknowledged flagged memory is attached
+  kept: string[]; // contract change 010: values the user chose to keep in the attached memories
+  coverage?: string; // a whole-vault ask that does not attach every note says so under the answer
 }
 
-// Added to a cloud_ask that has earlier turns and no notes. It goes last: the drawer expects the history block first.
-const CHAT_ONLY =
-  'No notes are attached, so just have a normal conversation. Use the earlier chat above as context, answer general ' +
-  'questions from what you know, and speak to the person asking as "you". Do not say or imply that anything in your ' +
-  'reply comes from notes, and never make up facts about the person asking.';
+// Added to a cloud_ask with no notes, when there are earlier turns or saved notes. It goes last: the drawer expects the
+// history block first.
+const noNotes = (withChat: boolean, vaultHasNotes: boolean) =>
+  'No notes are attached, so just have a normal conversation. ' +
+  (withChat ? 'Use the earlier chat above as context. ' : '') +
+  'Answer general questions from what you know, and speak to the person asking as "you". Do not say or imply that anything ' +
+  'in your reply comes from notes, and never make up facts about the person asking.' +
+  (vaultHasNotes ? NOTES_EXIST : '');
 
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
 const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
 const valueIn = (text: string) => (f: Finding) => collapse(text.slice(f.start, f.end));
 
-export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm, isOnline = () => navigator.onLine }: EgressDeps): EgressService {
+export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm, isOnline = () => navigator.onLine, now = () => new Date() }: EgressDeps): EgressService {
   const drafts = new Map<string, Draft>();
 
   // Replaces findings with registry placeholders. The registry transaction holds only Dexie calls (G3). Pass escape=false for
@@ -81,11 +88,11 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
     }
   }
 
-  const redactRules = (text: string) => scrub(text, mergeFindings(findRules(text).findings), valueIn(text));
+  const redactRules = (text: string) => scrub(text, mergeFindings(findPrivate(text).findings), valueIn(text));
 
   // Nano findings on raw text come back as defs, not redactions. Spans the rules already cover are dropped.
   async function softDefs(text: string): Promise<Def[]> {
-    const findings = mergeFindings(findRules(text).findings);
+    const findings = mergeFindings(findPrivate(text).findings);
     const pass = await nanoPass(text, nano); // never throws; available is false when the model could not be called
     return pass.findings
       .filter((n) => !findings.some((r) => n.start < r.end && r.start < n.end))
@@ -164,16 +171,26 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         question = `Earlier in this chat:\n${lines.join('\n\n')}\n\nCurrent question:\n${question}`;
       }
       const notes = memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`);
-      const assembled = [question, ...notes, ...(turns.length && !notes.length ? [CHAT_ONLY] : [])].join('\n\n');
+      const unflagged = () => db.memories.filter((m) => !m.injectionFlag).count();
+      const vaultHasNotes = req.purpose === 'cloud_ask' && !notes.length && (await unflagged()) > 0;
+      const instruction = !notes.length && (turns.length || vaultHasNotes) ? [noNotes(turns.length > 0, vaultHasNotes)] : [];
+      const assembled = [question, ...notes, ...instruction].join('\n\n');
       // Soft-tier values to review: Nano findings on the question plus each memory's pending suggestions (deduplicated).
       const defs: Def[] = [];
       for (const d of [...questionDefs, ...memories.flatMap((m) => (m.suggestions ?? []).filter((s) => s.status === 'pending').map((s) => ({ value: s.value, category: s.category })))]) {
         if (!defs.some((x) => x.category === d.category && x.value.toLowerCase() === d.value.toLowerCase())) defs.push(d);
       }
-      // With history in the payload, every value already in the registry (accepted in the Vault, or removed in an earlier
-      // gate) is pre-redacted under its registry alias, whether or not Nano saw it this time. The drawer can undo it.
+      // In a cloud ask, or with history in the payload, every value already in the registry (hidden at save, accepted in the
+      // Vault, or removed in an earlier gate) is pre-redacted under its registry alias, whether or not Nano saw it this time.
+      // Contract change 010: what the user chose to keep in an attached memory was answered at save time, so it is not
+      // redacted, suggested or pre-redacted again here.
+      const kept = memories.flatMap((m) => m.kept ?? []);
+      const keptKeys = new Set(kept.map(choiceKey));
       const known = new Set<Def>();
-      if (turns.length) {
+      // A cloud ask is sent with no approval step (contract change 011), so whatever the user was never asked about is
+      // hidden by default: every Nano finding on the question and history, and every unanswered one in the notes.
+      const hideByDefault = req.purpose === 'cloud_ask';
+      if (turns.length || hideByDefault) {
         for (const row of await db.entities.toArray()) {
           if (!findOccurrences(assembled, row.value).length) continue;
           let def = defs.find((x) => x.value.toLowerCase() === row.value.toLowerCase());
@@ -181,24 +198,39 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
           known.add(def);
         }
       }
-      const isPre = (d: Def) => PRE_REDACT.has(d.category) || known.has(d);
+      for (let i = defs.length - 1; i >= 0; i--) if (keptKeys.has(choiceKey(defs[i].value))) defs.splice(i, 1);
+      const isPre = (d: Def) => hideByDefault || PRE_REDACT.has(d.category) || known.has(d);
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
       // Pre-redacted soft values (account ids) are replaced in the same pass.
-      const placed = [...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+      const isKept = keptIn(assembled, kept);
+      const ruled = findPrivate(assembled).findings;
+      // Left alone: placeholders (a value such as "API" inside [API_KEY_1]) and values the user chose to keep.
+      const placed = [
+        ...[...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length })),
+        ...ruled.filter(isKept),
+      ];
       const preSpans: Finding[] = defs
         .filter(isPre)
         .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })))
-        .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end)); // a value such as "API" inside [API_KEY_1]
-      const left = mergeFindings([...findRules(assembled).findings, ...preSpans]);
+        .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end));
+      const left = mergeFindings([...ruled.filter((f) => !isKept(f)), ...preSpans]);
       const final = left.length ? await scrub(assembled, left, valueIn(assembled), false) : assembled; // the parts are already escaped
       for (const d of defs.filter(isPre)) {
         d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
       }
-      const minted = mintSanitized(final);
+      // The clock goes on after the redaction passes, so no registry value can blank part of it. mint still scans it.
+      const minted = mintSanitized(req.purpose === 'cloud_ask' ? `${clockLine(now())}\n\n${final}` : final, kept);
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
+
+      const attached = memories.filter((m) => !m.injectionFlag).length;
+      // A whole-vault ask attaches the newest notes. A wider one does so only at the cap: a similarity match is at most 4.
+      const byRecency = isWholeVaultQuestion(req.prompt) || (attached >= CLOUD_VAULT_NOTES && asksAboutNotes(req.prompt));
+      const partial = req.purpose === 'cloud_ask' && attached > 0 && byRecency && attached < (await unflagged());
 
       const draftId = crypto.randomUUID();
       const draft: Draft = {
+        kept,
+        ...(partial && { coverage: coverageNote(attached) }),
         req,
         payload: minted.text,
         rulesOnlyMemoryIds: memories.filter((m) => m.protection === 'rules_only').map((m) => m.id),
@@ -221,7 +253,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         const token = text.slice(s.start, text.length - after.length);
         if (!s.redacted && GATE_TOKEN.test(token) && text === d.payload.slice(0, s.start) + token + after) d.gate.set(token, s.original);
       }
-      const minted = mintSanitized(text);
+      const minted = mintSanitized(text, d.kept);
       if (minted.ok) {
         d.payload = minted.text;
         d.unresolved = [];
@@ -265,6 +297,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       await db.egressLogs.update(log.id, { inferenceSource: result.inferenceSource });
       drafts.delete(draftId);
       const answer = await rehydrate(result.text, d.gate);
+      if (d.coverage) answer.text += `\n\n${d.coverage}`; // appended, so offsets into the text stay valid
       // Saved restored. An answer built on a flagged memory is marked, so its content never reaches the local prompt or a
       // later send without a new acknowledgement (D12).
       await d.chat?.record({

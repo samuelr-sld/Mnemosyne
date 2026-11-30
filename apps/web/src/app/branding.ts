@@ -10,7 +10,7 @@ export const PRODUCT_MONIKER = 'Mn';
 export const PRODUCT_TAGLINE = 'Local privacy firewall & memory';
 
 // Approved privacy wording (GEMINI.md / spec Section 1). Never claim zero PII leaves the device.
-export const PRIVACY_CLAIM = 'Nothing leaves the device without local scrubbing and user approval.';
+export const PRIVACY_CLAIM = "Nothing leaves the device without local scrubbing. You choose what's kept when you save.";
 
 // D15 local-only storage positioning (spec Section 9, Table 10).
 export const STORAGE_POSITIONING_SHORT =

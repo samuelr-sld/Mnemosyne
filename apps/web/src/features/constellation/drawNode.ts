@@ -146,13 +146,9 @@ export function drawConstellationNode(ctx: CanvasRenderingContext2D, palette: Ca
     ctx.globalAlpha = 1;
   };
 
-  // Soft translucent glow replaces outer ring strokes to keep states legible without visual clutter.
+  // Glow is reserved for cited, selected/active, and hovered states; privacy state uses corner badges only.
   if (n.cited) {
     fillGlow(palette.cited, 12, 0.14, 6.5, 0.28);
-  } else if (n.ring === 'secret') {
-    fillGlow(palette.ring.secret, 10, 0.12, 5.5, 0.24);
-  } else if (n.ring === 'suggestion') {
-    fillGlow(palette.ring.suggestion, 9.5, 0.12, 5, 0.22);
   } else if (n.active || n.selected) {
     fillGlow(palette.selected, 9, 0.12, 4.5, 0.2);
   } else if (n.hovered) {

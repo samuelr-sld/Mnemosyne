@@ -8,6 +8,7 @@ import {
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
 import {
+  Button,
   CodeIcon,
   FileTextIcon,
   LinkIcon,
@@ -20,7 +21,8 @@ import { useBrainSlots } from '../features/constellation/useBrainSlots';
 import {
   SAFE_ABSENT_STATUS,
   safeReadInboxStatus,
-  shouldShowInbox,
+  safeReadPendingDecisions,
+  shouldShowInboxRoute,
 } from '../features/inbox/inboxHelpers';
 import { InboxView } from '../features/inbox/InboxView';
 import { VaultDetailPanel } from '../features/vault/VaultDetailPanel';
@@ -53,6 +55,8 @@ export function App() {
 
   const [inboxStatus, setInboxStatus] = useState<InboxStatus>(SAFE_ABSENT_STATUS);
   const [inboxChecked, setInboxChecked] = useState(false);
+  const [pendingDecisionsCount, setPendingDecisionsCount] = useState(0);
+  const [decisionsChecked, setDecisionsChecked] = useState(false);
   const [focusedMemoryId, setFocusedMemoryId] = useState<string | null>(null);
   const [pendingFocusMemoryId, setPendingFocusMemoryId] = useState<string | null>(null);
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
@@ -93,7 +97,7 @@ export function App() {
 
   const openMemoryInBrain = useCallback(
     (memoryId: string) => {
-      setFocusedMemoryId(memoryId);
+      setFocusedMemoryId(null);
       setPendingFocusMemoryId(memoryId);
       setBrainView('constellation');
       handleNavigate('brain', '#memory=' + encodeURIComponent(memoryId));
@@ -101,9 +105,25 @@ export function App() {
     [handleNavigate, setBrainView]
   );
 
+  const openMemoryInList = useCallback(
+    (memoryId: string) => {
+      setFocusedMemoryId(null);
+      setPendingFocusMemoryId(memoryId);
+      handleNavigate('vault', '#memory=' + encodeURIComponent(memoryId));
+    },
+    [handleNavigate]
+  );
+
+  const askAboutMemory = useCallback(
+    (title: string) => {
+      handleNavigate('home', '#q=' + encodeURIComponent('What do my notes say about "' + title + '"?'));
+    },
+    [handleNavigate]
+  );
+
   useEffect(() => {
     if (initialMemoryId) {
-      setFocusedMemoryId(initialMemoryId);
+      setFocusedMemoryId(null);
       setPendingFocusMemoryId(initialMemoryId);
       setBrainView('constellation');
       clearMemoryFragment();
@@ -146,16 +166,33 @@ export function App() {
         }
       });
     };
+    const syncPendingDecisions = () => {
+      void safeReadPendingDecisions(services.inbox).then((list) => {
+        if (active) {
+          setPendingDecisionsCount(list.length);
+          setDecisionsChecked(true);
+        }
+      });
+    };
     syncInboxStatus();
+    syncPendingDecisions();
     window.addEventListener('focus', syncInboxStatus);
+    window.addEventListener('focus', syncPendingDecisions);
     const unsubscribe = services.memory.subscribe(() => {
       syncInboxStatus();
+      syncPendingDecisions();
       void refreshOnDeviceAI();
     });
+    const unsubscribeInbox =
+      services.inbox.subscribe?.(() => {
+        syncPendingDecisions();
+      }) ?? (() => {});
     return () => {
       active = false;
       window.removeEventListener('focus', syncInboxStatus);
+      window.removeEventListener('focus', syncPendingDecisions);
       unsubscribe();
+      unsubscribeInbox();
     };
   }, [refreshKey, refreshOnDeviceAI]);
 
@@ -163,11 +200,13 @@ export function App() {
     void refreshOnDeviceAI();
   }, [refreshOnDeviceAI, route]);
 
+  const canShowInbox = shouldShowInboxRoute(inboxStatus, pendingDecisionsCount);
+
   useEffect(() => {
-    if (inboxChecked && !shouldShowInbox(inboxStatus) && route === 'inbox') {
+    if (inboxChecked && decisionsChecked && !canShowInbox && route === 'inbox') {
       replaceRoute('home');
     }
-  }, [inboxChecked, inboxStatus, replaceRoute, route]);
+  }, [canShowInbox, decisionsChecked, inboxChecked, replaceRoute, route]);
 
   const consumePendingFocus = useCallback(() => {
     setPendingFocusMemoryId(null);
@@ -188,6 +227,8 @@ export function App() {
     isOffline,
     onNavigate: navigate,
     onFocusMemory: setFocusedMemoryId,
+    onOpenMemoryInList: openMemoryInList,
+    onAskAboutMemory: askAboutMemory,
     selectedMemoryIds,
     onSelectedMemoryIdsChange: setSelectedMemoryIds,
     pendingFocusMemoryId,
@@ -314,11 +355,12 @@ export function App() {
         route={route}
         onNavigate={handleNavigate}
         inboxStatus={inboxStatus}
+        pendingDecisionsCount={pendingDecisionsCount}
+        showInbox={canShowInbox}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
+        sidebarChatsSlot={ask.chatHistorySlot}
       >
         <div
           className={route === 'home' ? 'h-full animate-crossfade-enter' : 'hidden'}
@@ -334,7 +376,6 @@ export function App() {
             onConsumeAskFragment={clearAskFragment}
             captureStreamSlot={homeCaptureSlot}
             streamSlot={ask.streamSlot}
-            chatHistorySlot={ask.chatHistorySlot}
             composerProps={{
               ...ask.composerProps,
               plusMenuOpen,
@@ -361,6 +402,13 @@ export function App() {
               onDeviceAI={onDeviceAI}
               constellationSlot={brain.constellationSlot}
               listSlot={brainListSlot}
+              toolbarSlot={
+                brainView === 'list' && selectedMemoryIds.length > 0 ? (
+                  <Button variant="secondary" size="sm" onClick={brain.openSynthesize}>
+                    Synthesize or Safe Copy ({selectedMemoryIds.length})
+                  </Button>
+                ) : undefined
+              }
               detailPanelSlot={
                 brainView === 'constellation' && focusedMemoryId !== null ? (
                   <VaultDetailPanel
@@ -379,7 +427,7 @@ export function App() {
           </div>
         )}
 
-        {route === 'inbox' && shouldShowInbox(inboxStatus) && (
+        {route === 'inbox' && canShowInbox && (
           <div className="h-full min-h-0 animate-crossfade-enter">
             <InboxView
               refreshKey={refreshKey}
@@ -401,6 +449,8 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onOpenEvalSlide={handleOpenEvalSlide}
       />
 

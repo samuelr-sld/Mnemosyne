@@ -28,14 +28,20 @@ Recorded deviations:
 - Title, tags and summary run on-device only (`ONLY_ON_DEVICE`), not `PREFER_ON_DEVICE` with SDK cloud
   fallback as in spec Table 8, because that fallback would send text to the cloud without the Egress gate
   (invariant 5 wins). Without Nano the title is the first line. Recorded 2026-11-24.
+- Ask is cloud first, with on-device scrubbing always and automatic on-device fallback when the connection
+  drops, in place of Nano-first (spec D17, Table 8). Approved by Sam 2026-11-30.
+- Cloud Ask has no per-request approval card (contract change 011; supersedes that part of spec 4.4 and of
+  invariant 5). The privacy question is asked once, when a note is saved (contract change 010). Anything the
+  user was not asked about is hidden by default. Flagged memories still need acknowledgement. Synthesize
+  still uses the approval gate. Confirmed by Sam 2026-11-30.
 
 ## Project
 
 Codename: `hybrid-second-brain` (final name undecided; do not invent one).
 
 A privacy firewall between developers and cloud AI, backed by a private local memory. Everything is
-stored locally; nothing reaches a cloud model until it has been scrubbed on-device and approved by the
-user. Hosted PWA for desktop Chrome, built for the Web/Chrome track of #BuildHybridAI 2026
+stored locally; nothing reaches a cloud model until it has been scrubbed on-device. The user chooses what
+is kept when saving. Hosted PWA for desktop Chrome, built for the Web/Chrome track of #BuildHybridAI 2026
 (Firebase AI Logic). Solo developer.
 
 - Headline features: Shield, Egress gate, Safe Copy.
@@ -43,7 +49,7 @@ user. Hosted PWA for desktop Chrome, built for the Web/Chrome track of #BuildHyb
   (the memory the firewall protects).
 - Primary user: student and indie developers using AI coding agents. Secondary: researchers.
 - Privacy claim (use this wording, never stronger): "Nothing leaves the device without local
-  scrubbing and user approval." Never claim zero PII leaves the device.
+  scrubbing. You choose what's kept when you save." Never claim zero PII leaves the device.
 
 **Hard deadline:** Nov 30, 2026, 2:00 PM PST (Dec 1, 6:00 AM PHT). Target is one day early.
 
@@ -168,11 +174,15 @@ These are the product. Breaking one is a bug even if tests pass.
    'ONLY_IN_CLOUD')`. No other module calls the model.
 4. **Everything through Firebase AI Logic.** All generative calls use `getGenerativeModel` from
    `firebase/ai`. Never call Chrome's `LanguageModel` directly.
-5. **Every cloud-bound request passes the Egress gate:** sanitize the user's prompt, rules re-scan
-   the assembled payload, show the preview drawer, allow manual redaction, require approval, write
-   the `EgressLog` entry (`egressLogs` table) before sending. Text edited in the gate is re-scanned
-   before re-minting. Memories with `injectionFlag === true` cannot enter the gate without explicit
-   acknowledgement. With Nano unavailable, the Ask question alone still passes through the gate.
+5. **Every cloud-bound request passes the Egress service:** sanitize the user's prompt, rules re-scan
+   the assembled payload, and write the `EgressLog` entry (`egressLogs` table) before sending. A cloud
+   Ask is then sent with no approval step (contract change 011): every Nano finding on the question and
+   earlier turns, every note detail the user was never asked about, and every registry value is hidden by
+   default; only values the user chose to keep when saving go out. The reply's trace shows what was sent.
+   Synthesize still shows the gate: exact payload preview, manual redaction and approval, and edited text
+   is re-scanned before re-minting. Memories with `injectionFlag === true` cannot be sent without explicit
+   acknowledgement. With Nano unavailable, unknown names in the question are not detected; the rules and
+   the registry still apply.
 6. **Registry stays local.** The entity registry and `rawText` never leave IndexedDB. Re-hydration
    of placeholders happens client-side only.
 7. **No network for user content** except through the Egress gate. No CDN fetches at runtime; the
@@ -250,10 +260,10 @@ on the device; the app never fetches URLs.
 Degraded mode: if Nano is unavailable or returns invalid JSON, keep the rules result, mark `rules_only`,
 and show the persistent "Rules only" badge. The app must stay fully usable.
 
-Ask is Nano-first (D17). Cloud answers come only through the Egress gate with per-request user approval,
-via "Improve with cloud" or the opt-in "Use cloud answers by default" setting (off by default). Ask never
-falls back to the cloud automatically (spec 4.4.4). With Nano unavailable, Ask offers the gated cloud
-option and is never a dead end.
+Ask is cloud first, with on-device scrubbing always and automatic on-device fallback when the connection
+drops. A cloud answer comes only through the Egress service (invariant 5). When the browser is
+offline, or preparing or sending a new question fails, Ask answers on the device without another click and the
+reply line says why. With Nano unavailable, Ask still offers the cloud answer and is never a dead end.
 
 ### Routing table (spec Table 8)
 
@@ -261,8 +271,8 @@ option and is never a dead end.
 | --- | --- | --- | --- |
 | Entity detection | raw chunk | `ONLY_ON_DEVICE` + schema | keep the rules result, mark `rules_only` |
 | Title, tags, summary | sanitized | `PREFER_ON_DEVICE` | SDK cloud fallback (safe) |
-| Ask (default) | raw top-k + question | `ONLY_ON_DEVICE` | offer the cloud answer via the gate |
-| Ask, "Improve with cloud" or cloud-by-default setting | sanitized chunks + question, user-approved | `ONLY_IN_CLOUD` | fall back to the Nano answer when offline or cloud disabled |
+| Ask (default) and "Improve with cloud" | sanitized notes + question, hidden by default | `ONLY_IN_CLOUD` | new question: automatic Nano answer; "Improve": keep the existing answer |
+| Ask fallback (offline or cloud failure) | raw top-k + question | `ONLY_ON_DEVICE` | show the error and offer the gated cloud answer |
 | Synthesize | sanitized, approved | `ONLY_IN_CLOUD` | disabled offline |
 | Embeddings, Constellation | raw chunks | Transformers.js worker | BM25 (MiniSearch), `USE_BM25_FALLBACK` |
 

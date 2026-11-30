@@ -13,16 +13,19 @@ import type {
   LinkObject,
   NodeObject,
 } from 'react-force-graph-2d';
-import type { Graph } from '@hybrid/contracts';
+import type { Graph, MemoryItem } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
   Button,
+  CheckSquareIcon,
   Chip,
+  CloseIcon,
   Details,
+  MaximizeIcon,
   MOTION_DURATIONS,
   prefersReducedMotion,
-  staggerStyle,
+  RefreshIcon,
 } from '../../components/ui';
 import { ConstellationLegend } from './ConstellationLegend';
 import {
@@ -48,21 +51,21 @@ import {
   CONSTELLATION_FIT_MIN_ZOOM,
   CONSTELLATION_FIT_PADDING_PX,
   CONSTELLATION_GROUP_LABEL,
+  filterCitedHighlightIds,
   getNodeNeighbors,
   groupTopics,
+  isEdgeHighlighted,
   PRIVACY_RING_LABEL,
   summarizeGraph,
   TOPIC_COLOR_COUNT,
   truncateNodeLabel,
   type PrivacyRing,
 } from './constellationHelpers';
-import { takeMoveOrigin } from './sharedMove';
 
 const ForceGraph2D = lazy(() => import('react-force-graph-2d'));
 
 // The map fills the screen below the shell header and Brain's title row, and never drops under 360px.
 const CANVAS_HEIGHT_CLASS = 'h-[max(360px,calc(100dvh-15rem))]';
-const LEGEND_INSET_PX = 300; // room kept free for the open legend when fitting the graph
 const FOCUS_ZOOM = 2;
 const MAX_ZOOM = 6;
 // How far past a limit a zoom may stretch before it springs back, and how long it must be still first.
@@ -87,12 +90,15 @@ export interface ConstellationViewProps {
   onSelectedMemoryIdsChange?: (ids: string[]) => void;
   /** Brings the Synthesize bar below the map into view. */
   onSynthesize?: () => void;
-  /** Opens the note in Brain's side panel. */
+  /** Renders full-bleed inside Brain without the standalone dark wrapper. */
+  embedded?: boolean;
+  /** Legacy callback when embedded without dedicated preview card. */
   onOpenMemory?: (memoryId: string) => void;
   /** Deep link: centre on this memory once, then call onFocusConsumed. */
   focusMemoryId?: string | null;
   onFocusConsumed?: () => void;
   onInspectMemory?: (memoryId: string) => void;
+  onAskAboutMemory?: (title: string) => void;
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -111,14 +117,18 @@ export function ConstellationView({
   selectedMemoryIds = [],
   onSelectedMemoryIdsChange,
   onSynthesize,
+  embedded = false,
   onOpenMemory,
   focusMemoryId = null,
   onFocusConsumed,
   onInspectMemory,
+  onAskAboutMemory,
   onNavigate,
 }: ConstellationViewProps) {
   const { graph, memory } = useServices();
+  const isEmbedded = Boolean(embedded || onOpenMemory);
   const [data, setData] = useState<Graph | null>(null);
+  const [memoryById, setMemoryById] = useState<ReadonlyMap<string, MemoryItem>>(new Map());
   const [privacyById, setPrivacyById] = useState<ReadonlyMap<string, NodePrivacy>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -126,12 +136,9 @@ export function ConstellationView({
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [staleFocus, setStaleFocus] = useState(false);
-  const [arc, setArc] = useState<{ id: string; from: { x: number; y: number } } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [canvasWidth, setCanvasWidth] = useState(640);
   const [canvasHeight, setCanvasHeight] = useState(460);
-  // The legend floats over the map, so it starts closed where it would cover the notes.
-  const [legendStartsOpen] = useState(() => window.innerWidth >= 1100);
 
   const mountedRef = useRef(true);
   const buildSeqRef = useRef(0);
@@ -146,12 +153,30 @@ export function ConstellationView({
   const engineRunningRef = useRef(true);
   const draggingNodeRef = useRef(false);
   const pointerDownRef = useRef(false);
+  const didDragCanvasRef = useRef(false);
   const hoveredNodeIdRef = useRef<string | null>(null);
   const reducedMotionRef = useRef(prefersReducedMotion());
   const lastCursorReheatRef = useRef(0);
   const origLinkForceRef = useRef<D3ForceLike | undefined>(undefined);
   const origChargeForceRef = useRef<D3ForceLike | undefined>(undefined);
   const wrappedForceGraphRef = useRef<ForceGraphMethods<ForceNode, ForceLink> | undefined>(undefined);
+
+  const dismissActiveNode = useCallback(() => {
+    setActiveNodeId(null);
+  }, []);
+
+  useEffect(() => {
+    if (activeNodeId === null) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dismissActiveNode();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeNodeId, dismissActiveNode]);
 
   useEffect(() => {
     hoveredNodeIdRef.current = hoveredNodeId;
@@ -202,10 +227,9 @@ export function ConstellationView({
     try {
       const built = await graph.build();
       // A failed read leaves the ring 'unknown': the map never claims "Nothing to review" without checking.
-      const flagged = await memory
-        .list()
-        .then((items) => new Set(items.filter((m) => m.injectionFlag).map((m) => m.id)))
-        .catch(() => null);
+      const items = await memory.list().catch(() => null);
+      const flagged = items ? new Set(items.filter((m) => m.injectionFlag).map((m) => m.id)) : null;
+      const itemsMap = items ? new Map(items.map((m) => [m.id, m])) : new Map<string, MemoryItem>();
       const entries = await Promise.all(
         built.nodes.map(async (node): Promise<[string, NodePrivacy]> => {
           let ring: PrivacyRing = 'unknown';
@@ -225,6 +249,7 @@ export function ConstellationView({
         return;
       }
       settledRef.current = false;
+      setMemoryById(itemsMap);
       setPrivacyById(new Map(entries));
       setData(built);
     } catch (err) {
@@ -277,10 +302,27 @@ export function ConstellationView({
     return () => observer.disconnect();
   }, [data]);
 
+  const effectiveHighlightedIds = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+    const flaggedIds = new Set<string>();
+    for (const [id, info] of privacyById) {
+      if (info.flagged) {
+        flaggedIds.add(id);
+      }
+    }
+    return filterCitedHighlightIds(
+      data.nodes.map((n) => n.id),
+      flaggedIds,
+      highlightedMemoryIds
+    );
+  }, [data, highlightedMemoryIds, privacyById]);
+
   const summary = useMemo(
     () =>
       data
-        ? summarizeGraph(data, highlightedMemoryIds)
+        ? summarizeGraph(data, effectiveHighlightedIds)
         : {
             nodeCount: 0,
             linkCount: 0,
@@ -289,7 +331,7 @@ export function ConstellationView({
             highlightedCount: 0,
             activeHighlightedIds: [],
           },
-    [data, highlightedMemoryIds]
+    [data, effectiveHighlightedIds]
   );
 
   const activeHighlightedSet = useMemo(
@@ -345,18 +387,16 @@ export function ConstellationView({
         return;
       }
       const bbox = fg.getGraphBbox();
-      const inset = legendStartsOpen && canvasWidth >= 800 ? LEGEND_INSET_PX : 0;
       // The height trim keeps nodes and labels clear of the floating toolbar and note list.
-      const fit = computeConstellationFitView(bbox, canvasWidth - inset, canvasHeight - 120);
+      const fit = computeConstellationFitView(bbox, canvasWidth, canvasHeight - 120);
       if (fit) {
-        // Shift the graph right of the legend.
-        fg.centerAt(fit.centerX - inset / 2 / fit.zoom, fit.centerY, durationMs);
+        fg.centerAt(fit.centerX, fit.centerY, durationMs);
         fg.zoom(fit.zoom, durationMs);
         return;
       }
       fg.zoomToFit(durationMs, CONSTELLATION_FIT_PADDING_PX);
     },
-    [canvasHeight, canvasWidth, legendStartsOpen]
+    [canvasHeight, canvasWidth]
   );
 
   /** Centres the deep-linked node once the layout has positions. Returns true when nothing is left pending. */
@@ -381,8 +421,6 @@ export function ConstellationView({
     fg.centerAt(target.x, target.y, duration);
     fg.zoom(FOCUS_ZOOM, duration);
     setStaleFocus(false);
-    const from = takeMoveOrigin();
-    setArc(from ? { id: focusMemoryId, from } : null);
     setActiveNodeId(focusMemoryId);
     setAnnouncement('Showing ' + nodeById.get(focusMemoryId)!.label + ' on the map.');
     onFocusConsumed?.();
@@ -498,7 +536,6 @@ export function ConstellationView({
   function openNode(id: string) {
     setStaleFocus(false);
     setActiveNodeId(id);
-    onOpenMemory?.(id);
   }
 
   const drawNode = useCallback(
@@ -567,14 +604,9 @@ export function ConstellationView({
     (link: ForceLink) => {
       const src = linkEndpointId(link.source);
       const tgt = linkEndpointId(link.target);
-      return (
-        activeHighlightedSet.has(src) ||
-        activeHighlightedSet.has(tgt) ||
-        src === activeNodeId ||
-        tgt === activeNodeId
-      );
+      return isEdgeHighlighted(src, tgt, activeNodeId, activeHighlightedSet, data?.nodes.length ?? 0);
     },
-    [activeHighlightedSet, activeNodeId]
+    [activeHighlightedSet, activeNodeId, data]
   );
 
   const linkColor = useCallback(
@@ -585,10 +617,19 @@ export function ConstellationView({
   const linkWidth = useCallback((link: ForceLink) => (linkTouches(link) ? 1.8 : 1), [linkTouches]);
 
   const activePrivacy = activeNode ? privacyById.get(activeNode.id) : undefined;
+  const activeMemory = activeNode ? memoryById.get(activeNode.id) : undefined;
+  const activeSummary = activeMemory?.summary?.trim() || '';
 
   return (
-    // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3 tabular-nums">
+    // Without embedded this is App.tsx's old form, framed in a fixed dark panel.
+    <div
+      data-theme={isEmbedded ? undefined : 'dark'}
+      className={
+        isEmbedded
+          ? 'flex h-full min-h-[360px] flex-col space-y-3 tabular-nums'
+          : 'space-y-3 tabular-nums'
+      }
+    >
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
@@ -638,17 +679,19 @@ export function ConstellationView({
         data && (
           <>
             {/* No box of its own: the graph is drawn on whatever is behind it. The controls float over it. */}
-            <div className="relative">
+            <div className={isEmbedded ? 'relative min-h-[360px] flex-1' : 'relative'}>
               <div
                 ref={containerRef}
                 onPointerDownCapture={(e) => {
                   pointerDownRef.current = true;
+                  didDragCanvasRef.current = false;
                   const start = { x: e.clientX, y: e.clientY };
-                  // On window: a drag is often released over the legend or note list, outside the canvas.
+                  // On window: a drag is often released over the legend or card, outside the canvas.
                   window.addEventListener(
                     'pointerup',
                     (up) => {
                       pointerDownRef.current = false;
+                      didDragCanvasRef.current = Math.hypot(up.clientX - start.x, up.clientY - start.y) >= 4;
                       springBack(start, { x: up.clientX, y: up.clientY });
                     },
                     { once: true }
@@ -687,7 +730,7 @@ export function ConstellationView({
                     reheatForCursor();
                   }
                 }}
-                className={CANVAS_HEIGHT_CLASS + ' overflow-hidden'}
+                className={(isEmbedded ? 'h-full min-h-[360px]' : CANVAS_HEIGHT_CLASS) + ' overflow-hidden'}
               >
                 <Suspense
                   fallback={
@@ -752,161 +795,138 @@ export function ConstellationView({
                     onNodeHover={(node) => {
                       setHoveredNodeId(node && node.id !== undefined ? String(node.id) : null);
                     }}
+                    onBackgroundClick={() => {
+                      if (!didDragCanvasRef.current) {
+                        dismissActiveNode();
+                      }
+                    }}
                   />
                 </Suspense>
               </div>
 
               <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3">
-                <div className="flex min-h-0 flex-1 flex-wrap items-start justify-between gap-2">
-            <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
-              {onSelectedMemoryIdsChange && (
-                <Button
-                  variant={selectMode ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-pressed={selectMode}
-                  title="Shift or Ctrl and click also selects"
-                  onClick={() => setSelectMode((prev) => !prev)}
-                >
-                  Select notes
-                </Button>
-              )}
-              {onSynthesize && selectedMemoryIds.length > 0 && (
-                <Button variant="secondary" size="sm" onClick={onSynthesize}>
-                  Synthesize or Safe Copy ({selectedMemoryIds.length})
-                </Button>
-              )}
-              <Button variant="secondary" size="sm" onClick={() => void loadGraph()}>
-                Refresh
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => fitConstellationView(300)}>
-                Fit view
-              </Button>
-            </div>
-
-            {activeNode && (
-              <section
-                key={activeNode.id}
-                ref={(el) => {
-                  // Measured once, before the first frame: later renders would read the moving card.
-                  if (el && arc?.id === activeNode.id && !el.style.getPropertyValue('--arc-x')) {
-                    const box = el.getBoundingClientRect();
-                    el.style.setProperty('--arc-x', arc.from.x - box.x + 'px');
-                    el.style.setProperty('--arc-y', arc.from.y - box.y + 'px');
-                  }
-                }}
-                aria-label="Selected Constellation node"
-                className={
-                  (arc?.id === activeNode.id ? 'animate-arc-enter' : 'animate-popover origin-trigger-top-left') +
-                  ' pointer-events-auto order-first max-h-[55%] w-full max-w-xs space-y-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3.5'
-                }
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-text)]">
-                    {activeNode.label}
-                  </h3>
-                  {!onOpenMemory && onInspectMemory && (
-                    <Button variant="secondary" size="sm" onClick={() => onInspectMemory(activeNode.id)}>
-                      Open note
-                    </Button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Chip tone="neutral">{PRIVACY_RING_LABEL[activePrivacy?.ring ?? 'unknown']}</Chip>
-                  <Chip tone="neutral">
-                    {CONSTELLATION_GROUP_LABEL[classifyConstellationNode(activeNode)]}
-                  </Chip>
-                  {activeNode.protection === 'rules_only' && <Chip tone="warning">Basic privacy</Chip>}
-                  {activePrivacy?.flagged && <Chip tone="danger">Flagged</Chip>}
-                  {activeHighlightedSet.has(activeNode.id) && (
-                    <Chip tone="accent">Cited in last answer</Chip>
-                  )}
-                </div>
-                <Details summary="Details">
-                  <p className="break-all font-mono">
-                    {activeNode.id} | {activeNode.type} | {activeNode.channel} |{' '}
-                    {activeNode.protection}
-                  </p>
-                  <p className="mt-2 font-semibold">Closest notes ({activeNeighbors.length})</p>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {activeNeighbors.map((neighbor) => (
-                      <Button key={neighbor.id} variant="secondary" size="sm" onClick={() => openNode(neighbor.id)}>
-                        {truncateNodeLabel(neighbor.label, 32)}
+                <div className="flex min-h-0 flex-1 flex-col items-end gap-2">
+                  <div className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {onSynthesize && selectedMemoryIds.length > 0 && (
+                      <Button variant="secondary" size="sm" onClick={onSynthesize}>
+                        Synthesize or Safe Copy ({selectedMemoryIds.length})
                       </Button>
-                    ))}
-                  </div>
-                </Details>
-              </section>
-            )}
-
-                </div>
-
-                <div className="flex items-end justify-between gap-2">
-                  <div className="pointer-events-auto max-h-[45dvh] w-full min-w-0 max-w-[290px] overflow-y-auto">
-                    <ConstellationLegend groups={topics.groups} defaultCollapsed={!legendStartsOpen} />
-                  </div>
-            {/* Keyboard and screen reader equivalent of the canvas. */}
-            <Details
-              className="pointer-events-auto w-full min-w-0 max-w-sm !bg-[var(--color-surface-elevated)]"
-              summary={'All notes (' + data.nodes.length + ')'}
-              badge={summary.highlightedCount > 0 ? <Chip tone="accent">{summary.highlightedCount} cited</Chip> : undefined}
-            >
-              <ul aria-label="Constellation node directory" className="max-h-64 space-y-1 overflow-y-auto">
-                {data.nodes.map((node, rowIndex) => {
-                  const privacy = privacyById.get(node.id);
-                  const topic = topics.groups.find((g) => g.index === topics.topicById.get(node.id));
-                  return (
-                    <li key={node.id} className="stagger-row flex items-center gap-2" style={staggerStyle(rowIndex)}>
-                      {onSelectedMemoryIdsChange && (
-                        <input
-                          type="checkbox"
-                          className="focus-ring h-4 w-4 shrink-0"
-                          aria-label={'Select ' + node.label}
-                          checked={selectedSet.has(node.id)}
-                          onChange={() => toggleSelected(node.id)}
-                        />
-                      )}
+                    )}
+                    {onSelectedMemoryIdsChange && (
                       <button
                         type="button"
-                        aria-current={node.id === activeNodeId ? 'true' : undefined}
-                        onClick={() => openNode(node.id)}
+                        aria-label="Select notes"
+                        aria-pressed={selectMode}
+                        title="Select notes (Shift or Ctrl + click also selects)"
+                        onClick={() => setSelectMode((prev) => !prev)}
                         className={
-                          'focus-ring flex min-h-[40px] min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-[var(--color-surface-hover)]' +
-                          (node.id === activeNodeId ? ' bg-[var(--color-accent-tint)] font-semibold' : '')
+                          'focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent transition-colors ' +
+                          (selectMode
+                            ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)] hover:bg-[var(--color-primary-strong-hover)]'
+                            : 'bg-transparent text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]')
                         }
                       >
-                        <span className="min-w-0 truncate text-sm text-[var(--color-text)]">{node.label}</span>
-                        <span className="text-xs">
-                          {[
-                            topic && 'Topic: ' + topic.name,
-                            PRIVACY_RING_LABEL[privacy?.ring ?? 'unknown'],
-                            privacy?.flagged && 'Flagged',
-                            activeHighlightedSet.has(node.id) && 'Cited',
-                          ]
-                            .filter(Boolean)
-                            .join(', ')}
-                        </span>
+                        <CheckSquareIcon size={16} />
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            {summary.nodeCount === 1 ? (
-              <p className="mt-2">
-                Save one more memory to see how notes connect.
-              </p>
-            ) : (
-              summary.isolatedCount > 0 && (
-                <p className="mt-2">
-                  {summary.isolatedCount} note{summary.isolatedCount === 1 ? ' is' : 's are'} not
-                  connected yet.
-                </p>
-              )
-            )}
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Refresh"
+                      title="Refresh"
+                      onClick={() => void loadGraph()}
+                      className="focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]"
+                    >
+                      <RefreshIcon size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Fit view"
+                      title="Fit view"
+                      onClick={() => fitConstellationView(300)}
+                      className="focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]"
+                    >
+                      <MaximizeIcon size={16} />
+                    </button>
+                  </div>
 
-              <p className="mt-2">
-                {summary.nodeCount} nodes, {summary.linkCount} links
-              </p>
-            </Details>
+                  {activeNode && (
+                    <section
+                      key={activeNode.id}
+                      aria-label="Selected memory"
+                      className="animate-popover origin-trigger-top-right pointer-events-auto flex max-h-[calc(100%-3.25rem)] w-full max-w-[320px] flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)]/95 shadow-[var(--shadow-card)] backdrop-blur-sm"
+                    >
+                      <div className="min-h-0 space-y-2.5 overflow-y-auto p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="min-w-0 flex-1 break-words text-sm font-semibold text-[var(--color-text)]">
+                            {activeMemory?.title || activeNode.label}
+                          </h3>
+                          <button
+                            type="button"
+                            aria-label="Close note preview"
+                            title="Close (Esc)"
+                            onClick={dismissActiveNode}
+                            className="focus-ring pressable -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+                          >
+                            <CloseIcon size={15} />
+                          </button>
+                        </div>
+                        {activeSummary && (
+                          <p className="line-clamp-3 text-xs leading-relaxed text-[var(--color-text-muted)]">
+                            {activeSummary}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          <Chip tone="neutral">{PRIVACY_RING_LABEL[activePrivacy?.ring ?? 'unknown']}</Chip>
+                          <Chip tone="neutral">
+                            {CONSTELLATION_GROUP_LABEL[classifyConstellationNode(activeNode)]}
+                          </Chip>
+                          {activeNode.protection === 'rules_only' && <Chip tone="warning">Basic privacy</Chip>}
+                          {activePrivacy?.flagged && <Chip tone="danger">Flagged</Chip>}
+                          {activeHighlightedSet.has(activeNode.id) && (
+                            <Chip tone="accent">Cited in last answer</Chip>
+                          )}
+                        </div>
+                        {(onInspectMemory || onAskAboutMemory) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {onInspectMemory && (
+                              <Button variant="primary" size="sm" onClick={() => onInspectMemory(activeNode.id)}>
+                                Open note
+                              </Button>
+                            )}
+                            {onAskAboutMemory && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onAskAboutMemory(activeMemory?.title || activeNode.label)}
+                              >
+                                Ask about it
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                        <Details summary="Details">
+                          <p className="break-all font-mono">
+                            {activeNode.id} | {activeNode.type} | {activeNode.channel} |{' '}
+                            {activeNode.protection}
+                          </p>
+                          <p className="mt-2 font-semibold">Closest notes ({activeNeighbors.length})</p>
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            {activeNeighbors.map((neighbor) => (
+                              <Button key={neighbor.id} variant="secondary" size="sm" onClick={() => openNode(neighbor.id)}>
+                                {truncateNodeLabel(neighbor.label, 32)}
+                              </Button>
+                            ))}
+                          </div>
+                        </Details>
+                      </div>
+                    </section>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-end justify-between gap-2">
+                  <div className="pointer-events-auto shrink-0">
+                    <ConstellationLegend groups={topics.groups} />
+                  </div>
                 </div>
               </div>
             </div>

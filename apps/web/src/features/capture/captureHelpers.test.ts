@@ -2,15 +2,22 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createMockServices, resetMockScenarios, updateMockScenarios } from '../../mocks';
 import {
   applyCaptureProgress,
+  buildPrivacyAnswers,
   classifyCaptureFile,
   completeCapturePipeline,
   createInitialPipelineState,
+  createInitialPrivacyChoices,
   failCapturePipeline,
+  formatAutoHiddenNote,
+  formatPrivacyChoiceValue,
   getCaptureButtonLabels,
   getCaptureStageDisplay,
   isCaptureInProgress,
   isCapturePipelineFailed,
+  PRIVACY_CHOICE_KIND_LABEL,
+  setAllPrivacyChoices,
   stageProgressPercent,
+  togglePrivacyChoice,
   validateCaptureUrl,
   warnBeforeUnload,
 } from './captureHelpers';
@@ -328,5 +335,49 @@ describe('isCaptureInProgress and warnBeforeUnload (S6)', () => {
     warnBeforeUnload(fakeEvent);
     expect(prevented).toBe(true);
     expect(fakeEvent.returnValue).toBe('');
+  });
+});
+
+describe('save-time privacy helpers', () => {
+  const findings = [
+    { text: 'Maria Lopez', kind: 'name' as const, suggestion: 'hide' as const },
+    { text: '09171234567', kind: 'phone' as const, suggestion: 'hide' as const },
+    { text: 'very.long.email.address@example.com', kind: 'email' as const, suggestion: 'hide' as const },
+  ];
+
+  it('formats choice labels, phone prefixes, long values, and auto-hidden notes', () => {
+    expect(PRIVACY_CHOICE_KIND_LABEL.project).toBe('project');
+    expect(formatPrivacyChoiceValue('  Maria   Lopez ', 'name')).toBe('Maria Lopez');
+    expect(formatPrivacyChoiceValue('09171234567', 'phone')).toBe('0917\u2026');
+    expect(formatPrivacyChoiceValue('very.long.email.address@example.com', 'email')).toBe(
+      'very.long.email.address\u2026'
+    );
+    expect(formatAutoHiddenNote(0)).toBeNull();
+    expect(formatAutoHiddenNote(1)).toBe('1 secret hidden automatically');
+    expect(formatAutoHiddenNote(2)).toBe('2 secrets hidden automatically');
+  });
+
+  it('defaults chips to hide, supports toggle, hide-all, keep-all, and builds answers', () => {
+    const initial = createInitialPrivacyChoices(findings);
+    expect(initial).toEqual({
+      'Maria Lopez': true,
+      '09171234567': true,
+      'very.long.email.address@example.com': true,
+    });
+
+    const toggled = togglePrivacyChoice(initial, 'Maria Lopez');
+    expect(toggled['Maria Lopez']).toBe(false);
+    expect(toggled['09171234567']).toBe(true);
+
+    const allKept = setAllPrivacyChoices(findings, false);
+    expect(buildPrivacyAnswers(findings, allKept)).toEqual([
+      { text: 'Maria Lopez', hide: false },
+      { text: '09171234567', hide: false },
+      { text: 'very.long.email.address@example.com', hide: false },
+    ]);
+
+    const allHidden = setAllPrivacyChoices(findings, true);
+    expect(allHidden['Maria Lopez']).toBe(true);
+    expect(allHidden['very.long.email.address@example.com']).toBe(true);
   });
 });

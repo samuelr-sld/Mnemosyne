@@ -4,33 +4,32 @@ import { createMockServices, resetMockScenarios } from '../../mocks';
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
   buildAnswerAnnouncement,
-  CLOUD_DEFAULT_STORAGE_KEY,
   DEFAULT_ASK_LIMITS,
   deleteSavedChat,
   enrichCitations,
   formatChatUpdatedAt,
   formatCitationScore,
   getAskComposerState,
-  getImproveWithCloudState,
+  getCitedNoteTitle,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
   listSavedChats,
+  needsSourcePassageExpand,
   nextQuestionAfterAskAbort,
   nextQuestionAfterAskStart,
-  OFFLINE_CLOUD_REASON,
   openSavedChat,
+  pendingDecisionsNotice,
   readActiveChatId,
   readAskHistory,
   readAskLimits,
   readAskTurnsLeft,
-  readCloudByDefaultPref,
   resolveAskRoute,
   sortChatSummariesNewestFirst,
   summarizeAskMemories,
   truncateChunkText,
   uniqueCitedMemoryIds,
-  writeCloudByDefaultPref,
+  formatMessageTime,
 } from './askHelpers';
 
 describe('formatCitationScore', () => {
@@ -128,42 +127,19 @@ describe('summarizeAskMemories and uniqueCitedMemoryIds', () => {
   });
 });
 
-describe('resolveAskRoute and cloud-by-default preference (P2-FE-02)', () => {
-  it('routes Nano-first by default, falls back to Nano offline, and sends Nano-unavailable states to Egress Gate', () => {
-    expect(
-      resolveAskRoute({ localStatus: null, cloudByDefault: false, isOffline: false })
-    ).toBe('checking');
-
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: false })
-    ).toBe('local');
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: true })
-    ).toBe('local');
-
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: true })
-    ).toBe('local_fallback');
-
-    expect(
-      resolveAskRoute({ localStatus: 'unavailable', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'needs_download', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'downloading', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
+describe('resolveAskRoute (cloud first)', () => {
+  it('sends an online question to the gated cloud route whatever the on-device status', () => {
+    expect(resolveAskRoute({ localStatus: null, isOffline: false })).toBe('checking');
+    for (const localStatus of ['ready', 'unavailable', 'needs_download', 'downloading'] as const) {
+      expect(resolveAskRoute({ localStatus, isOffline: false })).toBe('cloud');
+    }
   });
 
-  it('defaults cloud-by-default preference to false and handles missing storage safely', () => {
-    expect(CLOUD_DEFAULT_STORAGE_KEY).toBe('hybrid.ask.cloudByDefault');
-    expect(readCloudByDefaultPref()).toBe(false);
-    writeCloudByDefaultPref(true);
-    expect(readCloudByDefaultPref()).toBe(false);
+  it('answers on the device when offline and ready, and otherwise keeps the gated route', () => {
+    expect(resolveAskRoute({ localStatus: 'ready', isOffline: true })).toBe('local_fallback');
+    for (const localStatus of ['unavailable', 'needs_download', 'downloading'] as const) {
+      expect(resolveAskRoute({ localStatus, isOffline: true })).toBe('cloud');
+    }
   });
 });
 
@@ -242,6 +218,18 @@ describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
     expect(hasPriorGroundedTurn(turns, 4)).toBe(true);
 
     expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 0)).toBe(true);
+    expect(
+      isChatOnlyCloudPayload(
+        'Current local time: Monday, Nov 30 2026, 5:20 PM.\n\nEarlier in this chat:\nQ: Hi\nA: Hello',
+        0
+      )
+    ).toBe(true);
+    expect(
+      isChatOnlyCloudPayload(
+        'Current local time: Monday, Nov 30 2026, 5:20 PM.\n\nWhat is my worker port?',
+        0
+      )
+    ).toBe(false);
     expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 1)).toBe(false);
     expect(isChatOnlyCloudPayload('What is my worker port?', 0)).toBe(false);
   });
@@ -544,10 +532,10 @@ describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)
   });
 });
 
-describe('Ask composer state while running and offline Improve with cloud (S1, S4)', () => {
+describe('Ask composer state while running (S1)', () => {
   it('keeps question input editable while busy and blocks only submit and Enter until answer finishes', () => {
     expect(
-      getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local' })
+      getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: false,
       submitDisabled: true,
@@ -555,7 +543,7 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
     });
 
     expect(
-      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'local' })
+      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: false,
       submitDisabled: false,
@@ -579,7 +567,7 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
     });
 
     expect(
-      getAskComposerState({ isBusy: false, isChatFull: true, routeTarget: 'local' })
+      getAskComposerState({ isBusy: false, isChatFull: true, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: true,
       submitDisabled: true,
@@ -599,23 +587,42 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
     );
     expect(nextQuestionAfterAskAbort('   ', 'Submitted question')).toBe('Submitted question');
   });
+});
 
-  it('disables Improve with cloud with an offline reason when offline', () => {
-    expect(getImproveWithCloudState({ isBusy: false, isOffline: true })).toEqual({
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    });
-    expect(getImproveWithCloudState({ isBusy: true, isOffline: true })).toEqual({
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    });
-    expect(getImproveWithCloudState({ isBusy: true, isOffline: false })).toEqual({
-      disabled: true,
-      reason: null,
-    });
-    expect(getImproveWithCloudState({ isBusy: false, isOffline: false })).toEqual({
-      disabled: false,
-      reason: null,
-    });
+describe('pendingDecisionsNotice', () => {
+  it('uses the singular only for one', () => {
+    expect(pendingDecisionsNotice(1)).toBe('1 memory needs your decision');
+    expect(pendingDecisionsNotice(2)).toBe('2 memories need your decision');
+  });
+});
+
+describe('Source details plain formatting helpers', () => {
+  it('formats note titles, deleted/loading fallbacks, and Show more thresholds', () => {
+    const seeds = createInitialSeedRecords();
+    const note = seeds[0];
+
+    expect(getCitedNoteTitle(note, true)).toBe(note.title);
+    expect(getCitedNoteTitle({ ...note, title: '   ' }, true)).toBe('Untitled note');
+    expect(getCitedNoteTitle(undefined, true)).toBe('Deleted note');
+    expect(getCitedNoteTitle(undefined, false)).toBe('Loading note...');
+
+    expect(needsSourcePassageExpand('')).toBe(false);
+    expect(needsSourcePassageExpand('One short line.')).toBe(false);
+    expect(needsSourcePassageExpand('a\nb\nc\nd\ne')).toBe(true);
+    expect(needsSourcePassageExpand('x'.repeat(245))).toBe(true);
+  });
+});
+
+describe('formatMessageTime', () => {
+  // Local-time constructors, so the result does not depend on the machine's time zone.
+  const now = new Date(2026, 10, 30, 18, 0).getTime();
+  const show = (...parts: [number, number, number, number, number]) =>
+    formatMessageTime(new Date(...parts).getTime(), now, 'en-US').replace(/\u202f/g, ' ');
+
+  it('shows today, yesterday and older times', () => {
+    expect(show(2026, 10, 30, 17, 20)).toBe('5:20 PM');
+    expect(show(2026, 10, 29, 23, 59)).toBe('Yesterday 11:59 PM');
+    expect(show(2026, 10, 28, 17, 20)).toBe('Nov 28, 5:20 PM');
+    expect(show(2025, 10, 28, 17, 20)).toBe('Nov 28, 2025, 5:20 PM');
   });
 });

@@ -232,6 +232,10 @@ export function useAppRouter() {
       setBrainView(resolved.brainView);
     }
     setBrainIntent(resolved.brainIntent);
+    const askFrag = readAskFragment(hash);
+    if (askFrag) {
+      setInitialAskQuery(askFrag);
+    }
   }, []);
 
   const navigate = useCallback(

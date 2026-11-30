@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import type { CaptureInput, CaptureStage, Detection, MemoryItem } from '@hybrid/contracts';
+import type { CaptureInput, CaptureStage, Detection, MemoryItem, PrivacyReview } from '@hybrid/contracts';
 import { PRIVACY_CLAIM } from '../../app/branding';
 import { formatDownloadPercent, type OnDeviceAIState } from '../../app/onDeviceAI';
 import type { AppRoute } from '../../app/router';
@@ -29,20 +29,27 @@ import {
 } from '../../components/ui';
 import {
   applyCaptureProgress,
+  buildPrivacyAnswers,
   CAPTURE_STAGE_META,
   CAPTURE_STAGES,
   classifyCaptureFile,
   completeCapturePipeline,
   createInitialPipelineState,
+  createInitialPrivacyChoices,
   failCapturePipeline,
   FILE_INPUT_ACCEPT,
+  formatAutoHiddenNote,
   formatFileSize,
+  formatPrivacyChoiceValue,
   getCaptureButtonLabels,
   getCaptureStageDisplay,
   isCaptureInProgress,
   isCapturePipelineFailed,
+  PRIVACY_CHOICE_KIND_LABEL,
   segmentRawTextWithDetections,
+  setAllPrivacyChoices,
   stageProgressPercent,
+  togglePrivacyChoice,
   validateCaptureUrl,
   warnBeforeUnload,
   type CapturePipelineState,
@@ -117,10 +124,20 @@ export function CaptureView({
   const [pipeline, setPipeline] = useState<CapturePipelineState | null>(null);
   const [savedItem, setSavedItem] = useState<MemoryItem | null>(null);
   const [savedDetections, setSavedDetections] = useState<Detection[]>([]);
+  const [pendingPrivacy, setPendingPrivacy] = useState<{
+    memoryId: string;
+    review: PrivacyReview;
+  } | null>(null);
+  const [privacyChoices, setPrivacyChoices] = useState<Record<string, boolean>>({});
+  const [isSavingPrivacy, setIsSavingPrivacy] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const [autoHiddenCount, setAutoHiddenCount] = useState(0);
+  const [privacySavedNote, setPrivacySavedNote] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const captureSeqRef = useRef(0);
+  const firstChoiceChipRef = useRef<HTMLButtonElement | null>(null);
   const captureInProgress = isCaptureInProgress(pipeline);
 
   useEffect(() => {
@@ -143,6 +160,22 @@ export function CaptureView({
       window.removeEventListener('beforeunload', warnBeforeUnload);
     };
   }, [captureInProgress]);
+
+  // On Home the card opens at the bottom of a scrolling column, under the composer's edge.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    rootRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+
+  const pendingMemoryId = pendingPrivacy?.memoryId ?? null;
+  useEffect(() => {
+    const chip = firstChoiceChipRef.current;
+    if (pendingMemoryId && chip) {
+      // Focusing alone scrolls only the chip into view and leaves Save off screen.
+      chip.focus({ preventScroll: true });
+      chip.closest('section')?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [pendingMemoryId]);
 
   const savedId = savedItem?.id ?? null;
   useEffect(() => {
@@ -193,6 +226,11 @@ export function CaptureView({
     setSubmittingSource(source);
     setActiveLabel(label);
     setErrorMessage(null);
+    setPendingPrivacy(null);
+    setPrivacyChoices({});
+    setPrivacyError(null);
+    setAutoHiddenCount(0);
+    setPrivacySavedNote(null);
     setPipeline(createInitialPipelineState());
 
     try {
@@ -220,6 +258,25 @@ export function CaptureView({
       setSavedDetections([]);
       onSuccess();
 
+      const review = memory.privacyReview
+        ? await memory.privacyReview(result.id).catch(() => null)
+        : null;
+      if (!mountedRef.current || seq !== captureSeqRef.current) {
+        return;
+      }
+
+      if (review && review.findings.length > 0) {
+        setPendingPrivacy({ memoryId: result.id, review });
+        setPrivacyChoices(createInitialPrivacyChoices(review.findings));
+        setAutoHiddenCount(0);
+      } else if (review && review.hiddenAutomatically > 0) {
+        setPendingPrivacy(null);
+        setAutoHiddenCount(review.hiddenAutomatically);
+      } else {
+        setPendingPrivacy(null);
+        setAutoHiddenCount(0);
+      }
+
       try {
         const hits = await memory.detections(result.id);
         if (mountedRef.current && seq === captureSeqRef.current) {
@@ -237,6 +294,50 @@ export function CaptureView({
     } finally {
       if (mountedRef.current && seq === captureSeqRef.current) {
         setSubmittingSource(null);
+      }
+    }
+  }
+
+  async function handleSavePrivacyChoices() {
+    if (isSavingPrivacy || !pendingPrivacy) {
+      return;
+    }
+    const { memoryId, review } = pendingPrivacy;
+    const answers = buildPrivacyAnswers(review.findings, privacyChoices);
+    setIsSavingPrivacy(true);
+    setPrivacyError(null);
+    try {
+      await memory.answerPrivacy?.(memoryId, answers);
+      const [latest, hits] = await Promise.all([memory.get(memoryId), memory.detections(memoryId)]);
+      if (!mountedRef.current) {
+        return;
+      }
+      if (latest) {
+        setSavedItem(latest);
+      }
+      setSavedDetections(hits);
+      const hiddenCount = answers.filter((a) => a.hide).length + review.hiddenAutomatically;
+      const keptCount = answers.filter((a) => !a.hide).length;
+      if (hiddenCount > 0 && keptCount > 0) {
+        setPrivacySavedNote(
+          hiddenCount + ' hidden, ' + keptCount + ' kept on this note.'
+        );
+      } else if (hiddenCount > 0) {
+        setPrivacySavedNote(
+          hiddenCount + (hiddenCount === 1 ? ' item hidden.' : ' items hidden.')
+        );
+      } else {
+        setPrivacySavedNote('Saved with your choices.');
+      }
+      setAutoHiddenCount(0);
+      setPendingPrivacy(null);
+    } catch (err) {
+      if (mountedRef.current) {
+        setPrivacyError(err instanceof Error ? err.message : 'Could not save privacy choices.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsSavingPrivacy(false);
       }
     }
   }
@@ -384,7 +485,7 @@ export function CaptureView({
       : null;
 
   return (
-    <div className="animate-enter space-y-4">
+    <div ref={rootRef} className="animate-enter space-y-4">
       <Card as="section" variant="featured" padding="md" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -479,7 +580,7 @@ export function CaptureView({
             </span>
             {onNavigate && (
               <Button variant="secondary" size="sm" onClick={() => onNavigate('ask')}>
-                Ask with cloud
+                Ask
               </Button>
             )}
           </div>
@@ -596,7 +697,8 @@ export function CaptureView({
                 />
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {/* Sticky: on a short window the form is taller than the Home column, and the button must stay reachable. */}
+              <div className="sticky -bottom-6 flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-elevated)] py-2">
                 <span className="tabular-nums text-[11px] text-[var(--color-text-muted)]">
                   Ctrl+Enter to save · {textBody.length} chars
                 </span>
@@ -761,7 +863,134 @@ export function CaptureView({
         )}
       </Card>
 
-      {pipeline && (
+      {pendingPrivacy && (
+        <Card
+          as="section"
+          variant="elevated"
+          padding="md"
+          aria-label="Hide these before saving?"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setPendingPrivacy(null);
+            }
+          }}
+          className="animate-enter space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--color-text)]">
+                Hide these before saving?
+              </h3>
+              {pendingPrivacy.review.hiddenAutomatically > 0 && (
+                <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                  {formatAutoHiddenNote(pendingPrivacy.review.hiddenAutomatically)}.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss privacy question"
+              title="Close (Esc)"
+              onClick={() => setPendingPrivacy(null)}
+              className="focus-ring pressable -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
+            >
+              <CloseIcon size={15} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {pendingPrivacy.review.findings.map((finding, index) => {
+              const isHidden = privacyChoices[finding.text] ?? finding.suggestion === 'hide';
+              const kindLabel = PRIVACY_CHOICE_KIND_LABEL[finding.kind];
+              return (
+                <button
+                  key={finding.text}
+                  ref={index === 0 ? firstChoiceChipRef : undefined}
+                  type="button"
+                  aria-pressed={isHidden}
+                  aria-label={finding.text + ', ' + kindLabel + ', ' + (isHidden ? 'hide' : 'keep')}
+                  title={finding.text}
+                  disabled={isSavingPrivacy}
+                  onClick={() =>
+                    setPrivacyChoices((prev) => togglePrivacyChoice(prev, finding.text))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSavePrivacyChoices();
+                    }
+                  }}
+                  className={[
+                    'focus-ring pressable inline-flex max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-3 py-1.5 text-left text-xs font-medium transition-colors',
+                    isHidden
+                      ? 'border-[var(--color-primary-strong)] bg-[var(--color-primary-strong)] text-[var(--color-on-primary)]'
+                      : 'border-[var(--color-border-strong)] bg-[var(--color-bg)] text-[var(--color-text-muted)] line-through hover:text-[var(--color-text)]',
+                  ].join(' ')}
+                >
+                  <span aria-hidden="true">{isHidden ? '\u2713' : '\u25CB'}</span>
+                  <span className="break-all">{formatPrivacyChoiceValue(finding.text, finding.kind)}</span>
+                  <span className="shrink-0 opacity-75">
+                    {'\u00B7 ' + kindLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {privacyError && (
+            <p role="alert" className="text-xs text-[var(--color-danger)]">
+              {privacyError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <Button
+              variant="primary"
+              size="sm"
+              loading={isSavingPrivacy}
+              onClick={() => void handleSavePrivacyChoices()}
+            >
+              Save
+            </Button>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
+              <button
+                type="button"
+                disabled={
+                  isSavingPrivacy ||
+                  pendingPrivacy.review.findings.every(
+                    (f) => (privacyChoices[f.text] ?? f.suggestion === 'hide') === true
+                  )
+                }
+                onClick={() =>
+                  setPrivacyChoices(setAllPrivacyChoices(pendingPrivacy.review.findings, true))
+                }
+                className="focus-ring cursor-pointer rounded-[var(--radius-sm)] px-1.5 py-0.5 underline underline-offset-2 hover:text-[var(--color-text)] disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+              >
+                Hide all
+              </button>
+              <span aria-hidden="true">/</span>
+              <button
+                type="button"
+                disabled={
+                  isSavingPrivacy ||
+                  pendingPrivacy.review.findings.every(
+                    (f) => (privacyChoices[f.text] ?? f.suggestion === 'hide') === false
+                  )
+                }
+                onClick={() =>
+                  setPrivacyChoices(setAllPrivacyChoices(pendingPrivacy.review.findings, false))
+                }
+                className="focus-ring cursor-pointer rounded-[var(--radius-sm)] px-1.5 py-0.5 underline underline-offset-2 hover:text-[var(--color-text)] disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+              >
+                Keep all
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {pipeline && !pendingPrivacy && (
         <Card
           as="section"
           variant="default"
@@ -888,7 +1117,7 @@ export function CaptureView({
         </div>
       )}
 
-      {savedItem && (
+      {savedItem && !pendingPrivacy && (
         <Card
           as="section"
           variant="elevated"
@@ -904,6 +1133,11 @@ export function CaptureView({
               <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
                 Saved as {formatSourceTypeLabel(savedItem.type)}
               </p>
+              {(autoHiddenCount > 0 || privacySavedNote) && (
+                <p role="status" className="mt-1 text-xs font-medium text-[var(--color-success)]">
+                  {privacySavedNote ?? formatAutoHiddenNote(autoHiddenCount)}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

@@ -244,15 +244,21 @@ describe('AskService to Trace integration with mockServices', () => {
 });
 
 describe('formatRanLine', () => {
+  it('says why a question meant for the cloud was answered on the device', () => {
+    const local = { inferenceSource: 'ON_DEVICE' as const, latencyMs: 1400 };
+    expect(formatRanLine(local, null, 'offline')).toBe('On device · 1.4 s · offline');
+    expect(formatRanLine(local, null, 'cloud_failed')).toBe('On device · 1.4 s · cloud unavailable');
+  });
+
   it('shows the real source and latency in seconds', () => {
-    expect(formatRanLine({ inferenceSource: 'ON_DEVICE', latencyMs: 1792 })).toBe('Ran on your device · 1.8 s');
-    expect(formatRanLine({ inferenceSource: 'IN_CLOUD', latencyMs: 2400 })).toBe('Ran in cloud · 2.4 s');
+    expect(formatRanLine({ inferenceSource: 'ON_DEVICE', latencyMs: 1792 })).toBe('On device · 1.8 s');
+    expect(formatRanLine({ inferenceSource: 'IN_CLOUD', latencyMs: 2400 })).toBe('Cloud · 2.4 s');
   });
   it('never assumes a missing source, even with a restored one', () => {
     expect(formatRanLine({ inferenceSource: null, latencyMs: 100 }, 'ON_DEVICE')).toBe('Source not reported · 0.1 s');
     expect(formatRanLine(null)).toBe('Source not reported');
   });
   it('gives a reopened chat the stored source and no number', () => {
-    expect(formatRanLine(null, 'IN_CLOUD')).toBe('Ran in cloud');
+    expect(formatRanLine(null, 'IN_CLOUD')).toBe('Cloud');
   });
 });

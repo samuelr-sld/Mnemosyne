@@ -1,4 +1,10 @@
-import type { InboxService, InboxStatus, MemoryItem, MemoryType } from '@hybrid/contracts';
+import type {
+  InboxService,
+  InboxStatus,
+  MemoryItem,
+  MemoryType,
+  PendingDecision,
+} from '@hybrid/contracts';
 
 export type InboxFilter = 'all' | 'selection' | 'web_page' | 'rules_only' | 'flagged';
 
@@ -26,6 +32,48 @@ export async function safeReadInboxStatus(
 
 export function shouldShowInbox(status: InboxStatus): boolean {
   return status.installed;
+}
+
+export function shouldShowInboxRoute(status: InboxStatus, pendingDecisionsCount: number): boolean {
+  return shouldShowInbox(status) || pendingDecisionsCount > 0;
+}
+
+/**
+ * Query InboxService.pendingDecisions() safely, returning an empty list when unimplemented or unavailable.
+ */
+export async function safeReadPendingDecisions(
+  inbox: Pick<InboxService, 'pendingDecisions'>
+): Promise<PendingDecision[]> {
+  if (!inbox.pendingDecisions) {
+    return [];
+  }
+  try {
+    const items = await inbox.pendingDecisions();
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Return the page title or first non-empty line of a captured note for compact decision cards.
+ */
+export function getDecisionTitle(title: string, text: string): string {
+  const cleanTitle = title.replace(/\s+/g, ' ').trim();
+  if (cleanTitle) {
+    return cleanTitle;
+  }
+  const firstLine = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .find(Boolean);
+  if (!firstLine) {
+    return 'Web capture';
+  }
+  if (firstLine.length <= 80) {
+    return firstLine;
+  }
+  return firstLine.slice(0, 77) + '...';
 }
 
 /**

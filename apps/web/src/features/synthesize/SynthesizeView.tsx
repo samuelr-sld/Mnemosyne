@@ -509,8 +509,7 @@ export function SynthesizeView({
         ) : controlled ? (
           selectedIds.length === 0 && (
             <p className="mt-2 text-sm text-[var(--color-text-muted)]">
-              Select notes on the map, or open "All notes" below it, to synthesize them or make a Safe
-              Copy.
+              Select notes on the map or in List view to synthesize them or make a Safe Copy.
             </p>
           )
         ) : (
@@ -780,6 +779,8 @@ export function SynthesizeView({
           preview={preview}
           isOffline={isOffline}
           memoryTitles={memoryTitles}
+          noteCount={selectedIds.length}
+          requestLabel="your request"
           onPreviewUpdate={setPreview}
           onApproved={(res) => {
             setPreview(null);

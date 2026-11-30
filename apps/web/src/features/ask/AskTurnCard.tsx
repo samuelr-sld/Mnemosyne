@@ -3,10 +3,10 @@ import type { AskAnswer, Citation, EgressResult, MemoryItem } from '@hybrid/cont
 import type { AppRoute } from '../../app/router';
 import { EgressResultView } from '../../components/EgressGatePreview';
 import { SafeMarkdown } from '../../components/SafeMarkdown';
-import { Button, Chip, Details } from '../../components/ui';
-import { formatRanLine } from '../trace/traceHelpers';
+import { Chip } from '../../components/ui';
+import { formatRanLine, type AskFallbackReason } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
-import type { ImproveWithCloudState } from './askHelpers';
+import { formatMessageTime } from './askHelpers';
 import { CitedChunksList } from './CitedChunksList';
 
 export interface AskTurn {
@@ -14,7 +14,11 @@ export interface AskTurn {
   turnNumber: number;
   question: string;
   askedAt: number | null;
+  /** Only known for a turn answered in this session. A saved chat keeps one time per turn. */
+  answeredAt?: number;
   localAnswer: AskAnswer | null;
+  /** Set when the question was meant for the cloud and was answered on the device. Not saved with the chat. */
+  fallback?: AskFallbackReason;
   restoredAnswerText: string | null;
   restoredCitationIds: string[];
   restoredSource: 'ON_DEVICE' | 'IN_CLOUD' | null;
@@ -23,6 +27,10 @@ export interface AskTurn {
   answeredFromChat?: boolean;
   cloudCitations: Citation[];
   cloudResult: EgressResult | null;
+}
+
+function MessageTime({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{formatMessageTime(at)}</time>;
 }
 
 export function QuestionBubble({ question }: { question: string }) {
@@ -38,8 +46,6 @@ interface AskTurnCardProps {
   memoryById: ReadonlyMap<string, MemoryItem>;
   memoriesLoaded: boolean;
   isOffline: boolean;
-  improveState: ImproveWithCloudState;
-  onImprove: () => void;
   onNavigate: (route: AppRoute) => void;
   onOpenMemory?: (memoryId: string) => void;
 }
@@ -49,24 +55,35 @@ export function AskTurnCard({
   memoryById,
   memoriesLoaded,
   isOffline,
-  improveState,
-  onImprove,
   onNavigate,
   onOpenMemory,
 }: AskTurnCardProps) {
   // Only a turn that has just arrived animates; reopened chats do not.
-  const [isFresh] = useState(() => turn.askedAt !== null && Date.now() - turn.askedAt < 1000);
+  const [isFresh] = useState(
+    () => turn.answeredAt !== undefined && Date.now() - turn.answeredAt < 1000
+  );
+  const repliedAt = turn.answeredAt ?? turn.askedAt;
   const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
   const citedCount = citations.length || turn.restoredCitationIds.length;
   const hasRestoredAnswer = !turn.localAnswer && turn.restoredAnswerText !== null;
-  const reasonId = 'ask-improve-offline-' + turn.id;
+  const traceId = 'ask-trace-' + turn.id;
+  const [showTrace, setShowTrace] = useState(false);
+  // A reopened chat has no trace to show: only where it ran is saved.
+  const hasTrace = Boolean(turn.localAnswer || turn.cloudResult);
   const ranLine = turn.cloudResult
     ? formatRanLine(turn.cloudResult.result)
-    : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
+    : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource, turn.fallback ?? null);
 
   return (
     <article aria-label={'Ask turn ' + turn.turnNumber} className="space-y-3 tabular-nums">
-      <QuestionBubble question={turn.question} />
+      <div className="space-y-1">
+        <QuestionBubble question={turn.question} />
+        {turn.askedAt !== null && (
+          <p className="text-right text-xs text-[var(--color-text-muted)]">
+            <MessageTime at={turn.askedAt} />
+          </p>
+        )}
+      </div>
 
       <div className="max-w-[92%] space-y-2">
         <div className="state-overlap">
@@ -95,57 +112,52 @@ export function AskTurnCard({
             {turn.cloudResult && (
               <EgressResultView result={turn.cloudResult} isOffline={isOffline} showTrace={false} />
             )}
-
-            {citedCount > 0 || !turn.answeredFromChat ? (
-              (citedCount > 0 || turn.localAnswer) && (
-                <CitedChunksList
-                  citations={citations}
-                  restoredMemoryIds={citations.length === 0 ? turn.restoredCitationIds : []}
-                  memoryById={memoryById}
-                  memoriesLoaded={memoriesLoaded}
-                  onNavigate={onNavigate}
-                  onOpenMemory={onOpenMemory}
-                />
-              )
-            ) : (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                No notes cited
-              </p>
-            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-[var(--color-text-muted)]">{ranLine}</p>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={improveState.disabled}
-            title={improveState.reason ?? undefined}
-            aria-describedby={improveState.reason ? reasonId : undefined}
-            onClick={onImprove}
-          >
-            {turn.cloudResult
-              ? 'Re-run with cloud'
-              : turn.localAnswer || (hasRestoredAnswer && turn.restoredSource !== 'IN_CLOUD')
-                ? 'Improve with cloud'
-                : 'Ask cloud again'}
-          </Button>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-text-muted)]">
+          {repliedAt !== null && (
+            <>
+              <MessageTime at={repliedAt} />
+              <span aria-hidden="true">{'·'}</span>
+            </>
+          )}
+          <p>{ranLine}</p>
+          {hasTrace && (
+            <>
+              <span aria-hidden="true">{'\u00B7'}</span>
+              <button
+                type="button"
+                aria-expanded={showTrace}
+                aria-controls={showTrace ? traceId : undefined}
+                onClick={() => setShowTrace((open) => !open)}
+                className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
+              >
+                {showTrace ? 'Hide trace' : 'Show trace'}
+              </button>
+            </>
+          )}
         </div>
-        {improveState.reason && (
-          <p id={reasonId} className="text-right text-xs text-[var(--color-warning)]">
-            {improveState.reason}
-          </p>
+
+        {citedCount > 0 || !turn.answeredFromChat ? (
+          (citedCount > 0 || turn.localAnswer) && (
+            <CitedChunksList
+              citations={citations}
+              restoredMemoryIds={citations.length === 0 ? turn.restoredCitationIds : []}
+              memoryById={memoryById}
+              memoriesLoaded={memoriesLoaded}
+              onNavigate={onNavigate}
+              onOpenMemory={onOpenMemory}
+            />
+          )
+        ) : (
+          <p className="text-xs text-[var(--color-text-muted)]">No notes cited</p>
         )}
 
-        <Details summary="Details">
-          <div className="stagger-details">
-            <p className="font-mono">
-              Turn {turn.turnNumber}
-              {turn.askedAt !== null ? ' | ' + new Date(turn.askedAt).toLocaleTimeString() : ''}
-            </p>
+        {showTrace && hasTrace && (
+          <div id={traceId} className="animate-clip-reveal space-y-2">
             {turn.cloudResult ? (
-              <div className="mt-2">
+              <>
                 <TracePanel
                   title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
                   inference={turn.cloudResult.result}
@@ -154,23 +166,28 @@ export function AskTurnCard({
                   redactedCount={turn.cloudResult.log.redactedCount}
                   isOffline={isOffline}
                 />
-              </div>
-            ) : turn.localAnswer ? (
-              <div className="mt-2">
+                <section aria-label="Exact outbound payload" className="space-y-1.5">
+                  <h4 className="text-xs font-medium text-[var(--color-text)]">Exactly what was sent</h4>
+                  <pre
+                    tabIndex={0}
+                    className="focus-ring max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs text-[var(--color-text)]"
+                  >
+                    {turn.cloudResult.log.payload}
+                  </pre>
+                </section>
+              </>
+            ) : (
+              turn.localAnswer && (
                 <TracePanel
                   title="On-device trace"
                   inference={turn.localAnswer.inference}
                   citationCount={turn.localAnswer.citations.length}
                   isOffline={isOffline}
                 />
-              </div>
-            ) : (
-              <p className="mt-2">
-                This chat was reopened. The saved copy keeps where the answer ran, not its timing or trace.
-              </p>
+              )
             )}
           </div>
-        </Details>
+        )}
       </div>
     </article>
   );

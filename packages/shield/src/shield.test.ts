@@ -138,3 +138,25 @@ describe('aliasForClipboard', () => {
     expect(out).toContain('Person AA');
   });
 });
+
+describe('mintSanitized with values the user chose to keep (contract change 010)', () => {
+  it('lets a kept email or phone through, whatever its case or spacing, and nothing else', () => {
+    const text = `mail ${FAKE.email} or call ${FAKE.mobile}`;
+    expect(mintSanitized(text, [FAKE.email.toUpperCase(), ` ${FAKE.mobile} `]).ok).toBe(true);
+    const r = mintSanitized(text, [FAKE.email]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.findings.map((x) => x.category)).toEqual(['phone']);
+  });
+
+  it('never lets a secret through, even when it is listed as kept', () => {
+    for (const secret of [FAKE.openaiKey, FAKE.pgUri, FAKE.card, FAKE.tin, FAKE.psn, FAKE.pem]) {
+      expect(mintSanitized(`value ${secret}`, [secret, `value ${secret}`]).ok).toBe(false);
+    }
+  });
+
+  it('never lets a kept span through when a secret overlaps it', () => {
+    const text = `password: ${FAKE.email}`;
+    expect(findRules(text).findings).not.toEqual([]);
+    expect(mintSanitized(text, [FAKE.email]).ok).toBe(false);
+  });
+});

@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PRIVACY_CLAIM, PRODUCT_NAME } from './branding';
 import type { HomeContainerProps } from './containerSlots';
+import { getPlainPrivacyStatusCopy } from './onDeviceAI';
 import {
-  Button,
   Chip,
   CodeIcon,
   Composer,
   FileTextIcon,
   LinkIcon,
-  PanelLeftIcon,
-  SidePanel,
   SparklesIcon,
   staggerStyle,
 } from '../components/ui';
@@ -28,14 +26,12 @@ export function HomeContainer({
   initialIntent,
   onConsumeIntent,
   streamSlot,
-  chatHistorySlot,
   captureStreamSlot,
   composerProps,
   onAskSubmit,
 }: HomeContainerProps) {
   const [question, setQuestion] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   const externalOnChange = composerProps?.onChange;
   const externalValue = composerProps?.value;
@@ -149,62 +145,70 @@ export function HomeContainer({
     </div>
   );
 
-  const mergedActionChips = (
-    <>
-      <Chip tone="accent" size="sm" onClick={() => handlePlusOpenChange(true)}>
-        + Capture
-      </Chip>
-      {composerProps?.actionChips}
-      {isOffline && (
-        <Chip tone="warning" size="sm">
-          Offline (local answers still work)
-        </Chip>
+  const mergedActionChips =
+    composerProps?.actionChips || isOffline ? (
+      <>
+        {composerProps?.actionChips}
+        {isOffline && (
+          <Chip tone="warning" size="sm">
+            Offline (local answers still work)
+          </Chip>
+        )}
+      </>
+    ) : undefined;
+
+  const plainStatus = getPlainPrivacyStatusCopy(onDeviceAI.status, onDeviceAI.downloadFraction);
+  const statusDotClass =
+    plainStatus.tone === 'success'
+      ? 'bg-[var(--color-success)]'
+      : plainStatus.tone === 'warning'
+        ? 'bg-[var(--color-warning)]'
+        : 'bg-[var(--color-text-muted)]';
+
+  const defaultFooterNote = (
+    <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 leading-relaxed tabular-nums">
+      <span role="status" className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass}`} />
+        <span>
+          {plainStatus.label}
+          {plainStatus.progressLabel ? ` (${plainStatus.progressLabel})` : ''}
+        </span>
+      </span>
+      {plainStatus.showEnableAction && (
+        <>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            disabled={onDeviceAI.isEnabling}
+            onClick={() => void onDeviceAI.enableLocal()}
+            className="focus-ring cursor-pointer font-medium text-[var(--color-primary-strong)] underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {onDeviceAI.isEnabling ? 'Enabling...' : 'Enable private AI'}
+          </button>
+        </>
       )}
-    </>
+      <span aria-hidden="true">·</span>
+      <span>{PRIVACY_CLAIM}</span>
+    </div>
   );
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-5xl flex-col">
-      {(chatHistorySlot || onDeviceAI.status === 'needs_download') && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {chatHistorySlot ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={<PanelLeftIcon size={15} />}
-              onClick={() => setHistoryOpen((prev) => !prev)}
-            >
-              {historyOpen ? 'Hide saved chats' : 'Saved chats'}
-            </Button>
-          ) : (
-            <span />
-          )}
-
-          {onDeviceAI.status === 'needs_download' && (
+    <div data-full-bleed="true" className="flex h-full w-full flex-col">
+      {onDeviceAI.status === 'needs_download' && (
+        <div className="px-4 pt-4 sm:px-6">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-end gap-2">
             <Chip tone="warning" size="sm">
               Basic privacy active until on-device AI is enabled
             </Chip>
-          )}
+          </div>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        {chatHistorySlot && (
-          <SidePanel
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            title="Saved chats"
-            side="left"
-            widthClassName="lg:w-64 lg:rounded-[var(--radius-lg)] lg:border"
-          >
-            {chatHistorySlot}
-          </SidePanel>
-        )}
-
+      <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
+          <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6 sm:px-6">
             {streamSlot ? (
-              <div className="mx-auto w-full max-w-5xl space-y-4">
+              <div className="mx-auto w-full max-w-3xl space-y-4">
                 {captureStreamSlot}
                 {streamSlot}
               </div>
@@ -220,7 +224,7 @@ export function HomeContainer({
                   Ready to remember or ask?
                 </h2>
                 <p className="mt-2 max-w-lg text-sm text-[var(--color-text-muted)]">
-                  Ask across your local notes on your device, or click{' '}
+                  Ask across your notes, or click{' '}
                   <span className="font-semibold text-[var(--color-primary-strong)]">+</span> to
                   capture a note, file, or link into {PRODUCT_NAME}.
                 </p>
@@ -247,26 +251,28 @@ export function HomeContainer({
             )}
           </div>
 
-          <div className="mx-auto w-full max-w-3xl pt-2">
-            <Composer
-              {...composerProps}
-              inputId={composerProps?.inputId ?? 'ask-question-input'}
-              inputLabel={composerProps?.inputLabel ?? 'Ask Mnemosyne or add to memory'}
-              value={resolvedValue}
-              onChange={handleQuestionChange}
-              onSubmit={handleDefaultSubmit}
-              placeholder={
-                composerProps?.placeholder ??
-                'Write a question, or click + to save a note, file, or link...'
-              }
-              submitLabel={composerProps?.submitLabel ?? 'Ask'}
-              plusLabel={composerProps?.plusLabel ?? 'Add to memory'}
-              plusMenuOpen={resolvedPlusOpen}
-              onPlusMenuOpenChange={handlePlusOpenChange}
-              plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
-              actionChips={mergedActionChips}
-              footerNote={composerProps?.footerNote ?? PRIVACY_CLAIM}
-            />
+          <div className="px-4 pt-2 pb-4 sm:px-6">
+            <div className="mx-auto w-full max-w-3xl">
+              <Composer
+                {...composerProps}
+                inputId={composerProps?.inputId ?? 'ask-question-input'}
+                inputLabel={composerProps?.inputLabel ?? 'Ask Mnemosyne or add to memory'}
+                value={resolvedValue}
+                onChange={handleQuestionChange}
+                onSubmit={handleDefaultSubmit}
+                placeholder={
+                  composerProps?.placeholder ??
+                  'Write a question, or click + to save a note, file, or link...'
+                }
+                submitLabel={composerProps?.submitLabel ?? 'Ask'}
+                plusLabel={composerProps?.plusLabel ?? 'Add to memory'}
+                plusMenuOpen={resolvedPlusOpen}
+                onPlusMenuOpenChange={handlePlusOpenChange}
+                plusMenuContent={composerProps?.plusMenuContent ?? defaultPlusMenuContent}
+                actionChips={mergedActionChips}
+                footerNote={composerProps?.footerNote ?? defaultFooterNote}
+              />
+            </div>
           </div>
         </div>
       </div>

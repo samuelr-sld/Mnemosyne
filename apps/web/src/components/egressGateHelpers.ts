@@ -630,6 +630,29 @@ export function plainCategoryLabel(category: string): string {
 }
 
 /** Plain summary of the gate, built only from the preview's category counts, so it cannot claim more than was hidden. */
+/** The one line on the compact gate: what goes out, and how much of it was hidden. */
+export function buildGateSummaryLine(input: {
+  noteCount: number;
+  requestLabel: string;
+  earlierTurnCount: number;
+  hasEarlierChat: boolean;
+  hiddenCount: number;
+}): string {
+  const plural = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's');
+  const sent = [
+    input.noteCount > 0 ? plural(input.noteCount, 'note') : null,
+    input.requestLabel,
+    input.earlierTurnCount > 0
+      ? plural(input.earlierTurnCount, 'earlier chat turn')
+      : input.hasEarlierChat
+        ? 'earlier chat turns'
+        : null,
+  ].filter(Boolean);
+  const hidden =
+    input.hiddenCount > 0 ? plural(input.hiddenCount, 'private item') + ' hidden' : 'nothing hidden automatically';
+  return sent.join(' + ') + ' · ' + hidden;
+}
+
 export function summarizeHiddenItems(categoryCounts: Readonly<Record<string, number>>): string {
   const parts: string[] = [];
   let other = 0;

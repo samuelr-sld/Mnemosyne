@@ -1,17 +1,42 @@
 import type { Finding, GuardFinding, SanitizedText, ShieldResult } from '@hybrid/contracts';
 import { findRules, redact } from './merge';
 import { createNamer } from './namer';
+import { scanRaw } from './rules';
 
 export type MintResult =
   | { ok: true; text: SanitizedText; warnings: Finding[] }
   | { ok: false; findings: Finding[] };
 
+// Personal details the user is asked about when saving (contract change 010). Everything else the rules find (keys, tokens,
+// passwords, connection strings, cards, ids, private IPs) is always replaced and can never be kept.
+const CHOOSABLE = new Set(['email', 'phone', 'address', 'name_with_affiliation', 'person_name', 'project_codename']);
+
+// How a value is compared with the user's choices: whitespace and case do not matter.
+export const choiceKey = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase();
+
+// True for a span of `text` that is only personal details. It reads the unmerged rules matches, because a union span takes
+// one label (G4): if any secret match overlaps the span, it is not choosable.
+export function choosableIn(text: string): (f: Finding) => boolean {
+  const raw = scanRaw(text).findings;
+  return (f) => CHOOSABLE.has(f.category) && raw.every((r) => r.end <= f.start || r.start >= f.end || CHOOSABLE.has(r.category));
+}
+
+// True for a match the user chose to keep: exactly one of the `kept` values, and choosable.
+export function keptIn(text: string, kept: readonly string[]): (f: Finding) => boolean {
+  if (!kept.length) return () => false;
+  const keys = new Set(kept.map(choiceKey));
+  const choosable = choosableIn(text);
+  return (f) => keys.has(choiceKey(text.slice(f.start, f.end))) && choosable(f);
+}
+
 // The only production code that produces a SanitizedText (invariant 2; ESLint allows the cast only in this package).
 // It does not sanitize: it refuses text in which the rules still find a hard-tier match, and returns the matches so
 // the Egress gate can show them as unresolved (G6). Soft-tier matches need the user's decision, so they come back as warnings.
-export function mintSanitized(text: string): MintResult {
+// `kept`: personal details the user chose not to hide. They pass; a secret never does.
+export function mintSanitized(text: string, kept: readonly string[] = []): MintResult {
   const { findings } = findRules(text);
-  const hard = findings.filter((f) => f.tier === 'hard');
+  const isKept = keptIn(text, kept);
+  const hard = findings.filter((f) => f.tier === 'hard' && !isKept(f));
   if (hard.length) return { ok: false, findings: hard };
   return { ok: true, text: text as SanitizedText, warnings: findings };
 }

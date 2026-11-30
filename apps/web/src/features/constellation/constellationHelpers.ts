@@ -319,3 +319,57 @@ export function groupTopics(graph: Graph): TopicGrouping {
   }
   return { topicById, groups };
 }
+
+/**
+ * Filter Ask citation highlights for the map. A whole-vault answer cites every unflagged note,
+ * so drop the highlight then instead of lighting up the entire graph.
+ */
+export function filterCitedHighlightIds(
+  nodeIds: readonly string[],
+  flaggedIds: ReadonlySet<string>,
+  highlightedIds: readonly string[]
+): string[] {
+  if (highlightedIds.length === 0 || nodeIds.length === 0) {
+    return [];
+  }
+  const nodeSet = new Set(nodeIds);
+  const matched: string[] = [];
+  const seen = new Set<string>();
+  for (const id of highlightedIds) {
+    if (nodeSet.has(id) && !seen.has(id)) {
+      seen.add(id);
+      matched.push(id);
+    }
+  }
+  if (matched.length === 0) {
+    return [];
+  }
+  let unflaggedCount = 0;
+  for (const id of nodeIds) {
+    if (!flaggedIds.has(id)) {
+      unflaggedCount += 1;
+    }
+  }
+  if (unflaggedCount >= 2 && matched.length >= unflaggedCount) {
+    return [];
+  }
+  return matched;
+}
+
+/**
+ * Whether a map edge is drawn highlighted. With a note clicked, only its own edges are. Otherwise the cited notes'
+ * edges are, but only for a small cited set: a large one would light nearly the whole map.
+ */
+export function isEdgeHighlighted(
+  source: string,
+  target: string,
+  activeNodeId: string | null,
+  citedIds: ReadonlySet<string>,
+  nodeCount: number
+): boolean {
+  if (activeNodeId !== null) {
+    return source === activeNodeId || target === activeNodeId;
+  }
+  const isSmallSet = citedIds.size <= 5 || citedIds.size < nodeCount / 2;
+  return isSmallSet && (citedIds.has(source) || citedIds.has(target));
+}

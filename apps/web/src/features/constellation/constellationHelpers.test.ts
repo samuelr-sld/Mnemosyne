@@ -6,6 +6,7 @@ import {
   classifyConstellationNode,
   classifyPrivacyRing,
   groupTopics,
+  isEdgeHighlighted,
   TOPIC_COLOR_COUNT,
   cloneGraphForForce,
   computeConstellationFitView,
@@ -14,6 +15,7 @@ import {
   CONSTELLATION_FIT_MIN_ZOOM,
   CONSTELLATION_FIT_PADDING_PX,
   CONSTELLATION_LABEL_SCREEN_PX,
+  filterCitedHighlightIds,
   getNodeNeighbors,
   summarizeGraph,
   truncateNodeLabel,
@@ -33,6 +35,7 @@ import {
   type PhysicsNode,
   type Point2D,
 } from './cursorPhysics';
+import { isLegendPopoverOpen } from './ConstellationLegend';
 
 const SAMPLE_NODES: GraphNode[] = [
   { id: 'mem-1', label: 'Typed note [API_KEY_1]', type: 'note', channel: 'app', protection: 'full' },
@@ -262,8 +265,8 @@ describe('drawConstellationNode (ring-free polish)', () => {
     label: '#1A1814',
     selected: '#1A1814',
     cited: '#85621F',
-    topics: ['#2F6690', '#2F7A57', '#7A4988', '#B05A36', '#387278', '#6E6A61'],
-    ring: { secret: '#A32A29', suggestion: '#6B3B7B' },
+    topics: ['#2F6690', '#2F7A57', '#66701F', '#B05A36', '#387278', '#6E6A61'],
+    ring: { secret: '#A32A29', suggestion: '#85621F' },
   };
 
   function makeMockCtx() {
@@ -377,7 +380,7 @@ describe('drawConstellationNode (ring-free polish)', () => {
     expect(rActiveSelected).toBeGreaterThan(rActive);
   });
 
-  it('draws translucent glow layers for cited/secret/suggestion/selected and a clean single disc for none', () => {
+  it('draws translucent glow layers only for cited/selected/active/hovered and never for privacy rings', () => {
     const clean = makeMockCtx();
     drawConstellationNode(clean.ctx, palette, baseInput);
     expect(clean.fills).toHaveLength(1);
@@ -390,11 +393,13 @@ describe('drawConstellationNode (ring-free polish)', () => {
 
     const secret = makeMockCtx();
     drawConstellationNode(secret.ctx, palette, { ...baseInput, ring: 'secret' });
-    expect(secret.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.secret)).toHaveLength(2);
+    expect(secret.fills.filter((f) => f.alpha < 1)).toHaveLength(0);
+    expect(secret.fills.some((f) => f.fillStyle === palette.ring.secret && f.alpha === 1)).toBe(true);
 
     const suggestion = makeMockCtx();
     drawConstellationNode(suggestion.ctx, palette, { ...baseInput, ring: 'suggestion' });
-    expect(suggestion.fills.filter((f) => f.alpha < 1 && f.fillStyle === palette.ring.suggestion)).toHaveLength(2);
+    expect(suggestion.fills.filter((f) => f.alpha < 1)).toHaveLength(0);
+    expect(suggestion.fills.some((f) => f.fillStyle === palette.ring.suggestion && f.alpha === 1)).toBe(true);
 
     const selected = makeMockCtx();
     drawConstellationNode(selected.ctx, palette, { ...baseInput, selected: true });
@@ -550,5 +555,57 @@ describe('cursorPhysics', () => {
     cursorOnly = true;
     wrapped(0.5);
     expect(calls).toEqual([0.75]);
+  });
+});
+
+describe('ConstellationLegend popover visibility', () => {
+  it('opens on hover, focus, or tap, and closes when dismissed by Escape', () => {
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: false, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(false);
+    expect(
+      isLegendPopoverOpen({ hovered: true, focused: false, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: true, tappedOpen: false, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: false, focused: false, tappedOpen: true, dismissedByEsc: false })
+    ).toBe(true);
+    expect(
+      isLegendPopoverOpen({ hovered: true, focused: true, tappedOpen: true, dismissedByEsc: true })
+    ).toBe(false);
+  });
+});
+
+describe('filterCitedHighlightIds', () => {
+  it('keeps partial citations and clears whole-vault summarize-all citations', () => {
+    const nodes = ['m1', 'm2', 'm3', 'm4', 'm-flagged'];
+    const flagged = new Set(['m-flagged']);
+
+    expect(filterCitedHighlightIds(nodes, flagged, [])).toEqual([]);
+    expect(filterCitedHighlightIds(nodes, flagged, ['m2', 'm4', 'm2', 'missing'])).toEqual(['m2', 'm4']);
+    expect(filterCitedHighlightIds(nodes, flagged, ['m1', 'm2', 'm3', 'm4'])).toEqual([]);
+    expect(filterCitedHighlightIds(['only-one'], new Set(), ['only-one'])).toEqual(['only-one']);
+  });
+});
+
+describe('isEdgeHighlighted', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'n' + i);
+  const edges = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
+  const lit = (active: string | null, cited: string[]) =>
+    edges.filter(([a, b]) => isEdgeHighlighted(a, b, active, new Set(cited), ids.length));
+
+  it('lights only the clicked node edges, even when 11 of 12 notes are cited', () => {
+    const result = lit('n3', ids.slice(0, 11));
+    expect(result).toHaveLength(11);
+    expect(result.every((edge) => edge.includes('n3'))).toBe(true);
+  });
+
+  it('lights cited edges only for a small cited set with no node clicked', () => {
+    expect(lit(null, ids.slice(0, 11))).toEqual([]);
+    expect(lit(null, ids.slice(0, 6))).toEqual([]);
+    expect(lit(null, ['n0'])).toHaveLength(11);
+    expect(lit(null, ids.slice(0, 5)).length).toBeGreaterThan(0);
   });
 });

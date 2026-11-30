@@ -105,7 +105,7 @@ export function OnDeviceAIPanel({
         <div className="mt-3 space-y-2 text-xs text-[var(--color-text-muted)]">
           <p>
             Enable on-device AI to download it. This can take several minutes the first time. Until
-            then you can ask with cloud, and you review every request first.
+            then Ask uses the cloud, and names in your question may not be hidden.
           </p>
           {isOffline && (
             <p className="rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-2.5 text-[var(--color-warning)]">
@@ -159,8 +159,8 @@ export function OnDeviceAIPanel({
         <div className="mt-3 space-y-2.5 rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3.5 text-xs text-[var(--color-warning)]">
           <p>
             This device cannot run on-device AI. Saved notes get basic privacy: keys, contacts, IDs
-            and cards are still hidden on your device, but some names may not be. Ask uses the cloud
-            only after you review and approve each request.
+            and cards are still hidden on your device, but some names may not be, including names in
+            your questions. &quot;Show trace&quot; under an answer shows what was sent.
           </p>
           <p className="font-medium">{PRIVACY_CLAIM}</p>
           <div className="flex flex-wrap gap-2 pt-1">

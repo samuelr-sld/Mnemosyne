@@ -1,47 +1,20 @@
 import type { AskService, Citation, LocalStatus, MemoryItem } from '@hybrid/contracts';
 
-export const CLOUD_DEFAULT_STORAGE_KEY = 'hybrid.ask.cloudByDefault';
-
-export type AskRouteTarget = 'checking' | 'local' | 'local_fallback' | 'cloud';
-
-export function readCloudByDefaultPref(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(CLOUD_DEFAULT_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function writeCloudByDefaultPref(enabled: boolean): void {
-  try {
-    globalThis.localStorage?.setItem(CLOUD_DEFAULT_STORAGE_KEY, enabled ? '1' : '0');
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
-}
+export type AskRouteTarget = 'checking' | 'local_fallback' | 'cloud';
 
 /**
- * Resolve how submitting a question routes under D17 and spec 4.4:
- * - Nano ready + toggle off -> local
- * - Nano ready + toggle on + online -> cloud (through Egress Gate)
- * - Nano ready + toggle on + offline -> local_fallback (spec Table 8 row 4)
- * - Nano unavailable / needs_download / downloading -> cloud (R14: through Egress Gate, no dead end)
+ * Where a submitted question goes. Cloud is the default and always goes through the Egress service, which scrubs the
+ * text on-device and logs it before sending (contract change 011). Offline with on-device AI ready answers on the
+ * device instead. Offline without it stays on the cloud route: the send fails and the question stays in the box.
  */
 export function resolveAskRoute(input: {
   localStatus: LocalStatus | null;
-  cloudByDefault: boolean;
   isOffline: boolean;
 }): AskRouteTarget {
   if (input.localStatus === null) {
     return 'checking';
   }
-  if (input.localStatus === 'ready') {
-    if (!input.cloudByDefault) {
-      return 'local';
-    }
-    return input.isOffline ? 'local_fallback' : 'cloud';
-  }
-  return 'cloud';
+  return input.isOffline && input.localStatus === 'ready' ? 'local_fallback' : 'cloud';
 }
 
 export const CHUNK_PREVIEW_LIMIT = 260;
@@ -218,35 +191,6 @@ export function nextQuestionAfterAskAbort(
   submittedQuestion: string
 ): string {
   return currentQuestion.trim() === '' ? submittedQuestion : currentQuestion;
-}
-
-export const OFFLINE_CLOUD_REASON = 'Offline: cloud calls are unavailable.';
-
-export interface ImproveWithCloudState {
-  disabled: boolean;
-  reason: string | null;
-}
-
-export function getImproveWithCloudState(input: {
-  isBusy: boolean;
-  isOffline: boolean;
-}): ImproveWithCloudState {
-  if (input.isOffline) {
-    return {
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    };
-  }
-  if (input.isBusy) {
-    return {
-      disabled: true,
-      reason: null,
-    };
-  }
-  return {
-    disabled: false,
-    reason: null,
-  };
 }
 
 export interface AskLimits {
@@ -438,11 +382,14 @@ export function hasPriorGroundedTurn(
 
 /**
  * BE prefixes cloud Ask payloads that include chat history with
- * "Earlier in this chat:\n". Combined with 0 cited chunks, that marks a
- * chat-only cloud answer rather than an empty "nothing found" reply.
+ * "Earlier in this chat:\n" (optionally preceded by the Current local time line).
+ * Combined with 0 cited chunks, that marks a chat-only cloud answer rather than an empty "nothing found" reply.
  */
 export function isChatOnlyCloudPayload(payload: string, citationCount: number): boolean {
-  return citationCount === 0 && payload.startsWith('Earlier in this chat:\n');
+  return (
+    citationCount === 0 &&
+    /^(?:Current local time: [^\n]*\n\n)?Earlier in this chat:\n/.test(payload)
+  );
 }
 
 export function buildAnswerAnnouncement(input: {
@@ -466,4 +413,39 @@ export function buildAnswerAnnouncement(input: {
   const where =
     input.source === 'IN_CLOUD' ? 'in cloud (IN_CLOUD)' : 'on device (ON_DEVICE)';
   return 'Turn ' + input.turnNumber + ' answered ' + where + ', ' + citePart + '. ' + previewText;
+}
+
+export function pendingDecisionsNotice(count: number): string {
+  return count === 1 ? '1 memory needs your decision' : count + ' memories need your decision';
+}
+
+export function getCitedNoteTitle(memory: MemoryItem | undefined, memoriesLoaded: boolean): string {
+  if (memory) {
+    return memory.title.trim() || 'Untitled note';
+  }
+  return memoriesLoaded ? 'Deleted note' : 'Loading note...';
+}
+
+export function needsSourcePassageExpand(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return trimmed.split(/\r?\n/).length > 4 || trimmed.length > 240;
+}
+
+/** "5:20 PM", "Yesterday 5:20 PM" or "Nov 28, 5:20 PM", in the device locale. */
+export function formatMessageTime(at: number, now = Date.now(), locale?: string): string {
+  const sent = new Date(at);
+  const time = sent.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  const today = new Date(now);
+  if (sent.toDateString() === today.toDateString()) {
+    return time;
+  }
+  today.setDate(today.getDate() - 1);
+  if (sent.toDateString() === today.toDateString()) {
+    return 'Yesterday ' + time;
+  }
+  const year = sent.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric';
+  return sent.toLocaleDateString(locale, { month: 'short', day: 'numeric', year }) + ', ' + time;
 }

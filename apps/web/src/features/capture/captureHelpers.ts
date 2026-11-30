@@ -4,6 +4,8 @@ import type {
   Detection,
   MemoryItem,
   NanoReport,
+  PrivacyChoice,
+  PrivacyChoiceKind,
 } from '@hybrid/contracts';
 
 export const CAPTURE_STAGES: readonly CaptureStage[] = ['parse', 'rules', 'nano', 'embed', 'store'];
@@ -476,4 +478,79 @@ export function segmentRawTextWithDetections(
   }
 
   return segments;
+}
+
+export const PRIVACY_CHOICE_KIND_LABEL: Record<PrivacyChoiceKind, string> = {
+  name: 'name',
+  email: 'email',
+  phone: 'phone',
+  address: 'address',
+  project: 'project',
+};
+
+/** Normalize and truncate a personal value so mobile chips stay compact. */
+export function formatPrivacyChoiceValue(text: string, kind: PrivacyChoiceKind): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (kind === 'phone' && clean.length > 7) {
+    return clean.slice(0, 4) + '\u2026';
+  }
+  if (clean.length > 24) {
+    return clean.slice(0, 23) + '\u2026';
+  }
+  return clean;
+}
+
+/** One-line note for secrets and IDs hidden silently on save. */
+export function formatAutoHiddenNote(hiddenAutomatically: number): string | null {
+  if (hiddenAutomatically <= 0) {
+    return null;
+  }
+  return hiddenAutomatically === 1
+    ? '1 secret hidden automatically'
+    : hiddenAutomatically + ' secrets hidden automatically';
+}
+
+/** Build the default Hide/Keep map for save-time privacy chips. */
+export function createInitialPrivacyChoices(
+  findings: readonly PrivacyChoice[]
+): Record<string, boolean> {
+  const choices: Record<string, boolean> = {};
+  for (const finding of findings) {
+    choices[finding.text] = finding.suggestion === 'hide';
+  }
+  return choices;
+}
+
+/** Toggle one item in the Hide/Keep map. */
+export function togglePrivacyChoice(
+  choices: Readonly<Record<string, boolean>>,
+  text: string
+): Record<string, boolean> {
+  return {
+    ...choices,
+    [text]: !(choices[text] ?? true),
+  };
+}
+
+/** Set every open privacy finding to Hide or Keep. */
+export function setAllPrivacyChoices(
+  findings: readonly PrivacyChoice[],
+  hide: boolean
+): Record<string, boolean> {
+  const choices: Record<string, boolean> = {};
+  for (const finding of findings) {
+    choices[finding.text] = hide;
+  }
+  return choices;
+}
+
+/** Convert UI choice map into the MemoryService.answerPrivacy payload. */
+export function buildPrivacyAnswers(
+  findings: readonly PrivacyChoice[],
+  choices: Readonly<Record<string, boolean>>
+): { text: string; hide: boolean }[] {
+  return findings.map((finding) => ({
+    text: finding.text,
+    hide: choices[finding.text] ?? finding.suggestion === 'hide',
+  }));
 }

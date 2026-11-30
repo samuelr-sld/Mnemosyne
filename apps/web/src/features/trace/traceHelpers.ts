@@ -274,23 +274,31 @@ export function buildTraceStrip(input: BuildTraceInput): TraceStripData {
   };
 }
 
+/** Why a question meant for the cloud was answered on the device instead. */
+export type AskFallbackReason = 'offline' | 'cloud_failed';
+
 /**
  * The one-line "where did this run" under an answer. Reads real InferenceResult fields only (invariant 8):
  * a null source is never assumed, and a reopened chat has a stored source but no latency.
  */
 export function formatRanLine(
   inference: Pick<InferenceResult, 'inferenceSource' | 'latencyMs'> | null,
-  restoredSource: InferenceResult['inferenceSource'] = null
+  restoredSource: InferenceResult['inferenceSource'] = null,
+  fallback: AskFallbackReason | null = null
 ): string {
   const source = inference ? inference.inferenceSource : restoredSource;
   const where =
     source === 'ON_DEVICE'
-      ? 'Ran on your device'
+      ? 'On device'
       : source === 'IN_CLOUD'
-        ? 'Ran in cloud'
+        ? 'Cloud'
         : 'Source not reported';
-  if (!inference || !Number.isFinite(inference.latencyMs) || inference.latencyMs < 0) {
-    return where;
+  const timed =
+    !inference || !Number.isFinite(inference.latencyMs) || inference.latencyMs < 0
+      ? where
+      : where + ' · ' + (inference.latencyMs / 1000).toFixed(1) + ' s';
+  if (!fallback) {
+    return timed;
   }
-  return where + ' · ' + (inference.latencyMs / 1000).toFixed(1) + ' s';
+  return timed + ' · ' + (fallback === 'offline' ? 'offline' : 'cloud unavailable');
 }

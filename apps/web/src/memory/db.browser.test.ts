@@ -11,13 +11,13 @@ afterEach(async () => {
 });
 
 describe('HybridDb migration', () => {
-  it('creates the five tables at version 2 on a fresh profile', async () => {
+  it('creates the six tables at version 3 on a fresh profile', async () => {
     const name = fresh();
     expect(await Dexie.exists(name)).toBe(false);
     const db = track(new HybridDb(name));
     await db.open();
-    expect(db.verno).toBe(2);
-    expect(db.tables.map((t) => t.name).sort()).toEqual(['chats', 'chunks', 'egressLogs', 'entities', 'memories']);
+    expect(db.verno).toBe(3);
+    expect(db.tables.map((t) => t.name).sort()).toEqual(['chats', 'chunks', 'decisions', 'egressLogs', 'entities', 'memories']);
   });
 
   it('rejects a duplicate entities.value with ConstraintError', async () => {
@@ -26,7 +26,7 @@ describe('HybridDb migration', () => {
     await expect(db.entities.add({ placeholder: '[EMAIL_2]', value: 'a@example.com', category: 'email' })).rejects.toMatchObject({ name: 'ConstraintError' });
   });
 
-  it('upgrades a database written by version 1, keeping every row, and adds an empty chats table', async () => {
+  it('upgrades a database written by version 1, keeping every row, and adds empty chats and decisions tables', async () => {
     const name = fresh();
     // The version 1 schema as shipped, written without HybridDb.
     const v1 = new Dexie(name);
@@ -40,9 +40,10 @@ describe('HybridDb migration', () => {
 
     const db = track(new HybridDb(name));
     await db.open();
-    expect(db.verno).toBe(2);
+    expect(db.verno).toBe(3);
     for (const [table, rows] of before) expect(await db.table(table).toArray()).toEqual(rows);
     expect(await db.chats.count()).toBe(0);
+    expect(await db.decisions.count()).toBe(0);
     await expect(db.entities.add({ placeholder: '[EMAIL_2]', value: 'a@example.com', category: 'email' })).rejects.toMatchObject({ name: 'ConstraintError' });
     expect(await db.chunks.where('memoryId').equals('m1').count()).toBe(1);
   });
@@ -57,12 +58,12 @@ describe('HybridDb migration', () => {
     class HybridDbV2 extends HybridDb {
       constructor(n: string) {
         super(n);
-        this.version(3).stores({ memories: 'id, createdAt, type' });
+        this.version(4).stores({ memories: 'id, createdAt, type' });
       }
     }
     const v2 = track(new HybridDbV2(name));
     await v2.open();
-    expect(v2.verno).toBe(3);
+    expect(v2.verno).toBe(4);
     expect(await v2.entities.get('[EMAIL_1]')).toMatchObject({ value: 'a@example.com' });
     expect(v2.memories.schema.idxByName['type']).toBeDefined();
   });

@@ -1,4 +1,14 @@
-import { CodeIcon, FileTextIcon, GlobeIcon, Legend, LinkIcon, type LegendGroup } from '../../components/ui';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  CodeIcon,
+  FileTextIcon,
+  GlobeIcon,
+  Legend,
+  LinkIcon,
+  MOTION_DURATIONS,
+  useAnimatedPresence,
+  type LegendGroup,
+} from '../../components/ui';
 import {
   CONSTELLATION_GROUP_LABEL,
   CONSTELLATION_GROUP_ORDER,
@@ -9,6 +19,8 @@ import {
   truncateNodeLabel,
 } from './constellationHelpers';
 
+const HIDE_DELAY_MS = 180;
+
 const SOURCE_ICONS: Record<ConstellationNodeGroup, typeof CodeIcon> = {
   typed: CodeIcon,
   file: FileTextIcon,
@@ -16,14 +28,30 @@ const SOURCE_ICONS: Record<ConstellationNodeGroup, typeof CodeIcon> = {
   extension: GlobeIcon,
 };
 
-/** Ring-free privacy glyphs matching the canvas node glow and non-colour corner marks. */
+export interface LegendPopoverStateInput {
+  hovered: boolean;
+  focused: boolean;
+  tappedOpen: boolean;
+  dismissedByEsc: boolean;
+}
+
+/** Pure visibility rule for the floating map legend popover. */
+export function isLegendPopoverOpen({
+  hovered,
+  focused,
+  tappedOpen,
+  dismissedByEsc,
+}: LegendPopoverStateInput): boolean {
+  return (hovered || focused || tappedOpen) && !dismissedByEsc;
+}
+
+/** Halo-free privacy glyphs matching the canvas non-colour corner marks. */
 function PrivacySample({ kind }: { kind: 'secret' | 'suggestion' | 'none' }) {
   if (kind === 'secret') {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
-        style={{ background: 'color-mix(in srgb, var(--color-danger) 20%, transparent)' }}
+        className="inline-flex h-4 w-4 items-center justify-center"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <polygon points="6,0.5 11.5,6 6,11.5 0.5,6" fill="var(--color-danger)" />
@@ -36,8 +64,7 @@ function PrivacySample({ kind }: { kind: 'secret' | 'suggestion' | 'none' }) {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
-        style={{ background: 'color-mix(in srgb, var(--color-soft) 20%, transparent)' }}
+        className="inline-flex h-4 w-4 items-center justify-center"
       >
         <span className="inline-flex h-3 w-3 items-center justify-center rounded-full bg-[var(--color-soft)] text-[9px] font-bold text-[var(--color-bg)]">
           ?
@@ -69,13 +96,45 @@ function Mark({ text, square = false }: { text: string; square?: boolean }) {
   );
 }
 
-export function ConstellationLegend({
-  groups,
-  defaultCollapsed = false,
-}: {
-  groups: readonly TopicGroup[];
-  defaultCollapsed?: boolean;
-}) {
+export function ConstellationLegend({ groups }: { groups: readonly TopicGroup[] }) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [tappedOpen, setTappedOpen] = useState(false);
+  const [dismissedByEsc, setDismissedByEsc] = useState(false);
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const popoverId = useId();
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+
+  const isOpen = isLegendPopoverOpen({ hovered, focused, tappedOpen, dismissedByEsc });
+  const presence = useAnimatedPresence(isOpen, MOTION_DURATIONS.exitFast);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (!wrapperRef.current?.contains(event.target as Node)) {
+        clearCloseTimer();
+        setTappedOpen(false);
+        setHovered(false);
+        setFocused(false);
+        setDismissedByEsc(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => window.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [clearCloseTimer, isOpen]);
+
   const legend: LegendGroup[] = [
     {
       title: 'Fill: topic (named after its most connected note)',
@@ -111,5 +170,93 @@ export function ConstellationLegend({
       ],
     },
   ];
-  return <Legend groups={legend} collapsible defaultCollapsed={defaultCollapsed} />;
+
+  return (
+    <div
+      ref={wrapperRef}
+      className="relative inline-flex"
+      onMouseEnter={() => {
+        clearCloseTimer();
+        setDismissedByEsc(false);
+        setHovered(true);
+      }}
+      onMouseLeave={() => {
+        clearCloseTimer();
+        closeTimerRef.current = window.setTimeout(() => {
+          setHovered(false);
+        }, HIDE_DELAY_MS);
+      }}
+      onFocus={() => {
+        clearCloseTimer();
+        setDismissedByEsc(false);
+        setFocused(true);
+      }}
+      onBlur={(e) => {
+        if (!wrapperRef.current?.contains(e.relatedTarget as Node | null)) {
+          setFocused(false);
+          setDismissedByEsc(false);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          clearCloseTimer();
+          setDismissedByEsc(true);
+          setHovered(false);
+          setTappedOpen(false);
+        }
+      }}
+    >
+      {presence.mounted && (
+        <div className="absolute bottom-full left-0 z-20 w-[290px] max-w-[calc(100vw-2rem)] pb-2">
+          <div
+            id={popoverId}
+            className={[
+              'max-h-[55dvh] overflow-y-auto origin-trigger-bottom-left',
+              presence.state === 'exiting'
+                ? 'animate-popover-exit pointer-events-none'
+                : 'animate-popover',
+            ].join(' ')}
+          >
+            <Legend groups={legend} collapsible={false} />
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        aria-label="Map legend"
+        aria-expanded={isOpen}
+        aria-controls={popoverId}
+        onClick={() => {
+          if (tappedOpen) {
+            setTappedOpen(false);
+            setHovered(false);
+            setFocused(false);
+            setDismissedByEsc(false);
+          } else {
+            clearCloseTimer();
+            setDismissedByEsc(false);
+            setTappedOpen(true);
+          }
+        }}
+        className="focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface-elevated)]/95 text-[var(--color-text-muted)] shadow-[var(--shadow-card)] backdrop-blur-sm transition-colors hover:border-[var(--color-border-accent)] hover:text-[var(--color-text)]"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M9.2 9.1a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4.2" />
+          <path d="M12 17.5h.01" />
+        </svg>
+      </button>
+    </div>
+  );
 }
