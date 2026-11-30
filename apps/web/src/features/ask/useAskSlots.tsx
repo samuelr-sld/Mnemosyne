@@ -780,7 +780,7 @@ export function useAskSlots({
                 disabled={isBusy}
                 onClick={() => void prepareCloudAskForNewTurn(lastLocalError.question)}
               >
-                Ask with cloud
+                Ask
               </Button>
             </div>
           )}
@@ -1067,7 +1067,7 @@ export function useAskSlots({
     disabledReason: isChatFull ? 'This chat is full. Start a new chat to keep asking.' : undefined,
     submitDisabled: composerState.submitDisabled,
     isSubmitting: isBusy,
-    submitLabel: routeTarget === 'cloud' ? 'Ask with cloud' : 'Ask',
+    submitLabel: 'Ask',
     placeholder: isBusy
       ? 'Type your next question while this answer finishes...'
       : 'Ask about your notes...',
