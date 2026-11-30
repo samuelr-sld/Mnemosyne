@@ -11,7 +11,6 @@ import {
   buildAnswerAnnouncement,
   deleteSavedChat,
   getAskComposerState,
-  getImproveWithCloudState,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
@@ -67,8 +66,6 @@ function mapSavedChatToTurns(chat: SavedChat): AskTurn[] {
 }
 
 interface CloudSend {
-  mode: 'new_turn' | 'improve_turn';
-  turnId: string | null;
   question: string;
   citations: Citation[];
   memoryIds: string[];
@@ -76,8 +73,6 @@ interface CloudSend {
 }
 
 interface BlockedCloudAskState {
-  mode: 'new_turn' | 'improve_turn';
-  turnId: string | null;
   question: string;
   memoryIds: string[];
   citations: Citation[];
@@ -280,7 +275,6 @@ export function useAskSlots({
   const turnsRemaining = readAskTurnsLeft(ask, turns.length);
   const isChatFull = turnsRemaining === 0;
   const composerState = getAskComposerState({ isBusy, isChatFull, routeTarget });
-  const improveCloudState = getImproveWithCloudState({ isBusy, isOffline });
 
   useEffect(() => {
     if (isChatFull && !wasChatFullRef.current) {
@@ -499,69 +493,34 @@ export function useAskSlots({
     setLastCloudErrorQuestion(null);
     onLastAskCitationsChange?.(uniqueCitedMemoryIds(send.citations));
 
-    if (send.mode === 'new_turn') {
-      const answeredFromChat = isChatOnlyCloudPayload(
-        res.log.payload,
-        send.citations.length
-      );
-      const turnNumber = nextTurnNumberRef.current++;
-      const newTurn: AskTurn = {
-        id: 'turn-' + turnNumber + '-' + Date.now(),
-        turnNumber,
-        question: send.question,
-        askedAt: Date.now(),
-        localAnswer: null,
-        restoredAnswerText: null,
-        restoredCitationIds: [],
-        restoredSource: null,
-        hasFlaggedMemory: send.hasFlaggedMemory,
-        answeredFromChat,
-        cloudCitations: send.citations,
-        cloudResult: res,
-      };
-      setTurns((prev) => [...prev, newTurn]);
-      setActiveChatId(readActiveChatId(ask));
-      void refreshChats();
-      setLiveAnnouncement(
-        buildAnswerAnnouncement({
-          turnNumber,
-          source: res.result.inferenceSource ?? 'IN_CLOUD',
-          citationCount: send.citations.length,
-          answeredFromChat,
-          answerText: res.answer.text,
-        })
-      );
-      return;
-    }
-
-    const targetTurn = turns.find((item) => item.id === send.turnId);
-    setTurns((prev) =>
-      prev.map((item) => {
-        if (item.id !== send.turnId) {
-          return item;
-        }
-        const turnCitedCount =
-          (item.localAnswer?.citations.length ?? item.cloudCitations.length) ||
-          item.restoredCitationIds.length;
-        return {
-          ...item,
-          cloudResult: res,
-          hasFlaggedMemory: item.hasFlaggedMemory || send.hasFlaggedMemory,
-          answeredFromChat:
-            turnCitedCount === 0
-              ? item.answeredFromChat || isChatOnlyCloudPayload(res.log.payload, 0)
-              : false,
-        };
-      })
+    const answeredFromChat = isChatOnlyCloudPayload(
+      res.log.payload,
+      send.citations.length
     );
+    const turnNumber = nextTurnNumberRef.current++;
+    const newTurn: AskTurn = {
+      id: 'turn-' + turnNumber + '-' + Date.now(),
+      turnNumber,
+      question: send.question,
+      askedAt: Date.now(),
+      localAnswer: null,
+      restoredAnswerText: null,
+      restoredCitationIds: [],
+      restoredSource: null,
+      hasFlaggedMemory: send.hasFlaggedMemory,
+      answeredFromChat,
+      cloudCitations: send.citations,
+      cloudResult: res,
+    };
+    setTurns((prev) => [...prev, newTurn]);
     setActiveChatId(readActiveChatId(ask));
     void refreshChats();
     setLiveAnnouncement(
       buildAnswerAnnouncement({
-        turnNumber: targetTurn?.turnNumber ?? turns.length,
+        turnNumber,
         source: res.result.inferenceSource ?? 'IN_CLOUD',
-        improved: true,
         citationCount: send.citations.length,
+        answeredFromChat,
         answerText: res.answer.text,
       })
     );
@@ -620,8 +579,6 @@ export function useAskSlots({
 
       if (prepared.status === 'blocked') {
         setBlockedCloudAsk({
-          mode: 'new_turn',
-          turnId: null,
           question: trimmed,
           memoryIds,
           citations,
@@ -632,8 +589,6 @@ export function useAskSlots({
 
       await sendCloud(
         {
-          mode: 'new_turn',
-          turnId: null,
           question: trimmed,
           citations,
           memoryIds,
@@ -666,75 +621,6 @@ export function useAskSlots({
     }
   }
 
-  async function handleImproveWithCloud(
-    turn: AskTurn,
-    acknowledgedFlagged?: string[],
-    memoryIdsOverride?: string[]
-  ) {
-    if (isBusy || isOffline) {
-      return;
-    }
-    const seq = ++askSeqRef.current;
-    const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
-    const rawFallbackIds =
-      citations.length > 0 ? uniqueCitedMemoryIds(citations) : turn.restoredCitationIds;
-    const fallbackMemoryIds = hasLoadedMemories
-      ? rawFallbackIds.filter((id) => memoryById.has(id))
-      : rawFallbackIds;
-    const memoryIds = memoryIdsOverride ?? fallbackMemoryIds;
-
-    clearPendingAndAlertState();
-    setIsPreparingCloud(true);
-
-    try {
-      const prepared = await egress.prepare({
-        purpose: 'cloud_ask',
-        prompt: turn.question,
-        memoryIds,
-        acknowledgedFlagged,
-      });
-      if (!mountedRef.current || seq !== askSeqRef.current) {
-        discardDraft(prepared);
-        return;
-      }
-
-      if (prepared.status === 'blocked') {
-        setBlockedCloudAsk({
-          mode: 'improve_turn',
-          turnId: turn.id,
-          question: turn.question,
-          memoryIds,
-          citations,
-          flaggedMemoryIds: prepared.flaggedMemoryIds,
-        });
-        return;
-      }
-
-      await sendCloud(
-        {
-          mode: 'improve_turn',
-          turnId: turn.id,
-          question: turn.question,
-          citations,
-          memoryIds,
-          hasFlaggedMemory: Boolean(acknowledgedFlagged && acknowledgedFlagged.length > 0),
-        },
-        prepared.preview.draftId,
-        seq
-      );
-    } catch (err) {
-      if (!mountedRef.current || seq !== askSeqRef.current) {
-        return;
-      }
-      setErrorMsg('The cloud request failed.');
-      setErrorDetail(err instanceof Error ? err.message : null);
-    } finally {
-      if (mountedRef.current && seq === askSeqRef.current) {
-        setIsPreparingCloud(false);
-      }
-    }
-  }
-
   function submitCurrentQuestion() {
     if (!composerState.canSubmitOnEnter) {
       return;
@@ -751,19 +637,12 @@ export function useAskSlots({
       return;
     }
     const current = blockedCloudAsk;
-    if (current.mode === 'new_turn') {
-      void prepareCloudAskForNewTurn(
-        current.question,
-        current.flaggedMemoryIds,
-        current.memoryIds,
-        current.citations
-      );
-      return;
-    }
-    const targetTurn = turns.find((t) => t.id === current.turnId);
-    if (targetTurn) {
-      void handleImproveWithCloud(targetTurn, current.flaggedMemoryIds, current.memoryIds);
-    }
+    void prepareCloudAskForNewTurn(
+      current.question,
+      current.flaggedMemoryIds,
+      current.memoryIds,
+      current.citations
+    );
   }
 
   function handleSkipFlaggedInCloudAsk() {
@@ -775,19 +654,12 @@ export function useAskSlots({
     const cleanMemoryIds = current.memoryIds.filter((id) => !flaggedSet.has(id));
     const cleanCitations = current.citations.filter((c) => !flaggedSet.has(c.memoryId));
 
-    if (current.mode === 'new_turn') {
-      void prepareCloudAskForNewTurn(
-        current.question,
-        undefined,
-        cleanMemoryIds,
-        cleanCitations
-      );
-      return;
-    }
-    const targetTurn = turns.find((t) => t.id === current.turnId);
-    if (targetTurn) {
-      void handleImproveWithCloud(targetTurn, undefined, cleanMemoryIds);
-    }
+    void prepareCloudAskForNewTurn(
+      current.question,
+      undefined,
+      cleanMemoryIds,
+      cleanCitations
+    );
   }
 
   const emptyVault = hasLoadedMemories && memorySummary.totalCount === 0;
@@ -814,8 +686,6 @@ export function useAskSlots({
             memoryById={memoryById}
             memoriesLoaded={hasLoadedMemories}
             isOffline={isOffline}
-            improveState={improveCloudState}
-            onImprove={() => void handleImproveWithCloud(turn)}
             onNavigate={onNavigate}
             onOpenMemory={onOpenMemoryInBrain}
           />
@@ -986,9 +856,7 @@ export function useAskSlots({
             <Button variant="secondary" size="sm"
               disabled={isBusy}
               onClick={() => {
-                if (blockedCloudAsk.mode === 'new_turn') {
-                  setQuestion((prev) => nextQuestionAfterAskAbort(prev, blockedCloudAsk.question));
-                }
+                setQuestion((prev) => nextQuestionAfterAskAbort(prev, blockedCloudAsk.question));
                 setBlockedCloudAsk(null);
                 setCloudFlagAckChecked(false);
               }}

@@ -12,7 +12,6 @@ import {
   formatSourceDetailMeta,
   getAskComposerState,
   getCitedNoteTitle,
-  getImproveWithCloudState,
   hasPriorGroundedTurn,
   isChatFullError,
   isChatOnlyCloudPayload,
@@ -20,7 +19,6 @@ import {
   needsSourcePassageExpand,
   nextQuestionAfterAskAbort,
   nextQuestionAfterAskStart,
-  OFFLINE_CLOUD_REASON,
   openSavedChat,
   pendingDecisionsNotice,
   readActiveChatId,
@@ -522,7 +520,7 @@ describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)
   });
 });
 
-describe('Ask composer state while running and offline Improve with cloud (S1, S4)', () => {
+describe('Ask composer state while running (S1)', () => {
   it('keeps question input editable while busy and blocks only submit and Enter until answer finishes', () => {
     expect(
       getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local_fallback' })
@@ -576,25 +574,6 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
       'Typed next question'
     );
     expect(nextQuestionAfterAskAbort('   ', 'Submitted question')).toBe('Submitted question');
-  });
-
-  it('disables Improve with cloud with an offline reason when offline', () => {
-    expect(getImproveWithCloudState({ isBusy: false, isOffline: true })).toEqual({
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    });
-    expect(getImproveWithCloudState({ isBusy: true, isOffline: true })).toEqual({
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    });
-    expect(getImproveWithCloudState({ isBusy: true, isOffline: false })).toEqual({
-      disabled: true,
-      reason: null,
-    });
-    expect(getImproveWithCloudState({ isBusy: false, isOffline: false })).toEqual({
-      disabled: false,
-      reason: null,
-    });
   });
 });
 

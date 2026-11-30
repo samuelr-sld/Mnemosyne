@@ -193,35 +193,6 @@ export function nextQuestionAfterAskAbort(
   return currentQuestion.trim() === '' ? submittedQuestion : currentQuestion;
 }
 
-export const OFFLINE_CLOUD_REASON = 'Offline: cloud calls are unavailable.';
-
-export interface ImproveWithCloudState {
-  disabled: boolean;
-  reason: string | null;
-}
-
-export function getImproveWithCloudState(input: {
-  isBusy: boolean;
-  isOffline: boolean;
-}): ImproveWithCloudState {
-  if (input.isOffline) {
-    return {
-      disabled: true,
-      reason: OFFLINE_CLOUD_REASON,
-    };
-  }
-  if (input.isBusy) {
-    return {
-      disabled: true,
-      reason: null,
-    };
-  }
-  return {
-    disabled: false,
-    reason: null,
-  };
-}
-
 export interface AskLimits {
   maxChatTurns: number;
   historyTurns: number;

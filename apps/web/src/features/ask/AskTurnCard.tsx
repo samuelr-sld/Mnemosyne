@@ -3,10 +3,9 @@ import type { AskAnswer, Citation, EgressResult, MemoryItem } from '@hybrid/cont
 import type { AppRoute } from '../../app/router';
 import { EgressResultView } from '../../components/EgressGatePreview';
 import { SafeMarkdown } from '../../components/SafeMarkdown';
-import { Button, Chip } from '../../components/ui';
+import { Chip } from '../../components/ui';
 import { formatRanLine, type AskFallbackReason } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
-import type { ImproveWithCloudState } from './askHelpers';
 import { CitedChunksList } from './CitedChunksList';
 
 export interface AskTurn {
@@ -40,8 +39,6 @@ interface AskTurnCardProps {
   memoryById: ReadonlyMap<string, MemoryItem>;
   memoriesLoaded: boolean;
   isOffline: boolean;
-  improveState: ImproveWithCloudState;
-  onImprove: () => void;
   onNavigate: (route: AppRoute) => void;
   onOpenMemory?: (memoryId: string) => void;
 }
@@ -51,8 +48,6 @@ export function AskTurnCard({
   memoryById,
   memoriesLoaded,
   isOffline,
-  improveState,
-  onImprove,
   onNavigate,
   onOpenMemory,
 }: AskTurnCardProps) {
@@ -61,7 +56,6 @@ export function AskTurnCard({
   const citations = turn.localAnswer?.citations ?? turn.cloudCitations;
   const citedCount = citations.length || turn.restoredCitationIds.length;
   const hasRestoredAnswer = !turn.localAnswer && turn.restoredAnswerText !== null;
-  const reasonId = 'ask-improve-offline-' + turn.id;
   const traceId = 'ask-trace-' + turn.id;
   const [showTrace, setShowTrace] = useState(false);
   // A reopened chat has no trace to show: only where it ran is saved.
@@ -121,41 +115,20 @@ export function AskTurnCard({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
-            <p>{ranLine}</p>
-            {hasTrace && (
-              <button
-                type="button"
-                aria-expanded={showTrace}
-                aria-controls={showTrace ? traceId : undefined}
-                onClick={() => setShowTrace((open) => !open)}
-                className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
-              >
-                {showTrace ? 'Hide trace' : 'Show trace'}
-              </button>
-            )}
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={improveState.disabled}
-            title={improveState.reason ?? undefined}
-            aria-describedby={improveState.reason ? reasonId : undefined}
-            onClick={onImprove}
-          >
-            {turn.cloudResult
-              ? 'Re-run with cloud'
-              : turn.localAnswer || (hasRestoredAnswer && turn.restoredSource !== 'IN_CLOUD')
-                ? 'Improve with cloud'
-                : 'Ask cloud again'}
-          </Button>
+        <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
+          <p>{ranLine}</p>
+          {hasTrace && (
+            <button
+              type="button"
+              aria-expanded={showTrace}
+              aria-controls={showTrace ? traceId : undefined}
+              onClick={() => setShowTrace((open) => !open)}
+              className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
+            >
+              {showTrace ? 'Hide trace' : 'Show trace'}
+            </button>
+          )}
         </div>
-        {improveState.reason && (
-          <p id={reasonId} className="text-right text-xs text-[var(--color-warning)]">
-            {improveState.reason}
-          </p>
-        )}
 
         {showTrace && hasTrace && (
           <div id={traceId} className="animate-clip-reveal space-y-2">
