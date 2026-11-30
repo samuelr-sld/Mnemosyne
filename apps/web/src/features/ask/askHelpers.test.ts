@@ -218,6 +218,18 @@ describe('multi-turn Ask thread helpers and mock AskService.history()', () => {
     expect(hasPriorGroundedTurn(turns, 4)).toBe(true);
 
     expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 0)).toBe(true);
+    expect(
+      isChatOnlyCloudPayload(
+        'Current local time: Monday, Nov 30 2026, 5:20 PM.\n\nEarlier in this chat:\nQ: Hi\nA: Hello',
+        0
+      )
+    ).toBe(true);
+    expect(
+      isChatOnlyCloudPayload(
+        'Current local time: Monday, Nov 30 2026, 5:20 PM.\n\nWhat is my worker port?',
+        0
+      )
+    ).toBe(false);
     expect(isChatOnlyCloudPayload('Earlier in this chat:\nQ: Hi\nA: Hello', 1)).toBe(false);
     expect(isChatOnlyCloudPayload('What is my worker port?', 0)).toBe(false);
   });

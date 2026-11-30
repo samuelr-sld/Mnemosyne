@@ -382,11 +382,14 @@ export function hasPriorGroundedTurn(
 
 /**
  * BE prefixes cloud Ask payloads that include chat history with
- * "Earlier in this chat:\n". Combined with 0 cited chunks, that marks a
- * chat-only cloud answer rather than an empty "nothing found" reply.
+ * "Earlier in this chat:\n" (optionally preceded by the Current local time line).
+ * Combined with 0 cited chunks, that marks a chat-only cloud answer rather than an empty "nothing found" reply.
  */
 export function isChatOnlyCloudPayload(payload: string, citationCount: number): boolean {
-  return citationCount === 0 && payload.startsWith('Earlier in this chat:\n');
+  return (
+    citationCount === 0 &&
+    /^(?:Current local time: [^\n]*\n\n)?Earlier in this chat:\n/.test(payload)
+  );
 }
 
 export function buildAnswerAnnouncement(input: {
