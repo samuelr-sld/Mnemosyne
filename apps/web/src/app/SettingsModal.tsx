@@ -287,7 +287,7 @@ export function SettingsModal({
 
             <Card variant="default" padding="md" className="space-y-3">
               <div>
-                <h3 className="text-sm font-semibold text-[var(--color-text)]">How we tested</h3>
+                <h3 className="text-sm font-semibold text-[var(--color-text)]">How it was tested</h3>
                 <p className="mt-1 text-xs text-[var(--color-text-muted)]">
                   Inspect the 200-prompt privacy check evaluation slide comparing the held-out
                   baseline against the full local pipeline.
