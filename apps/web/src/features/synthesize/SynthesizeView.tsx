@@ -779,6 +779,8 @@ export function SynthesizeView({
           preview={preview}
           isOffline={isOffline}
           memoryTitles={memoryTitles}
+          noteCount={selectedIds.length}
+          requestLabel="your request"
           onPreviewUpdate={setPreview}
           onApproved={(res) => {
             setPreview(null);

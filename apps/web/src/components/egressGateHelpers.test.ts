@@ -5,6 +5,7 @@ import { createMockServices, resetMockScenarios, updateMockScenarios } from '../
 import {
   allocateGatePlaceholder,
   applyEgressSuggestionAction,
+  buildGateSummaryLine,
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
@@ -697,5 +698,27 @@ describe('summarizeHiddenItems', () => {
   });
   it('counts unknown categories instead of dropping them', () => {
     expect(summarizeHiddenItems({ mystery: 2 })).toBe('2 other private items hidden before sending');
+  });
+});
+
+describe('buildGateSummaryLine', () => {
+  const base = { requestLabel: 'your question', earlierTurnCount: 0, hasEarlierChat: false };
+
+  it('names the notes, the question and what was hidden', () => {
+    expect(buildGateSummaryLine({ ...base, noteCount: 3, hiddenCount: 2 })).toBe(
+      '3 notes + your question · 2 private items hidden'
+    );
+    expect(buildGateSummaryLine({ ...base, noteCount: 0, hiddenCount: 0 })).toBe(
+      'your question · nothing hidden automatically'
+    );
+  });
+
+  it('always says when earlier chat is being sent', () => {
+    expect(buildGateSummaryLine({ ...base, noteCount: 1, hiddenCount: 1, earlierTurnCount: 2 })).toBe(
+      '1 note + your question + 2 earlier chat turns · 1 private item hidden'
+    );
+    expect(buildGateSummaryLine({ ...base, noteCount: 0, hiddenCount: 0, hasEarlierChat: true })).toContain(
+      'earlier chat turns'
+    );
   });
 });

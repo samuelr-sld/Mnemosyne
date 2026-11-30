@@ -4,7 +4,6 @@ import { createMockServices, resetMockScenarios } from '../../mocks';
 import { createInitialSeedRecords } from '../../mocks/seedData';
 import {
   buildAnswerAnnouncement,
-  CLOUD_DEFAULT_STORAGE_KEY,
   DEFAULT_ASK_LIMITS,
   deleteSavedChat,
   enrichCitations,
@@ -24,13 +23,11 @@ import {
   readAskHistory,
   readAskLimits,
   readAskTurnsLeft,
-  readCloudByDefaultPref,
   resolveAskRoute,
   sortChatSummariesNewestFirst,
   summarizeAskMemories,
   truncateChunkText,
   uniqueCitedMemoryIds,
-  writeCloudByDefaultPref,
 } from './askHelpers';
 
 describe('formatCitationScore', () => {
@@ -128,42 +125,19 @@ describe('summarizeAskMemories and uniqueCitedMemoryIds', () => {
   });
 });
 
-describe('resolveAskRoute and cloud-by-default preference (P2-FE-02)', () => {
-  it('routes Nano-first by default, falls back to Nano offline, and sends Nano-unavailable states to Egress Gate', () => {
-    expect(
-      resolveAskRoute({ localStatus: null, cloudByDefault: false, isOffline: false })
-    ).toBe('checking');
-
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: false })
-    ).toBe('local');
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: false, isOffline: true })
-    ).toBe('local');
-
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'ready', cloudByDefault: true, isOffline: true })
-    ).toBe('local_fallback');
-
-    expect(
-      resolveAskRoute({ localStatus: 'unavailable', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'needs_download', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
-    expect(
-      resolveAskRoute({ localStatus: 'downloading', cloudByDefault: false, isOffline: false })
-    ).toBe('cloud');
+describe('resolveAskRoute (cloud first)', () => {
+  it('sends an online question to the gated cloud route whatever the on-device status', () => {
+    expect(resolveAskRoute({ localStatus: null, isOffline: false })).toBe('checking');
+    for (const localStatus of ['ready', 'unavailable', 'needs_download', 'downloading'] as const) {
+      expect(resolveAskRoute({ localStatus, isOffline: false })).toBe('cloud');
+    }
   });
 
-  it('defaults cloud-by-default preference to false and handles missing storage safely', () => {
-    expect(CLOUD_DEFAULT_STORAGE_KEY).toBe('hybrid.ask.cloudByDefault');
-    expect(readCloudByDefaultPref()).toBe(false);
-    writeCloudByDefaultPref(true);
-    expect(readCloudByDefaultPref()).toBe(false);
+  it('answers on the device when offline and ready, and otherwise keeps the gated route', () => {
+    expect(resolveAskRoute({ localStatus: 'ready', isOffline: true })).toBe('local_fallback');
+    for (const localStatus of ['unavailable', 'needs_download', 'downloading'] as const) {
+      expect(resolveAskRoute({ localStatus, isOffline: true })).toBe('cloud');
+    }
   });
 });
 
@@ -547,7 +521,7 @@ describe('saved chats helpers and mock AskService saved-chats lifecycle (BE #81)
 describe('Ask composer state while running and offline Improve with cloud (S1, S4)', () => {
   it('keeps question input editable while busy and blocks only submit and Enter until answer finishes', () => {
     expect(
-      getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local' })
+      getAskComposerState({ isBusy: true, isChatFull: false, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: false,
       submitDisabled: true,
@@ -555,7 +529,7 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
     });
 
     expect(
-      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'local' })
+      getAskComposerState({ isBusy: false, isChatFull: false, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: false,
       submitDisabled: false,
@@ -579,7 +553,7 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
     });
 
     expect(
-      getAskComposerState({ isBusy: false, isChatFull: true, routeTarget: 'local' })
+      getAskComposerState({ isBusy: false, isChatFull: true, routeTarget: 'local_fallback' })
     ).toEqual({
       inputDisabled: true,
       submitDisabled: true,

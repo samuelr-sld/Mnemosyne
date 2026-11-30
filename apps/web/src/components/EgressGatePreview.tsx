@@ -14,6 +14,7 @@ import { SafeMarkdown } from './SafeMarkdown';
 import {
   allocateGatePlaceholder,
   applyEgressSuggestionAction,
+  buildGateSummaryLine,
   computeEgressGateState,
   extractFindingSnippet,
   getVisibleEgressSuggestions,
@@ -37,6 +38,14 @@ export interface EgressGatePreviewProps {
   isOffline?: boolean;
   memoryTitles?: ReadonlyMap<string, string>;
   questionRulesOnly?: boolean;
+  /** Notes in the outbound payload, for the summary line. */
+  noteCount: number;
+  requestLabel?: string;
+  /**
+   * Set when this question can be answered on the device instead. If the connection drops or the send fails, the gate
+   * drops its draft and calls this; the gate sends nothing more.
+   */
+  onFallback?: (reason: 'offline' | 'cloud_failed') => void;
 }
 
 function renderSegmentedPlaceholders(text: string) {
@@ -98,6 +107,9 @@ export function EgressGatePreview({
   isOffline = false,
   memoryTitles,
   questionRulesOnly = false,
+  noteCount,
+  requestLabel = 'your question',
+  onFallback,
 }: EgressGatePreviewProps) {
   const { egress } = useServices();
   const [draftText, setDraftText] = useState<string>(preview.payload);
@@ -186,6 +198,39 @@ export function EgressGatePreview({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleCancel, isBusy]);
 
+  // Send takes focus when the card opens, or Cancel while Send is off.
+  useEffect(() => {
+    const root = overlayRef.current;
+    const send = root?.querySelector<HTMLButtonElement>('[data-egress-send]');
+    const target = send && !send.disabled ? send : root?.querySelector<HTMLButtonElement>('[data-egress-cancel]');
+    target?.focus({ preventScroll: true });
+  }, [preview.draftId]);
+
+  const fellBackRef = useRef<string | null>(null);
+  const fallBack = useCallback(
+    (reason: 'offline' | 'cloud_failed') => {
+      if (!onFallback || fellBackRef.current === preview.draftId) {
+        return;
+      }
+      fellBackRef.current = preview.draftId;
+      opSeqRef.current++;
+      gateKeyToPlaceholderRef.current.clear();
+      gatePlaceholderToValueRef.current.clear();
+      gatePlaceholderCategoryRef.current.clear();
+      egress.cancel(preview.draftId);
+      leaveTowardTrigger(overlayRef.current);
+      onFallback(reason);
+    },
+    [egress, onFallback, preview.draftId]
+  );
+
+  // A send in flight is left to fail or finish by itself, so an answer can never arrive twice.
+  useEffect(() => {
+    if (isOffline && !isBusy) {
+      fallBack('offline');
+    }
+  }, [isOffline, isBusy, fallBack]);
+
   const gateState = useMemo(
     () =>
       computeEgressGateState({
@@ -233,6 +278,26 @@ export function EgressGatePreview({
     Object.fromEntries(gateState.sortedCategories.map((item) => [item.category, item.count]))
   );
   const earlierTurnCount = payloadHistory.earlierTurns.length;
+  const summaryLine = buildGateSummaryLine({
+    noteCount,
+    requestLabel,
+    earlierTurnCount,
+    hasEarlierChat: payloadHistory.rawHistoryBlock !== null,
+    hiddenCount: gateState.sortedCategories.reduce((total, item) => total + item.count, 0),
+  });
+  // Anything that may still be visible is said on the card itself, so one click never hides that risk.
+  const visibleCount = visibleSuggestions.filter((s) => !s.redacted).length;
+  const cardWarnings = [
+    questionRulesOnly ? 'Your question got basic privacy only.' : null,
+    preview.rulesOnlyMemoryIds.length > 0
+      ? preview.rulesOnlyMemoryIds.length +
+        (preview.rulesOnlyMemoryIds.length === 1 ? ' note has' : ' notes have') +
+        ' basic privacy only.'
+      : null,
+    visibleCount > 0
+      ? visibleCount + (visibleCount === 1 ? ' possible private item is' : ' possible private items are') + ' still visible.'
+      : null,
+  ].filter(Boolean);
 
   async function runRescan(nextText: string, successNote?: string) {
     if (isBusy) {
@@ -337,6 +402,10 @@ export function EgressGatePreview({
       if (!mountedRef.current || seq !== opSeqRef.current) {
         return;
       }
+      if (onFallback && !(err instanceof Error && err.name === 'ChatFullError')) {
+        fallBack(navigator.onLine === false ? 'offline' : 'cloud_failed');
+        return;
+      }
       setGateError(err instanceof Error ? err.message : 'Egress approval failed.');
     } finally {
       if (mountedRef.current && seq === opSeqRef.current) {
@@ -410,35 +479,97 @@ export function EgressGatePreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="egress-gate-title"
-        className="animate-popover flex max-h-[90vh] tabular-nums w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl shadow-none"
+        className={
+          'animate-popover flex max-h-[90vh] tabular-nums w-full flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl shadow-none ' +
+          (showPayload ? 'max-w-3xl' : 'max-w-md')
+        }
       >
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
-          <div className="space-y-1">
-            <h3 id="egress-gate-title" className="font-serif-display text-xl font-semibold text-[var(--color-text)]">
-              Before sending to the cloud
-            </h3>
-          </div>
-
-          <Button variant="secondary" size="sm"
-            aria-label="Close Egress Gate modal"
-            disabled={isBusy}
-            onClick={handleCancel}
-          >
-            Close
-          </Button>
+        <header className="space-y-1.5 px-5 pt-4">
+          <h3 id="egress-gate-title" className="font-serif-display text-xl font-semibold text-[var(--color-text)]">
+            Send to cloud?
+          </h3>
+          <p data-egress-summary className="text-sm text-[var(--color-text)]">
+            {summaryLine}
+          </p>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <section aria-label="Redaction counts by category" className="space-y-1">
-            <p className="font-serif-display text-lg text-[var(--color-text)]">{hiddenSummary}</p>
-            <p className="text-xs text-[var(--color-text-muted)]">{PRIVACY_CLAIM}</p>
-            {earlierTurnCount > 0 || payloadHistory.rawHistoryBlock !== null ? (
-              <p className="text-sm text-[var(--color-text)]">
-                {earlierTurnCount > 0
-                  ? 'Includes ' + earlierTurnCount + ' earlier chat turn' + (earlierTurnCount === 1 ? '' : 's') + '.'
-                  : 'Includes earlier chat turns.'}
-              </p>
-            ) : null}
+        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-3">
+          {cardWarnings.length > 0 && (
+            <p className="rounded-[var(--radius-sm)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]">
+              {cardWarnings.join(' ')} Check &quot;Review what&apos;s sent&quot;.
+            </p>
+          )}
+
+          {gateState.hasUnresolved && (
+            <section
+              role="alert"
+              aria-label="Unresolved re-scan findings"
+              className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-xs text-[var(--color-danger)]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[var(--color-danger)]">
+                  Private text found ({preview.unresolved.length}): Send is off until you
+                  hide it.
+                </div>
+                {draftText === lastScannedText && (
+                  <Button variant="danger" size="sm"
+                    disabled={isBusy}
+                    onClick={handleRedactFindingsAndRescan}
+                  >
+                    Redact findings & re-scan
+                  </Button>
+                )}
+              </div>
+
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-danger-border)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
+                {unresolvedSegments.map((seg, idx) =>
+                  seg.finding ? (
+                    <mark
+                      key={idx}
+                      title={
+                        seg.finding.category +
+                        ' (' +
+                        seg.finding.tier +
+                        ', [' +
+                        seg.finding.start +
+                        '..' +
+                        seg.finding.end +
+                        '])'
+                      }
+                      className="rounded-[var(--radius-sm)] bg-[var(--color-danger-bg)] px-0.5 text-[var(--color-danger)] ring-1 ring-[var(--color-danger-border)]"
+                    >
+                      {seg.text}
+                    </mark>
+                  ) : (
+                    <span key={idx}>{seg.text}</span>
+                  )
+                )}
+              </pre>
+
+              <Details summary="Details">
+              <ul className="space-y-1 font-mono text-xs text-[var(--color-danger)]">
+                {gateState.sortedUnresolved.map((f, idx) => {
+                  const snippet = extractFindingSnippet(lastScannedText, f);
+                  return (
+                    <li key={idx}>
+                      {f.category} ({f.tier}, {f.source}, [{f.start}..{f.end}])
+                      {snippet ? ': "' + snippet + '"' : ''}
+                    </li>
+                  );
+                })}
+              </ul>
+              </Details>
+            </section>
+          )}
+
+          <Details
+            summary="Review what's sent"
+            open={showPayload}
+            onOpenChange={setShowPayload}
+          >
+            <div className="space-y-4 text-[var(--color-text)]">
+          <section aria-label="Redaction counts by category">
+            <p className="text-sm text-[var(--color-text)]">{hiddenSummary}</p>
           </section>
 
           {questionRulesOnly && (
@@ -540,74 +671,6 @@ export function EgressGatePreview({
             </section>
           )}
 
-          {gateState.hasUnresolved && (
-            <section
-              role="alert"
-              aria-label="Unresolved re-scan findings"
-              className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-xs text-[var(--color-danger)]"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-[var(--color-danger)]">
-                  Private text found ({preview.unresolved.length}): Approve and Send is off until you
-                  hide it.
-                </div>
-                {draftText === lastScannedText && (
-                  <Button variant="danger" size="sm"
-                    disabled={isBusy}
-                    onClick={handleRedactFindingsAndRescan}
-                  >
-                    Redact findings & re-scan
-                  </Button>
-                )}
-              </div>
-
-              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--color-danger-border)] bg-[var(--color-bg)] p-2.5 font-mono text-xs text-[var(--color-text)]">
-                {unresolvedSegments.map((seg, idx) =>
-                  seg.finding ? (
-                    <mark
-                      key={idx}
-                      title={
-                        seg.finding.category +
-                        ' (' +
-                        seg.finding.tier +
-                        ', [' +
-                        seg.finding.start +
-                        '..' +
-                        seg.finding.end +
-                        '])'
-                      }
-                      className="rounded-[var(--radius-sm)] bg-[var(--color-danger-bg)] px-0.5 text-[var(--color-danger)] ring-1 ring-[var(--color-danger-border)]"
-                    >
-                      {seg.text}
-                    </mark>
-                  ) : (
-                    <span key={idx}>{seg.text}</span>
-                  )
-                )}
-              </pre>
-
-              <Details summary="Details">
-              <ul className="space-y-1 font-mono text-xs text-[var(--color-danger)]">
-                {gateState.sortedUnresolved.map((f, idx) => {
-                  const snippet = extractFindingSnippet(lastScannedText, f);
-                  return (
-                    <li key={idx}>
-                      {f.category} ({f.tier}, {f.source}, [{f.start}..{f.end}])
-                      {snippet ? ': "' + snippet + '"' : ''}
-                    </li>
-                  );
-                })}
-              </ul>
-              </Details>
-            </section>
-          )}
-
-          <Details
-            summary="Show exactly what is sent"
-            open={showPayload}
-            onOpenChange={setShowPayload}
-          >
-            <div className="space-y-4 text-[var(--color-text)]">
           {payloadHistory.rawHistoryBlock !== null && (
             <section
               aria-label="Earlier chat turns in outbound payload"
@@ -703,6 +766,12 @@ export function EgressGatePreview({
               </label>
               <div className="flex flex-wrap gap-2">
                 <Button variant="secondary" size="sm"
+                  disabled={!gateState.canRescan}
+                  onClick={() => void runRescan(draftText)}
+                >
+                  {busyAction === 'rescan' ? 'Re-scanning...' : 'Re-scan edited text'}
+                </Button>
+                <Button variant="secondary" size="sm"
                   disabled={isBusy || !hasSelection}
                   onClick={handleManualRedactSelection}
                 >
@@ -743,7 +812,7 @@ export function EgressGatePreview({
               </span>
               {gateState.needsRescan && !gateState.hasUnresolved && (
                 <span className="text-[var(--color-warning)]">
-                  Edited text must be re-scanned before Approve and Send unlocks.
+                  Edited text must be re-scanned before Send unlocks.
                 </span>
               )}
               {!gateState.needsRescan && !gateState.hasUnresolved && lastScanNote && (
@@ -752,24 +821,6 @@ export function EgressGatePreview({
             </div>
           </section>
 
-            </div>
-          </Details>
-
-          {gateError && (
-            <div
-              role="alert"
-              className="space-y-1 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger)]"
-            >
-              <div>The request could not continue.</div>
-              <div className="text-xs text-[var(--color-danger)]">
-                Your draft is still here and nothing new was sent. Edit, try Approve and Send again,
-                or Cancel.
-              </div>
-              <Details summary="Details">
-                <p className="break-all font-mono">{gateError}</p>
-              </Details>
-            </div>
-          )}
           <Details summary="Details">
             <p className="break-all font-mono">
               draft {preview.draftId} | {preview.redactedCount} automated redaction
@@ -784,10 +835,50 @@ export function EgressGatePreview({
               <p className="mt-1 break-all font-mono">rules_only: {preview.rulesOnlyMemoryIds.join(', ')}</p>
             )}
           </Details>
+            </div>
+          </Details>
+
+          {gateError && (
+            <div
+              role="alert"
+              className="space-y-1 rounded-[var(--radius-lg)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger)]"
+            >
+              <div>The request could not continue.</div>
+              <div className="text-xs text-[var(--color-danger)]">
+                Your draft is still here and nothing new was sent. Edit, try Send again,
+                or Cancel.
+              </div>
+              <Details summary="Details">
+                <p className="break-all font-mono">{gateError}</p>
+              </Details>
+            </div>
+          )}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3.5">
-          <div className="text-xs text-[var(--color-text-muted)]">
+        <footer className="space-y-2.5 px-5 pt-1 pb-4">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" size="sm"
+              data-egress-send
+              disabled={!gateState.canApprove}
+              onClick={() => void handleApprove()}
+              // A key still held down from the composer must never approve.
+              onKeyDown={(e) => {
+                if (e.repeat) {
+                  e.preventDefault();
+                }
+              }}
+            >
+              {busyAction === 'approve' ? 'Sending...' : 'Send'}
+            </Button>
+            <Button variant="secondary" size="sm"
+              data-egress-cancel
+              disabled={isBusy}
+              onClick={handleCancel}
+            >
+              Cancel
+            </Button>
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)]">
             {gateState.approveDisabledReason ? (
               <span
                 className={
@@ -799,32 +890,9 @@ export function EgressGatePreview({
                 {gateState.approveDisabledReason}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)]">
-                Approving saves a record of this exact text on your device, then sends it.
-              </span>
+              PRIVACY_CLAIM + ' Send saves a record of this exact text on your device first.'
             )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm"
-              disabled={isBusy}
-              onClick={handleCancel}
-            >
-              Cancel
-            </Button>
-            <Button variant="secondary" size="sm"
-              disabled={!gateState.canRescan}
-              onClick={() => void runRescan(draftText)}
-            >
-              {busyAction === 'rescan' ? 'Re-scanning...' : 'Re-scan edited text'}
-            </Button>
-            <Button variant="primary" size="sm"
-              disabled={!gateState.canApprove}
-              onClick={() => void handleApprove()}
-            >
-              {busyAction === 'approve' ? 'Sending...' : 'Approve and Send'}
-            </Button>
-          </div>
+          </p>
         </footer>
       </div>
     </div>
