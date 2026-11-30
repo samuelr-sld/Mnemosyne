@@ -94,7 +94,7 @@ export function App() {
 
   const openMemoryInBrain = useCallback(
     (memoryId: string) => {
-      setFocusedMemoryId(memoryId);
+      setFocusedMemoryId(null);
       setPendingFocusMemoryId(memoryId);
       setBrainView('constellation');
       handleNavigate('brain', '#memory=' + encodeURIComponent(memoryId));
@@ -102,9 +102,25 @@ export function App() {
     [handleNavigate, setBrainView]
   );
 
+  const openMemoryInList = useCallback(
+    (memoryId: string) => {
+      setFocusedMemoryId(null);
+      setPendingFocusMemoryId(memoryId);
+      handleNavigate('vault', '#memory=' + encodeURIComponent(memoryId));
+    },
+    [handleNavigate]
+  );
+
+  const askAboutMemory = useCallback(
+    (title: string) => {
+      handleNavigate('home', '#q=' + encodeURIComponent('What do my notes say about "' + title + '"?'));
+    },
+    [handleNavigate]
+  );
+
   useEffect(() => {
     if (initialMemoryId) {
-      setFocusedMemoryId(initialMemoryId);
+      setFocusedMemoryId(null);
       setPendingFocusMemoryId(initialMemoryId);
       setBrainView('constellation');
       clearMemoryFragment();
@@ -189,6 +205,8 @@ export function App() {
     isOffline,
     onNavigate: navigate,
     onFocusMemory: setFocusedMemoryId,
+    onOpenMemoryInList: openMemoryInList,
+    onAskAboutMemory: askAboutMemory,
     selectedMemoryIds,
     onSelectedMemoryIdsChange: setSelectedMemoryIds,
     pendingFocusMemoryId,

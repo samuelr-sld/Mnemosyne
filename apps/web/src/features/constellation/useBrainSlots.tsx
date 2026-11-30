@@ -8,6 +8,8 @@ export interface BrainSlotsProps {
   isOffline: boolean;
   onNavigate: (route: AppRoute) => void;
   onFocusMemory: (memoryId: string | null) => void;
+  onOpenMemoryInList?: (memoryId: string) => void;
+  onAskAboutMemory?: (title: string) => void;
   selectedMemoryIds: string[];
   onSelectedMemoryIdsChange: (ids: string[]) => void;
   pendingFocusMemoryId?: string | null;
@@ -26,7 +28,8 @@ export function useBrainSlots({
   refreshKey,
   isOffline,
   onNavigate,
-  onFocusMemory,
+  onOpenMemoryInList,
+  onAskAboutMemory,
   selectedMemoryIds,
   onSelectedMemoryIdsChange,
   pendingFocusMemoryId,
@@ -37,11 +40,13 @@ export function useBrainSlots({
   return {
     constellationSlot: (
       <ConstellationView
+        embedded
         refreshKey={refreshKey}
         highlightedMemoryIds={highlightedMemoryIds}
         selectedMemoryIds={selectedMemoryIds}
         onSelectedMemoryIdsChange={onSelectedMemoryIdsChange}
-        onOpenMemory={onFocusMemory}
+        onInspectMemory={onOpenMemoryInList}
+        onAskAboutMemory={onAskAboutMemory}
         onSynthesize={() => setSynthesizeOpen(true)}
         focusMemoryId={pendingFocusMemoryId}
         onFocusConsumed={onFocusConsumed}
