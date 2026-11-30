@@ -57,8 +57,9 @@ interface Draft {
 
 // Added to a cloud_ask that has earlier turns and no notes. It goes last: the drawer expects the history block first.
 const CHAT_ONLY =
-  'No notes are attached. Answer from the earlier chat above, speaking to the person asking as "you". If it does not ' +
-  'contain the answer either, say plainly that neither your notes nor this chat have it.';
+  'No notes are attached, so just have a normal conversation. Use the earlier chat above as context, answer general ' +
+  'questions from what you know, and speak to the person asking as "you". Do not say or imply that anything in your ' +
+  'reply comes from notes, and never make up facts about the person asking.';
 
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
 const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
@@ -153,7 +154,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       // The question and every earlier turn are treated alike: rules redact (hard tier), Nano findings go to the drawer.
       // Each field is redacted on its own so a "Q:" prefix cannot hide a line-anchored rule match; Nano gets one pass over
       // the whole history to keep the gate quick.
-      const turns = conversation?.before(req.prompt) ?? [];
+      const turns = conversation?.before(req.prompt, !req.memoryIds.length) ?? [];
       const questionDefs = await softDefs(req.prompt);
       let question = await redactRules(req.prompt);
       if (turns.length) {

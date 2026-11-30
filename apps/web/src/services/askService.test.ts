@@ -185,7 +185,7 @@ describe('askLocal', () => {
     const { ask, runLocal } = await enabled({ retrieve: async () => [] });
     const res = await ask.askLocal('anything');
     expect(res.citations).toEqual([]);
-    expect(runLocal.mock.calls[0][0]).toContain('found nothing relevant');
+    expect(runLocal.mock.calls[0][0]).toContain('have a normal conversation');
     expect(runLocal.mock.calls[0][0]).not.toContain('Notes:');
     expect(res.inference.inferenceSource).toBe('ON_DEVICE');
   });
@@ -197,15 +197,26 @@ describe('askLocal', () => {
     const res = await miss.ask.askLocal('Summarize everything so far.');
     const prompt = miss.runLocal.mock.calls.at(-1)![0];
     expect(prompt).toContain('Earlier in this chat:\nQ: (most recent) what is the risk plan?\nA: The adviser wants a risk table.');
-    expect(prompt).toContain('neither your notes nor this chat have it');
+    expect(prompt).toContain('Use the earlier chat below as context');
     expect(prompt).not.toContain('Notes:');
     expect(prompt.endsWith('Question: Summarize everything so far.')).toBe(true);
     expect(res.citations).toEqual([]);
-    // saved with empty citations, counted, and not carried into the next prompt
+    // saved with empty citations, counted, left out of history(), and carried only while no notes match
     expect(miss.ask.turnsLeft!()).toBe(8);
     expect(miss.ask.history!().map((x) => x.question)).toEqual(['what is the risk plan?']);
     await miss.ask.askLocal('and again?');
-    expect(miss.runLocal.mock.calls.at(-1)![0]).not.toContain('Summarize everything');
+    expect(miss.runLocal.mock.calls.at(-1)![0]).toContain('Summarize everything');
+  });
+
+  it('chats normally on an empty vault: "hello" gets a conversational prompt with no refusal wording, then remembers it', async () => {
+    const { ask, runLocal } = await enabled({ retrieve: async () => [] });
+    await ask.askLocal('hello');
+    const first = runLocal.mock.calls[0][0];
+    expect(first).toContain('have a normal conversation');
+    expect(first.endsWith('Question: hello')).toBe(true);
+    expect(first).not.toMatch(/could not find|do(es)? not cover|nor this chat|outside knowledge|Earlier in this chat/i);
+    await ask.askLocal('how are you?');
+    expect(runLocal.mock.calls[1][0]).toContain('Q: (most recent) hello\nA: ');
   });
 
   it('keeps the 3-turn and budget rules for a chat-only answer', async () => {
