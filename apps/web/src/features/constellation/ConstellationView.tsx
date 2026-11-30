@@ -25,6 +25,18 @@ import {
   staggerStyle,
 } from '../../components/ui';
 import { ConstellationLegend } from './ConstellationLegend';
+import {
+  captureHomePositions,
+  createCursorRepelForce,
+  CURSOR_REHEAT_COOLDOWN_MS,
+  CURSOR_REPEL_RADIUS_PX,
+  hasDisplacedNodes,
+  hasNodeNearPointer,
+  wrapForceForCursorMode,
+  type D3ForceLike,
+  type PhysicsNode,
+  type Point2D,
+} from './cursorPhysics';
 import { drawConstellationNode, readCanvasPalette } from './drawNode';
 import {
   clampPanCenter,
@@ -128,6 +140,54 @@ export function ConstellationView({
   const settledRef = useRef(false);
   const spacedForcesRef = useRef<unknown>(null);
   const didInitialViewRef = useRef(false);
+  const pointerGraphRef = useRef<Point2D | null>(null);
+  const homePositionsRef = useRef<Map<string, Point2D>>(new Map());
+  const cursorOnlyRef = useRef(false);
+  const engineRunningRef = useRef(true);
+  const draggingNodeRef = useRef(false);
+  const pointerDownRef = useRef(false);
+  const hoveredNodeIdRef = useRef<string | null>(null);
+  const reducedMotionRef = useRef(prefersReducedMotion());
+  const lastCursorReheatRef = useRef(0);
+  const origLinkForceRef = useRef<D3ForceLike | undefined>(undefined);
+  const origChargeForceRef = useRef<D3ForceLike | undefined>(undefined);
+  const wrappedForceGraphRef = useRef<ForceGraphMethods<ForceNode, ForceLink> | undefined>(undefined);
+
+  useEffect(() => {
+    hoveredNodeIdRef.current = hoveredNodeId;
+  }, [hoveredNodeId]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncReducedMotion = () => {
+      reducedMotionRef.current = mql.matches;
+      if (mql.matches) {
+        pointerGraphRef.current = null;
+      }
+    };
+    syncReducedMotion();
+    mql.addEventListener('change', syncReducedMotion);
+    return () => mql.removeEventListener('change', syncReducedMotion);
+  }, []);
+
+  const cursorForce = useMemo(
+    () =>
+      createCursorRepelForce({
+        getPointer: () => pointerGraphRef.current,
+        getZoom: () => fgRef.current?.zoom() ?? 1,
+        isEnabled: () =>
+          !reducedMotionRef.current &&
+          settledRef.current &&
+          !draggingNodeRef.current &&
+          !pointerDownRef.current,
+        getHoveredId: () => hoveredNodeIdRef.current,
+        homePositions: homePositionsRef.current,
+      }),
+    []
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -364,19 +424,59 @@ export function ConstellationView({
   /** Nodes keep a fixed screen size, so the layout needs more room than the library default. Once per graph. */
   function spreadNodes() {
     const fg = fgRef.current;
-    if (!fg || spacedForcesRef.current === forceData) {
+    if (!fg) {
+      return;
+    }
+    if (wrappedForceGraphRef.current !== fg) {
+      const rawLink = fg.d3Force('link') as D3ForceLike | undefined;
+      const rawCharge = fg.d3Force('charge') as D3ForceLike | undefined;
+      origLinkForceRef.current = rawLink;
+      origChargeForceRef.current = rawCharge;
+      if (rawLink) {
+        fg.d3Force('link', wrapForceForCursorMode(rawLink, () => cursorOnlyRef.current));
+      }
+      if (rawCharge) {
+        fg.d3Force('charge', wrapForceForCursorMode(rawCharge, () => cursorOnlyRef.current));
+      }
+      fg.d3Force('cursor', cursorForce);
+      wrappedForceGraphRef.current = fg;
+    }
+    if (spacedForcesRef.current === forceData) {
       return;
     }
     spacedForcesRef.current = forceData;
-    fg.d3Force('link')?.distance(90);
+    homePositionsRef.current.clear();
+    cursorOnlyRef.current = false;
+    settledRef.current = false;
+    engineRunningRef.current = true;
+    origLinkForceRef.current?.distance?.(90);
     // The range limit stops unconnected clusters pushing each other apart, which would shrink every cluster on fit.
-    fg.d3Force('charge')?.strength(-400).distanceMax(160);
+    origChargeForceRef.current?.strength?.(-400)?.distanceMax?.(160);
     fg.d3ReheatSimulation();
   }
 
+  const reheatForCursor = useCallback(() => {
+    const fg = fgRef.current;
+    if (!fg || reducedMotionRef.current || !settledRef.current || draggingNodeRef.current) {
+      return;
+    }
+    const now = performance.now();
+    if (engineRunningRef.current && now - lastCursorReheatRef.current < CURSOR_REHEAT_COOLDOWN_MS) {
+      return;
+    }
+    lastCursorReheatRef.current = now;
+    cursorOnlyRef.current = true;
+    engineRunningRef.current = true;
+    fg.d3ReheatSimulation();
+  }, []);
+
   /** Only the first settle frames the graph, so a rebuild or a drag never pulls the camera back. */
   function handleEngineStop() {
+    engineRunningRef.current = false;
     settledRef.current = true;
+    if (!cursorOnlyRef.current) {
+      captureHomePositions(forceData.nodes as PhysicsNode[], homePositionsRef.current);
+    }
     if (focusMemoryId) {
       if (applyPendingFocus()) {
         didInitialViewRef.current = true;
@@ -412,6 +512,7 @@ export function ConstellationView({
       const cited = activeHighlightedSet.has(id);
       const selected = selectedSet.has(id);
       const active = id === activeNodeId;
+      const hovered = id === hoveredNodeId;
       drawConstellationNode(ctx, palette, {
         x: node.x ?? 0,
         y: node.y ?? 0,
@@ -424,12 +525,13 @@ export function ConstellationView({
         cited,
         selected,
         active,
+        hovered,
         label:
           data!.nodes.length <= LABEL_ALL_LIMIT ||
           cited ||
           selected ||
           active ||
-          id === hoveredNodeId ||
+          hovered ||
           hubNames.has(meta.label)
             ? truncateNodeLabel(meta.label)
             : null,
@@ -540,11 +642,50 @@ export function ConstellationView({
               <div
                 ref={containerRef}
                 onPointerDownCapture={(e) => {
+                  pointerDownRef.current = true;
                   const start = { x: e.clientX, y: e.clientY };
                   // On window: a drag is often released over the legend or note list, outside the canvas.
-                  window.addEventListener('pointerup', (up) => springBack(start, { x: up.clientX, y: up.clientY }), {
-                    once: true,
-                  });
+                  window.addEventListener(
+                    'pointerup',
+                    (up) => {
+                      pointerDownRef.current = false;
+                      springBack(start, { x: up.clientX, y: up.clientY });
+                    },
+                    { once: true }
+                  );
+                }}
+                onPointerMove={(e) => {
+                  if (
+                    reducedMotionRef.current ||
+                    draggingNodeRef.current ||
+                    pointerDownRef.current ||
+                    !settledRef.current
+                  ) {
+                    return;
+                  }
+                  const fg = fgRef.current;
+                  const el = containerRef.current;
+                  if (!fg || !el) {
+                    return;
+                  }
+                  const rect = el.getBoundingClientRect();
+                  const pt = fg.screen2GraphCoords(e.clientX - rect.left, e.clientY - rect.top);
+                  pointerGraphRef.current = pt;
+                  const scale = fg.zoom() || 1;
+                  if (hasNodeNearPointer(forceData.nodes as PhysicsNode[], pt, CURSOR_REPEL_RADIUS_PX / scale)) {
+                    reheatForCursor();
+                  }
+                }}
+                onPointerLeave={() => {
+                  pointerGraphRef.current = null;
+                  if (
+                    !reducedMotionRef.current &&
+                    settledRef.current &&
+                    !engineRunningRef.current &&
+                    hasDisplacedNodes(forceData.nodes as PhysicsNode[], homePositionsRef.current)
+                  ) {
+                    reheatForCursor();
+                  }
                 }}
                 className={CANVAS_HEIGHT_CLASS + ' overflow-hidden'}
               >
@@ -571,8 +712,29 @@ export function ConstellationView({
                     linkColor={linkColor}
                     linkWidth={linkWidth}
                     cooldownTicks={120}
-                    onEngineTick={spreadNodes}
+                    onEngineTick={() => {
+                      engineRunningRef.current = true;
+                      spreadNodes();
+                    }}
                     onEngineStop={handleEngineStop}
+                    onNodeDrag={() => {
+                      draggingNodeRef.current = true;
+                      cursorOnlyRef.current = false;
+                      engineRunningRef.current = true;
+                      pointerGraphRef.current = null;
+                    }}
+                    onNodeDragEnd={(node) => {
+                      draggingNodeRef.current = false;
+                      if (
+                        node.id !== undefined &&
+                        node.x !== undefined &&
+                        node.y !== undefined &&
+                        Number.isFinite(node.x) &&
+                        Number.isFinite(node.y)
+                      ) {
+                        homePositionsRef.current.set(String(node.id), { x: node.x, y: node.y });
+                      }
+                    }}
                     onNodeClick={(node, event) => {
                       if (node.id === undefined) {
                         return;
@@ -707,7 +869,10 @@ export function ConstellationView({
                         type="button"
                         aria-current={node.id === activeNodeId ? 'true' : undefined}
                         onClick={() => openNode(node.id)}
-                        className="focus-ring flex min-h-[40px] min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-[var(--color-surface-hover)]"
+                        className={
+                          'focus-ring flex min-h-[40px] min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-[var(--color-surface-hover)]' +
+                          (node.id === activeNodeId ? ' bg-[var(--color-accent-tint)] font-semibold' : '')
+                        }
                       >
                         <span className="min-w-0 truncate text-sm text-[var(--color-text)]">{node.label}</span>
                         <span className="text-xs">

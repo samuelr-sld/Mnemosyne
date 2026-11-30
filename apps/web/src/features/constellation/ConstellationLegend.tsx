@@ -8,7 +8,6 @@ import {
   type TopicGroup,
   truncateNodeLabel,
 } from './constellationHelpers';
-import { NOTHING_TO_REVIEW_ALPHA } from './drawNode';
 
 const SOURCE_ICONS: Record<ConstellationNodeGroup, typeof CodeIcon> = {
   typed: CodeIcon,
@@ -17,19 +16,40 @@ const SOURCE_ICONS: Record<ConstellationNodeGroup, typeof CodeIcon> = {
   extension: GlobeIcon,
 };
 
-/** The same line styles the canvas draws, so the ring is readable without colour. */
-function RingSample({ color, kind }: { color: string; kind: 'double' | 'dashed' | 'thin' }) {
+/** Ring-free privacy glyphs matching the canvas node glow and non-colour corner marks. */
+function PrivacySample({ kind }: { kind: 'secret' | 'suggestion' | 'none' }) {
+  if (kind === 'secret') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
+        style={{ background: 'color-mix(in srgb, var(--color-danger) 20%, transparent)' }}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <polygon points="6,0.5 11.5,6 6,11.5 0.5,6" fill="var(--color-danger)" />
+          <circle cx="6" cy="6" r="1.9" fill="var(--color-bg)" />
+        </svg>
+      </span>
+    );
+  }
+  if (kind === 'suggestion') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-4 w-4 items-center justify-center rounded-full"
+        style={{ background: 'color-mix(in srgb, var(--color-soft) 20%, transparent)' }}
+      >
+        <span className="inline-flex h-3 w-3 items-center justify-center rounded-full bg-[var(--color-soft)] text-[9px] font-bold text-[var(--color-bg)]">
+          ?
+        </span>
+      </span>
+    );
+  }
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" style={{ stroke: color }}>
-      {kind === 'double' && (
-        <>
-          <circle cx="9" cy="9" r="7.5" strokeWidth="1.5" />
-          <circle cx="9" cy="9" r="4" strokeWidth="1.5" />
-        </>
-      )}
-      {kind === 'dashed' && <circle cx="9" cy="9" r="6.5" strokeWidth="2" strokeDasharray="3.5 2.6" />}
-      {kind === 'thin' && <circle cx="9" cy="9" r="6.5" strokeWidth="1.2" />}
-    </svg>
+    <span
+      aria-hidden="true"
+      className="inline-flex h-3 w-3 rounded-full bg-[var(--color-text-muted)]"
+    />
   );
 }
 
@@ -67,11 +87,11 @@ export function ConstellationLegend({
       })),
     },
     {
-      title: 'Ring: privacy',
+      title: 'Privacy',
       items: [
-        { id: 'secret', label: PRIVACY_RING_LABEL.secret, icon: <RingSample kind="double" color="var(--color-danger)" /> },
-        { id: 'suggestion', label: PRIVACY_RING_LABEL.suggestion, icon: <RingSample kind="dashed" color="var(--color-soft)" /> },
-        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <RingSample kind="thin" color={'color-mix(in srgb, var(--color-text) ' + NOTHING_TO_REVIEW_ALPHA * 100 + '%, transparent)'} /> },
+        { id: 'secret', label: PRIVACY_RING_LABEL.secret, icon: <PrivacySample kind="secret" /> },
+        { id: 'suggestion', label: PRIVACY_RING_LABEL.suggestion, icon: <PrivacySample kind="suggestion" /> },
+        { id: 'none', label: PRIVACY_RING_LABEL.none, icon: <PrivacySample kind="none" /> },
       ],
     },
     {
@@ -85,7 +105,7 @@ export function ConstellationLegend({
       title: 'Marks',
       items: [
         { id: 'cited', label: 'Gold glow: cited in last answer', swatchColor: 'var(--color-primary-strong)' },
-        { id: 'selected', label: 'Outer ring and tick: selected', icon: <Mark text={'\u2713'} /> },
+        { id: 'selected', label: 'Larger node and tick: selected', icon: <Mark text={'\u2713'} /> },
         { id: 'basic', label: 'Basic privacy', icon: <Mark text="B" /> },
         { id: 'flagged', label: 'Flagged', icon: <Mark text="!" square /> },
       ],
