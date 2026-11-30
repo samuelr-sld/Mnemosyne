@@ -224,7 +224,7 @@ export function HomeContainer({
                   Ready to remember or ask?
                 </h2>
                 <p className="mt-2 max-w-lg text-sm text-[var(--color-text-muted)]">
-                  Ask across your local notes on your device, or click{' '}
+                  Ask across your notes, or click{' '}
                   <span className="font-semibold text-[var(--color-primary-strong)]">+</span> to
                   capture a note, file, or link into {PRODUCT_NAME}.
                 </p>
