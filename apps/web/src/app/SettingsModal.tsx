@@ -248,8 +248,8 @@ export function SettingsModal({
                 </Chip>
               </div>
               <p className="text-xs text-[var(--color-text-muted)]">
-                Local capture, search, and on-device answers stay available offline. Cloud features
-                always ask for your approval first.
+                Local capture, search, and on-device answers stay available offline. Cloud answers
+                are scrubbed on your device first. You choose what&apos;s kept when you save.
               </p>
             </Card>
 

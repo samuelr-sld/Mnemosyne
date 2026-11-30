@@ -161,10 +161,19 @@ export function CaptureView({
     };
   }, [captureInProgress]);
 
+  // On Home the card opens at the bottom of a scrolling column, under the composer's edge.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    rootRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+
   const pendingMemoryId = pendingPrivacy?.memoryId ?? null;
   useEffect(() => {
-    if (pendingMemoryId) {
-      firstChoiceChipRef.current?.focus();
+    const chip = firstChoiceChipRef.current;
+    if (pendingMemoryId && chip) {
+      // Focusing alone scrolls only the chip into view and leaves Save off screen.
+      chip.focus({ preventScroll: true });
+      chip.closest('section')?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [pendingMemoryId]);
 
@@ -476,7 +485,7 @@ export function CaptureView({
       : null;
 
   return (
-    <div className="animate-enter space-y-4">
+    <div ref={rootRef} className="animate-enter space-y-4">
       <Card as="section" variant="featured" padding="md" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -688,7 +697,8 @@ export function CaptureView({
                 />
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {/* Sticky: on a short window the form is taller than the Home column, and the button must stay reachable. */}
+              <div className="sticky -bottom-6 flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-elevated)] py-2">
                 <span className="tabular-nums text-[11px] text-[var(--color-text-muted)]">
                   Ctrl+Enter to save · {textBody.length} chars
                 </span>
