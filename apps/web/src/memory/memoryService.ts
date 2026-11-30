@@ -1,5 +1,5 @@
 import type { CaptureInput, CaptureProgress, Detection, Finding, MemoryItem, MemoryService, PrivacyChoice, PrivacyChoiceKind } from '@hybrid/contracts';
-import { choiceKey, choosableIn, findRules, mintSanitized, redact } from '@hybrid/shield';
+import { choiceKey, choosableIn, findPrivate, mintSanitized, redact } from '@hybrid/shield';
 import type { StoredMemory, StoredSuggestion } from './db';
 import { analyze, firstLine, ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
 import { nanoPass, type NanoPassResult, type NanoRun } from './nanoPass';
@@ -46,7 +46,7 @@ function reviewOf(row: { rawText: string; detections: Finding[]; suggestions?: S
 
 // What saving this text would ask about, without saving it (contract change 012: the inbox decides whether to save at once).
 export async function scanCapture(text: string, nano: NanoRun) {
-  const rules = findRules(text);
+  const rules = findPrivate(text);
   const pass = await nanoPass(text, nano);
   const { findings: detections, suggestions } = analyze(text, rules, pass);
   return { ...reviewOf({ rawText: text, detections, suggestions }).review, flagged: rules.injection !== null, pass };

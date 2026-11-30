@@ -1,5 +1,5 @@
 import type { EgressLog, EgressService, SafeCopyResult, SynthesizeService } from '@hybrid/contracts';
-import { mintSanitized } from '@hybrid/shield';
+import { findPrivate, keptIn, mintSanitized } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
 
 // Synthesize and Safe Copy (spec 4.5, P2-BE-04 scope kept to what the wiring needs). Synthesize is the Egress gate with the
@@ -29,8 +29,13 @@ export function createSynthesizeService({ db, egress, isOnline = () => navigator
       if (flaggedMemoryIds.length) return { status: 'blocked', flaggedMemoryIds };
       // G6: the stored text is re-scanned, so a rule added after capture still applies. A hit stops the copy instead of
       // silently editing the text; the memory needs re-capturing.
-      const minted = mintSanitized(memories.map((m) => m.sanitizedText).join('\n\n'), memories.flatMap((m) => m.kept ?? []));
+      const stored = memories.map((m) => m.sanitizedText).join('\n\n');
+      const kept = memories.flatMap((m) => m.kept ?? []);
+      const minted = mintSanitized(stored, kept);
       if (!minted.ok) throw new Error('safe copy: hard-tier match left in stored text: ' + minted.findings.map((f) => f.category).join(', '));
+      // Notes saved before findPrivate() can still hold an address the mint check does not look for.
+      const isKept = keptIn(stored, kept);
+      if (findPrivate(stored).findings.some((f) => f.category === 'email' && !isKept(f))) throw new Error('safe copy: an email address is left in stored text');
       const found = minted.text.match(/\[[A-Z][A-Z_]*_\d+\]/g) ?? [];
       const rowsFor = await db.entities.bulkGet([...new Set(found)]);
       const log: EgressLog = {

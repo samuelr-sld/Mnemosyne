@@ -149,7 +149,8 @@ const NAME_STOP = new Set(['The', 'This', 'That', 'These', 'Those', 'Our', 'My',
 // Institutional words: a "name" containing one is an organization ("National Museum", "Central Bank"), not a person.
 const ORG_WORD = new Set(['National', 'Central', 'Bank', 'Bangko', 'Sentral', 'Museum', 'Library', 'Court', 'Center', 'Centre',
   'University', 'Institute', 'College', 'Department', 'Council', 'Commission', 'Agency', 'Bureau', 'Republic', 'Development',
-  'Cultural', 'Events', 'Association', 'Foundation', 'Society', 'Ministry', 'Hospital', 'School']);
+  'Cultural', 'Events', 'Association', 'Foundation', 'Society', 'Ministry', 'Hospital', 'School',
+  'Terraces', 'Mountains', 'Islands', 'Archipelago', 'Cordillera', 'Cordilleras', 'Cathedral', 'Basilica', 'Ruins']);
 const ORG ="[A-Z][\\w&.'’-]*";
 // Two-word names, plus a surname particle ("Juan Dela Cruz", "Ana de la Rosa", "Jose San Pedro"). Plain three-word runs are
 // not allowed: a leading stopword ("Ask Maria Santos") would swallow the name and the stoplist would then discard both.
@@ -172,7 +173,7 @@ export interface RawResult {
 
 const RESERVED_MAIL_DOMAIN = /@[ \t]*(?:[\w-]+\.)*example\.(?:com|org|net)$/i;
 
-export function scanRaw(input: string): RawResult {
+export function scanRaw(input: string, reservedMail = false): RawResult {
   const findings: Finding[] = [];
   const add = (tier: DetectionTier, category: string, t: Tracked, [a, b]: Range) => {
     findings.push({ start: t.S[a], end: t.E[b - 1], category, tier, source: 'rules' });
@@ -301,7 +302,8 @@ export function scanRaw(input: string): RawResult {
     // A real address ends in a letters-only TLD (not "dig @8.8.8.8").
     if (!/\.[A-Za-z]{2,}$/.test(m[0])) continue;
     // RFC 2606 reserved documentation domains cannot hold a real mailbox, so they are not private data.
-    if (RESERVED_MAIL_DOMAIN.test(m[0])) continue;
+    // findPrivate() reports them anyway: on a person's own note, any address may be one they care about.
+    if (!reservedMail && RESERVED_MAIL_DOMAIN.test(m[0])) continue;
     add('hard', 'email', mail, whole(m));
   }
 

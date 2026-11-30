@@ -105,3 +105,43 @@ describe('privacy choices when saving', () => {
     expect(await s.text()).not.toContain(FAKE.openaiKey);
   });
 });
+
+// Found end to end: an address at a reserved domain was never offered at save, and went to the cloud in clear text.
+describe('every email and address is asked about at save and hidden until answered', () => {
+  const mail = 'juan.test@example.com';
+  const street = '123 Mabini Street';
+  const barangay = 'Barangay Maligaya';
+  const note = () =>
+    `Test vendor call: met ${NAME} from the sensor supplier, call him at ${FAKE.mobile} or ${mail}. ` +
+    `Staging token for the demo broker: ${FAKE.openaiKey}. Visit ${street}, ${barangay}.`;
+
+  it('offers them as chips with Hide suggested, and sends none of them in a cloud ask or Safe Copy', async () => {
+    const m = await saved(note(), nanoWith([NAME, 'person_name']));
+    const { findings } = await m.memory.privacyReview(m.id);
+    expect(findings.map((f) => [f.kind, f.text])).toEqual(
+      expect.arrayContaining([['email', mail], ['address', street], ['address', barangay], ['phone', FAKE.mobile]]),
+    );
+    expect(findings.every((f) => f.suggestion === 'hide')).toBe(true);
+    const copy = await createSynthesizeService({ db: m.db, egress: m.egress }).safeCopy([m.id]);
+    const p = await m.gate();
+    for (const value of [mail, street, barangay, FAKE.mobile, FAKE.openaiKey]) {
+      expect(await m.text()).not.toContain(value);
+      expect(p.payload).not.toContain(value);
+      expect(copy.status === 'ready' && copy.text).not.toContain(value);
+    }
+  });
+
+  it('sends the address the user chose to keep', async () => {
+    const m = await saved(note());
+    await m.memory.answerPrivacy(m.id, [{ text: mail, hide: false }]);
+    expect((await m.gate()).payload).toContain(mail);
+  });
+
+  it('hides it in the question, and in a note saved before this fix, which Safe Copy refuses', async () => {
+    const m = await saved('plain note');
+    await m.db.table('memories').update(m.id, { sanitizedText: `old note, mail ${mail}` }); // untyped: a row as the old code stored it
+    const p = await m.egress.prepare({ purpose: 'cloud_ask', prompt: `is ${mail} right?`, memoryIds: [m.id] });
+    expect(p.status === 'ready' && p.preview.payload).not.toContain(mail);
+    await expect(createSynthesizeService({ db: m.db, egress: m.egress }).safeCopy([m.id])).rejects.toThrow('email address');
+  });
+});
