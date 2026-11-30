@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import {
   PRIVACY_CLAIM,
   PRODUCT_NAME,
@@ -7,14 +7,18 @@ import {
   STORAGE_POSITIONING_SHORT,
 } from './branding';
 import { getOnDeviceAIStatusCopy, type OnDeviceAIState } from './onDeviceAI';
+import type { ThemeMode } from './theme';
 import {
   Button,
   Card,
   Chip,
   CloseIcon,
   Details,
+  IconSwap,
   MOTION_DURATIONS,
+  MoonIcon,
   ShieldCheckIcon,
+  SunIcon,
   useAnimatedPresence,
 } from '../components/ui';
 
@@ -23,6 +27,8 @@ export interface SettingsModalProps {
   onClose: () => void;
   onDeviceAI: OnDeviceAIState;
   isOffline: boolean;
+  theme: ThemeMode;
+  onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
   onOpenEvalSlide: (event?: MouseEvent<HTMLButtonElement>) => void;
 }
 
@@ -33,10 +39,33 @@ export function SettingsModal({
   onClose,
   onDeviceAI,
   isOffline,
+  theme,
+  onToggleTheme,
   onOpenEvalSlide,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('advanced');
+  const [knobStretching, setKnobStretching] = useState(false);
+  const knobTimerRef = useRef<number | null>(null);
   const presence = useAnimatedPresence(open, MOTION_DURATIONS.exitFast);
+
+  useEffect(() => {
+    return () => {
+      if (knobTimerRef.current !== null) {
+        window.clearTimeout(knobTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleThemeClick(event: MouseEvent<HTMLButtonElement>) {
+    setKnobStretching(true);
+    if (knobTimerRef.current !== null) {
+      window.clearTimeout(knobTimerRef.current);
+    }
+    knobTimerRef.current = window.setTimeout(() => {
+      setKnobStretching(false);
+    }, MOTION_DURATIONS.base);
+    onToggleTheme(event);
+  }
 
   useEffect(() => {
     if (!open) {
@@ -121,6 +150,42 @@ export function SettingsModal({
 
         {tab === 'advanced' ? (
           <div key="advanced" className="mt-5 space-y-4 animate-enter stagger-details">
+            <Card
+              variant="default"
+              padding="md"
+              className="flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--color-text)]">Appearance</h3>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  {theme === 'light' ? 'Light mode (Gilded Marble)' : 'Dark mode'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={theme === 'dark'}
+                aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+                onClick={handleThemeClick}
+                className="focus-ring pressable inline-flex min-h-[36px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-hover)]"
+              >
+                <IconSwap iconKey={theme}>
+                  {theme === 'light' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+                </IconSwap>
+                <span>Dark mode</span>
+                <span
+                  aria-hidden="true"
+                  className="toggle-track inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-0.5"
+                >
+                  <span
+                    data-stretching={knobStretching ? 'true' : undefined}
+                    style={{ '--toggle-tx': theme === 'dark' ? '14px' : '0px' } as CSSProperties}
+                    className="toggle-knob block h-3.5 w-3.5 rounded-full bg-[var(--color-primary-strong)]"
+                  />
+                </span>
+              </button>
+            </Card>
+
             <Card variant="default" padding="md" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

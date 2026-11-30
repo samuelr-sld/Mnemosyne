@@ -359,8 +359,6 @@ export function App() {
         showInbox={canShowInbox}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
         sidebarChatsSlot={ask.chatHistorySlot}
       >
@@ -451,6 +449,8 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onOpenEvalSlide={handleOpenEvalSlide}
       />
 

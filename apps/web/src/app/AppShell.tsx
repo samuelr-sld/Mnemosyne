@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { InboxStatus } from '@hybrid/contracts';
 import { shouldShowInbox } from '../features/inbox/inboxHelpers';
 import { PRODUCT_NAME } from './branding';
 import { type OnDeviceAIState } from './onDeviceAI';
 import { PRIMARY_ROUTES, type AppRoute, type PrimaryRoute } from './router';
-import type { ThemeMode } from './theme';
 import {
   BrainIcon,
   Button,
@@ -14,12 +13,10 @@ import {
   IconSwap,
   InboxIcon,
   MOTION_DURATIONS,
-  MoonIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   SettingsIcon,
   ShieldAlertIcon,
-  SunIcon,
   useAnimatedPresence,
   WifiOffIcon,
 } from '../components/ui';
@@ -66,8 +63,6 @@ export interface AppShellProps {
   showInbox?: boolean;
   onDeviceAI: OnDeviceAIState;
   isOffline: boolean;
-  theme: ThemeMode;
-  onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
   onOpenSettings: () => void;
   /** Allows the active page to opt out of <main> padding so a canvas spans edge to edge. */
   fullBleed?: boolean;
@@ -95,8 +90,6 @@ export function AppShell({
   showInbox,
   onDeviceAI,
   isOffline,
-  theme,
-  onToggleTheme,
   onOpenSettings,
   fullBleed = false,
   sidebarChatsSlot,
@@ -107,17 +100,7 @@ export function AppShell({
       ? true
       : readSidebarExpandedPreference(window.innerWidth, window.localStorage)
   );
-  const [knobStretching, setKnobStretching] = useState(false);
-  const knobTimerRef = useRef<number | null>(null);
   const recentsPresence = useAnimatedPresence(expanded, MOTION_DURATIONS.exitFast);
-
-  useEffect(() => {
-    return () => {
-      if (knobTimerRef.current !== null) {
-        window.clearTimeout(knobTimerRef.current);
-      }
-    };
-  }, []);
 
   function handleToggleSidebar() {
     setExpanded((prev) => {
@@ -127,17 +110,6 @@ export function AppShell({
       }
       return next;
     });
-  }
-
-  function handleThemeClick(event: MouseEvent<HTMLButtonElement>) {
-    setKnobStretching(true);
-    if (knobTimerRef.current !== null) {
-      window.clearTimeout(knobTimerRef.current);
-    }
-    knobTimerRef.current = window.setTimeout(() => {
-      setKnobStretching(false);
-    }, MOTION_DURATIONS.base);
-    onToggleTheme(event);
   }
 
   const inboxVisible = showInbox ?? shouldShowInbox(inboxStatus);
@@ -273,39 +245,6 @@ export function AppShell({
         </div>
 
         <div className="flex shrink-0 flex-col gap-1.5 border-t border-[var(--color-border)] p-3">
-          <button
-            type="button"
-            onClick={handleThemeClick}
-            aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-            title={expanded ? undefined : theme === 'light' ? 'Dark theme' : 'Light theme'}
-            className="focus-ring pressable flex min-h-[40px] w-full cursor-pointer items-center justify-start overflow-hidden rounded-[var(--radius-md)] p-0 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
-          >
-            <span className="inline-flex h-[40px] w-12 shrink-0 items-center justify-center">
-              <IconSwap iconKey={theme}>
-                {theme === 'light' ? <MoonIcon size={18} /> : <SunIcon size={18} />}
-              </IconSwap>
-            </span>
-            <span
-              aria-hidden={!expanded}
-              className={[
-                'flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap pr-3 transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
-                expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
-              ].join(' ')}
-            >
-              <span className="truncate">{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
-              <span
-                aria-hidden="true"
-                className="toggle-track ml-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-bg)] p-0.5"
-              >
-                <span
-                  data-stretching={knobStretching ? 'true' : undefined}
-                  style={{ '--toggle-tx': theme === 'dark' ? '14px' : '0px' } as CSSProperties}
-                  className="toggle-knob block h-3.5 w-3.5 rounded-full bg-[var(--color-primary-strong)]"
-                />
-              </span>
-            </span>
-          </button>
-
           <button
             type="button"
             onClick={onOpenSettings}
