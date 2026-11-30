@@ -98,10 +98,9 @@ describe('EgressService soft tier (contract change 002)', () => {
   });
 
   it('pre-redacts an account id in the gate and lists it with its original; dismissing is putting the text back', async () => {
-    const m = await add('Customer CUST-5521-ZK enrolled', reply(['CUST-5521-ZK', 'account_id']));
-    expect(m.sanitizedText).toContain('CUST-5521-ZK'); // Vault: a suggestion, not redacted
-    const svc = service();
-    const p = await ready(svc, { purpose: 'cloud_ask', prompt: 'q', memoryIds: [m.id] });
+    // In a saved note it is hidden at save time (contract change 010); in a question the gate still pre-redacts it.
+    const svc = service({ nano: reply(['CUST-5521-ZK', 'account_id']) });
+    const p = await ready(svc, { purpose: 'cloud_ask', prompt: 'Customer CUST-5521-ZK enrolled', memoryIds: [] });
     expect(p.payload).not.toContain('CUST-5521-ZK');
     expect(p.suggestions).toMatchObject([{ category: 'account_id', redacted: true, original: 'CUST-5521-ZK' }]);
     const s = p.suggestions![0];

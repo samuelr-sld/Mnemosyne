@@ -6,7 +6,15 @@ import type { Chat, Chunk, Detection, EgressLog, Entity, MemoryItem, Suggestion 
 export type StoredSuggestion = Suggestion & { value: string };
 // suggestions is absent on rows stored before contract change 002.
 // titleFromFirstLine: the title is a stand-in cut from the text, so it may be rebuilt. Missing on rows saved before it existed.
-export type StoredMemory = MemoryItem & { detections: Detection[]; suggestions?: StoredSuggestion[]; titleFromFirstLine?: boolean };
+// Contract change 010: `kept` are values the user chose not to hide (they pass the mint gate for this memory only);
+// `answeredHide` are choiceKey()s answered "hide", so they are not asked again. Not indexed, so no version bump.
+export type StoredMemory = MemoryItem & {
+  detections: Detection[];
+  suggestions?: StoredSuggestion[];
+  titleFromFirstLine?: boolean;
+  kept?: string[];
+  answeredHide?: string[];
+};
 
 // Spec Section 8: four tables, plus chats (version 2, contract change 005). entities.value is unique (G3): a ConstraintError means another
 // capture registered the value first, so the caller re-reads. Placeholder is the primary key.

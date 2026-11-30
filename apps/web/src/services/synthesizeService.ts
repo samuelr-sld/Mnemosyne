@@ -29,7 +29,7 @@ export function createSynthesizeService({ db, egress, isOnline = () => navigator
       if (flaggedMemoryIds.length) return { status: 'blocked', flaggedMemoryIds };
       // G6: the stored text is re-scanned, so a rule added after capture still applies. A hit stops the copy instead of
       // silently editing the text; the memory needs re-capturing.
-      const minted = mintSanitized(memories.map((m) => m.sanitizedText).join('\n\n'));
+      const minted = mintSanitized(memories.map((m) => m.sanitizedText).join('\n\n'), memories.flatMap((m) => m.kept ?? []));
       if (!minted.ok) throw new Error('safe copy: hard-tier match left in stored text: ' + minted.findings.map((f) => f.category).join(', '));
       const found = minted.text.match(/\[[A-Z][A-Z_]*_\d+\]/g) ?? [];
       const rowsFor = await db.entities.bulkGet([...new Set(found)]);

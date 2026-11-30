@@ -11,7 +11,7 @@ import type {
   RehydratedText,
   SanitizedText,
 } from '@hybrid/contracts';
-import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
+import { choiceKey, findRules, keptIn, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
 import { CLOUD_VAULT_NOTES, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
@@ -54,6 +54,7 @@ interface Draft {
   gate: Map<string, string>; // [GATE_*_N] -> the value the user accepted, read off each edit
   chat?: ChatSnapshot; // cloud_ask only
   flagged: boolean; // an acknowledged flagged memory is attached
+  kept: string[]; // contract change 010: values the user chose to keep in the attached memories
   coverage?: string; // a whole-vault ask that does not attach every note says so under the answer
 }
 
@@ -180,6 +181,10 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       }
       // With history in the payload, every value already in the registry (accepted in the Vault, or removed in an earlier
       // gate) is pre-redacted under its registry alias, whether or not Nano saw it this time. The drawer can undo it.
+      // Contract change 010: what the user chose to keep in an attached memory was answered at save time, so it is not
+      // redacted, suggested or pre-redacted again here.
+      const kept = memories.flatMap((m) => m.kept ?? []);
+      const keptKeys = new Set(kept.map(choiceKey));
       const known = new Set<Def>();
       if (turns.length) {
         for (const row of await db.entities.toArray()) {
@@ -189,6 +194,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
           known.add(def);
         }
       }
+      for (let i = defs.length - 1; i >= 0; i--) if (keptKeys.has(choiceKey(defs[i].value))) defs.splice(i, 1);
       const isPre = (d: Def) => PRE_REDACT.has(d.category) || known.has(d);
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
       // Pre-redacted soft values (account ids) are replaced in the same pass.
@@ -197,12 +203,13 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         .filter(isPre)
         .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })))
         .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end)); // a value such as "API" inside [API_KEY_1]
-      const left = mergeFindings([...findRules(assembled).findings, ...preSpans]);
+      const isKept = keptIn(assembled, kept);
+      const left = mergeFindings([...findRules(assembled).findings.filter((f) => !isKept(f)), ...preSpans]);
       const final = left.length ? await scrub(assembled, left, valueIn(assembled), false) : assembled; // the parts are already escaped
       for (const d of defs.filter(isPre)) {
         d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
       }
-      const minted = mintSanitized(final);
+      const minted = mintSanitized(final, kept);
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
 
       const attached = memories.filter((m) => !m.injectionFlag).length;
@@ -212,6 +219,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
 
       const draftId = crypto.randomUUID();
       const draft: Draft = {
+        kept,
         ...(partial && { coverage: coverageNote(attached) }),
         req,
         payload: minted.text,
@@ -235,7 +243,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         const token = text.slice(s.start, text.length - after.length);
         if (!s.redacted && GATE_TOKEN.test(token) && text === d.payload.slice(0, s.start) + token + after) d.gate.set(token, s.original);
       }
-      const minted = mintSanitized(text);
+      const minted = mintSanitized(text, d.kept);
       if (minted.ok) {
         d.payload = minted.text;
         d.unresolved = [];

@@ -164,6 +164,18 @@ export interface CaptureProgress {
   total?: number;
 }
 
+// Contract change 010: personal details found in a saved memory, for one "hide these?" question.
+export type PrivacyChoiceKind = 'name' | 'email' | 'phone' | 'address' | 'project';
+export interface PrivacyChoice {
+  text: string; // the raw value, shown locally only
+  kind: PrivacyChoiceKind;
+  suggestion: 'hide' | 'keep';
+}
+export interface PrivacyReview {
+  hiddenAutomatically: number; // distinct secrets and ids already replaced; never offered as a choice
+  findings: PrivacyChoice[]; // not yet answered
+}
+
 export interface MemoryService {
   // Resolves once the memory is stored. Title, tags and summary may fill in later (background job, P1-BE-06).
   add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void): Promise<MemoryItem>;
@@ -174,6 +186,9 @@ export interface MemoryService {
   // accept: registers the value, re-redacts and re-mints sanitizedText, adds a detection; dismiss: never offered again.
   reviewSuggestion(id: string, start: number, action: 'accept' | 'dismiss'): Promise<void>;
   clearInjectionFlag(id: string): Promise<void>;
+  // Contract change 010. Optional only until the mock has them.
+  privacyReview?(id: string): Promise<PrivacyReview>;
+  answerPrivacy?(id: string, answers: { text: string; hide: boolean }[]): Promise<void>; // unlisted values stay unanswered
   remove(id: string): Promise<void>; // deletes the memory and its chunks; registry entries stay so placeholders remain stable
   subscribe(listener: () => void): Unsubscribe; // fires after any change, including background jobs
   // Contract changes 006 and 008: rewrites every memory's tags and summary, and a title only where it was cut from the

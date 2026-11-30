@@ -75,11 +75,15 @@ export async function ingest(
   // Add-only for the hard tier: the rules result is redacted whatever Nano says. Nano findings are soft tier (contract change
   // 002): they are stored as suggestions the user reviews, never redacted here. A Nano span that touches a rules span is
   // dropped (hard beats soft, G4).
-  const findings: Finding[] = mergeFindings(rules.findings);
-  const valueOf = (f: Finding) => collapse(text.slice(f.start, f.end));
-  const suggestions: StoredSuggestion[] = mergeFindings(pass.findings)
-    .filter((n) => !findings.some((r) => n.start < r.end && r.start < n.end))
-    .map((n) => ({ ...n, status: 'pending' as const, value: pass.canonical.get(`${n.start}:${n.end}`) ?? collapse(text.slice(n.start, n.end)) }));
+  const ruled = mergeFindings(rules.findings);
+  const extra = mergeFindings(pass.findings).filter((n) => !ruled.some((r) => n.start < r.end && r.start < n.end));
+  const nanoValue = (n: Finding) => pass.canonical.get(`${n.start}:${n.end}`) ?? collapse(text.slice(n.start, n.end));
+  // An account id is an ID, so it is hidden here like the rules ids and never asked about (contract change 010).
+  const findings: Finding[] = mergeFindings([...ruled, ...extra.filter((n) => n.category === 'account_id')]);
+  const valueOf = (f: Finding) => (f.source === 'nano' ? nanoValue(f) : collapse(text.slice(f.start, f.end)));
+  const suggestions: StoredSuggestion[] = extra
+    .filter((n) => n.category !== 'account_id')
+    .map((n) => ({ ...n, status: 'pending' as const, value: nanoValue(n) }));
 
   const chunks = embed ? await embedChunks(embed, text, (done, total) => onProgress?.({ stage: 'embed', done, total })) : [];
 
