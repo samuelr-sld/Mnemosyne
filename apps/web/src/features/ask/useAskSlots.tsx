@@ -20,6 +20,7 @@ import {
   nextQuestionAfterAskStart,
   normalizeAskQuestion,
   openSavedChat,
+  pendingDecisionsNotice,
   readActiveChatId,
   readAskHistory,
   readAskLimits,
@@ -105,7 +106,10 @@ export function useAskSlots({
   onOpenMemoryInBrain,
   onLastAskCitationsChange,
 }: AskSlotsProps): AskSlots {
-  const { ask, egress, memory } = useServices();
+  const { ask, egress, inbox, memory } = useServices();
+  const [pendingDecisionCount, setPendingDecisionCount] = useState(0);
+  // Lives as long as the app is open: a reload shows the notice again.
+  const [isDecisionNoticeDismissed, setDecisionNoticeDismissed] = useState(false);
   const [question, setQuestion] = useState(() => initialAskQuery || '');
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [hasLoadedMemories, setHasLoadedMemories] = useState(false);
@@ -223,6 +227,29 @@ export function useAskSlots({
       void loadMemories();
     });
   }, [loadMemories, memory]);
+
+  useEffect(() => {
+    let latest = 0;
+    let active = true;
+    const load = async () => {
+      const seq = ++latest;
+      try {
+        // Optional in the contract: the mock inbox does not have it yet (012).
+        const list = await inbox.pendingDecisions?.();
+        if (active && seq === latest) {
+          setPendingDecisionCount(list?.length ?? 0);
+        }
+      } catch {
+        // The notice is a shortcut only; the Inbox still lists what is waiting.
+      }
+    };
+    void load();
+    const unsubscribe = inbox.subscribe?.(() => void load());
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [inbox]);
 
   useEffect(() => {
     if (initialAskQuery) {
@@ -993,6 +1020,24 @@ export function useAskSlots({
         {liveAnnouncement}
       </div>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {pendingDecisionCount > 0 && !isDecisionNoticeDismissed && (
+          <span className="flex basis-full items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('inbox')}>
+              {pendingDecisionsNotice(pendingDecisionCount)}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Dismiss the pending decisions notice"
+              onClick={() => {
+                setDecisionNoticeDismissed(true);
+                questionInputRef.current?.focus();
+              }}
+            >
+              Dismiss
+            </Button>
+          </span>
+        )}
         {turns.length > 0 && (
           <span title={'The model reads the last ' + historyTurns + ' answers that used notes.'}>
             {usedTurns} of {maxChatTurns} turns
