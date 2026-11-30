@@ -32,7 +32,7 @@ const TONE_CLASSES: Record<ChipTone, string> = {
   brand:
     'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)] border-transparent',
   accent:
-    'bg-[var(--color-accent-tint)] text-[var(--color-primary-strong)] border-[var(--color-border-accent)]',
+    'bg-[var(--color-accent-tint)] text-[var(--color-primary-strong)] border-[var(--color-border)]',
   success:
     'bg-[var(--color-success-bg)] text-[var(--color-success)] border-[var(--color-success-border)]',
   warning:

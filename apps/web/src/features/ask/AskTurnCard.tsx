@@ -27,7 +27,7 @@ export interface AskTurn {
 
 export function QuestionBubble({ question }: { question: string }) {
   return (
-    <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-4 py-2.5 text-sm text-[var(--color-text)]">
+    <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 text-sm text-[var(--color-text)]">
       {question}
     </p>
   );

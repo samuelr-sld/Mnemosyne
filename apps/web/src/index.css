@@ -21,6 +21,7 @@
   --color-border-strong: var(--color-border-strong);
   --color-border-accent: var(--color-border-accent);
   --color-focus-ring: var(--color-focus-ring);
+  --color-focus-soft: var(--color-focus-soft);
   --color-danger: var(--color-danger);
   --color-danger-bg: var(--color-danger-bg);
   --color-danger-border: var(--color-danger-border);
@@ -59,14 +60,16 @@
   --color-primary-strong-hover: #6F5119;
   --color-on-primary: #FCFBF7;
 
-  /* #D4AF37 for decorative borders, active markers, node rings, highlights only */
+  /* #D4AF37 for node rings and highlights only; borders use the soft gold below */
   --color-secondary: #D4AF37;
   --color-accent-tint: #F7F1DF;
 
   --color-border: #DFD8C8;
   --color-border-strong: #8C8577;
-  --color-border-accent: #D4AF37;
+  --color-border-accent: rgba(212, 175, 55, 0.35);
   --color-focus-ring: #85621F;
+  /* text-field focus border: quieter than the ring, still >= 3:1 */
+  --color-focus-soft: rgba(133, 98, 31, 0.8);
   --color-scrim: rgba(26, 24, 20, 0.56);
   --color-canvas-bg: #14120F;
   --color-canvas-dot: rgba(181, 175, 164, 0.20);
@@ -176,8 +179,9 @@
 
   --color-border: #312C24;
   --color-border-strong: #6E6658;
-  --color-border-accent: #D4AF37;
+  --color-border-accent: rgba(212, 175, 55, 0.35);
   --color-focus-ring: #D4AF37;
+  --color-focus-soft: rgba(212, 175, 55, 0.6);
   --color-scrim: rgba(10, 9, 7, 0.76);
   --color-canvas-bg: #14120F;
   --color-canvas-dot: rgba(181, 175, 164, 0.18);

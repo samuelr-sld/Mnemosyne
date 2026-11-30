@@ -461,7 +461,7 @@ export function SynthesizeView({
               : '')
       }
     >
-      <div className="rounded-[var(--radius-lg)] border border-[var(--color-border-accent)] bg-[var(--color-surface-elevated)] p-3.5">
+      <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-serif-display text-base font-semibold text-[var(--color-text)]">
             {formatSelectedMemoriesCount(selectionSummary.selectedCount)}

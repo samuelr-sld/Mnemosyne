@@ -252,7 +252,7 @@ export function VaultView({
                 setConfirmRegenerate(false);
               }
             }}
-            className="animate-clip-reveal flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
+            className="animate-clip-reveal flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
           >
             <span>{formatRegenerateConfirmCopy(items.length)}</span>
             <div className="flex shrink-0 gap-2">
@@ -274,7 +274,7 @@ export function VaultView({
           <div
             role="status"
             aria-live="polite"
-            className="tabular-nums rounded-[var(--radius-md)] border border-[var(--color-border-accent)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
+            className="tabular-nums rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-accent-tint)] px-3.5 py-2.5 text-xs text-[var(--color-text)]"
           >
             Updating tags and summaries for {items.length}{' '}
             {items.length === 1 ? 'memory' : 'memories'} on your device... Titles are kept.

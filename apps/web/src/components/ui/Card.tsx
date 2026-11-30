@@ -17,7 +17,7 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
   elevated:
     'bg-[var(--color-surface-elevated)] border border-[var(--color-border)] shadow-[var(--shadow-elevated)]',
   featured:
-    'bg-[var(--color-surface-elevated)] border border-[var(--color-border-accent)] shadow-[var(--shadow-card)]',
+    'bg-[var(--color-surface-elevated)] border border-[var(--color-border)] shadow-[var(--shadow-card)]',
   subtle:
     'bg-[var(--color-bg)] border border-[var(--color-border)]',
 };
