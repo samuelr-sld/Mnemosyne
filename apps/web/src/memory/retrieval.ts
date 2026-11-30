@@ -46,11 +46,13 @@ async function candidates(db: HybridDb): Promise<Chunk[]> {
 }
 
 // A request about the whole vault has no topic, so no chunk reaches the floor. It counts only when every word is a generic
-// one: "summarize all my notes" is, "summarize the thesis notes" is a normal question, and so is "summarize everything so
+// one: "summarize all my recent notes" is, "summarize the thesis notes" is not, and neither is "summarize everything so
 // far" (about the chat).
+// shortcut: "this week" and "today" are not date filters; the newest notes are attached. Filter on createdAt if it matters.
 const GENERIC = new Set(
   ('a about all an and any are brain brief can could do entire everything full get give have i in is know list me memories memory my note notes of ' +
-    'overview please quick recap review save saved short show stored summarise summarize summary tell the vault what whats whole you your').split(' '),
+    'overview please quick recap review save saved short show stored summarise summarize summary tell the vault what whats whole you your ' +
+    'added from last latest month new newest past recent recently this today week weeks').split(' '),
 );
 const ASKS = /\b(summari[sz]e|summary|overview|recap|list|show|review|what|whats)\b/;
 const EVERY_NOTE = /\b(all|everything|notes|memories|vault|brain)\b|\bi (have )?(know|saved?|stored)\b|\bdo i have\b/;
@@ -59,6 +61,17 @@ export function isWholeVaultQuestion(question: string): boolean {
   const q = question.toLowerCase().replace(/'/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
   const text = q.join(' ');
   return ASKS.test(text) && EVERY_NOTE.test(text) && q.every((w) => GENERIC.has(w));
+}
+
+// Wider: the question points at the notes in general but also has other words ("compare my architecture notes"). It is
+// searched normally, and only an empty result falls back to the newest notes. "notes about docker" names a topic, so an
+// empty result stays empty.
+const THE_NOTES = /\bmy (?:[\p{L}\p{N}-]+ ){0,3}?(?:notes?|memories|brain|vault)\b|\b(?:did|have) i\b.*\bsaved?\b|\bi (?:have )?(?:saved|stored)\b/u;
+const NAMES_TOPIC = /\b(?:notes?|memories|brain|vault|save|saved|stored) (?:about|on|regarding|related to|mentioning) (?!this\b|the (?:past|last)\b)/;
+
+export function asksAboutNotes(question: string): boolean {
+  const text = (question.toLowerCase().replace(/'/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+  return isWholeVaultQuestion(question) || (THE_NOTES.test(text) && !NAMES_TOPIC.test(text));
 }
 
 // One chunk (the first) of every candidate memory, newest memory first. The caller takes as many as its budget holds.
@@ -128,12 +141,20 @@ async function heal(db: HybridDb, embed: Embed, chunks: Chunk[]): Promise<void> 
 export async function retrieve({ db, embed, bm25 = USE_BM25_FALLBACK }: RetrievalDeps, question: string, threshold = RETRIEVAL_THRESHOLD): Promise<Citation[]> {
   const chunks = await candidates(db);
   if (isWholeVaultQuestion(question)) return newestFirst(db, chunks); // no similarity floor and no TOP_K
-  if (!bm25) {
-    const query = (await embed([question]))[0];
-    await heal(db, embed, chunks);
-    return rank(query, chunks, threshold);
-  }
+  const found = bm25 ? lexical(chunks, question) : await similar({ db, embed }, chunks, question, threshold);
+  // Not for the follow-up retry, which passes a stricter floor: its text holds the previous question, so "hello" after
+  // "summarize my notes" would pull every note.
+  if (found.length || threshold !== RETRIEVAL_THRESHOLD || !asksAboutNotes(question)) return found;
+  return newestFirst(db, chunks);
+}
 
+async function similar({ db, embed }: RetrievalDeps, chunks: Chunk[], question: string, threshold: number): Promise<Citation[]> {
+  const query = (await embed([question]))[0];
+  await heal(db, embed, chunks);
+  return rank(query, chunks, threshold);
+}
+
+function lexical(chunks: Chunk[], question: string): Citation[] {
   // shortcut: the index is rebuilt on every query and BM25 scores have no floor, so any chunk sharing a term can return;
   // upgrade (cache the index, calibrate a score floor) if this fallback ever ships as the default.
   const index = new MiniSearch<Chunk>({ fields: ['text'], idField: 'id' });

@@ -50,7 +50,7 @@ const warmNano = () =>
       .then((state) => (state === 'ready' ? warmLocalModel() : undefined))
       .catch((e: Error) => console.warn('on-device warm-up failed: ' + e.name));
   });
-const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: (onProgress) => initializeLocalModel(onProgress).then(() => void warmNano()) });
+const ask = createAskService({ chats: db.chats, limits: chatLimits,status: nanoStatus, hasNotes: async () => (await db.memories.filter((m) => !m.injectionFlag).count()) > 0, retrieve: (q, threshold) => retrieve({ db, embed }, q, threshold), runLocal: (p) => runLocalOnly(p), initModel: (onProgress) => initializeLocalModel(onProgress).then(() => void warmNano()) });
 const network = createNetworkStatus();
 const egress = createEgressService({
   db,

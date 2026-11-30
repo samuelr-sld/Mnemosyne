@@ -65,7 +65,7 @@ describe('whole-vault ask on device', () => {
   });
 
   it('adds no coverage line to a normal question, and keeps its instruction', async () => {
-    const { ask, prompts } = make(notes(60, 800));
+    const { ask, prompts } = make(notes(60, 800).map((c) => ({ ...c, score: 0.5 }))); // matched by similarity
     expect((await ask.askLocal('what did the adviser say')).answer).toBe('Overview.');
     expect(prompts[0]).toContain('do not cover it');
     expect(buildAskPrompt('what did the adviser say', notes(2)).prompt).not.toContain('one line for each note');

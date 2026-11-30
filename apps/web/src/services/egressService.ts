@@ -13,10 +13,10 @@ import type {
 } from '@hybrid/contracts';
 import { findRules, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
-import { coverageNote, latestMark, type ChatSnapshot } from './askService';
+import { CLOUD_VAULT_NOTES, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
 import { collapse, findOccurrences, nanoPass, type NanoRun } from '../memory/nanoPass';
-import { isWholeVaultQuestion } from '../memory/retrieval';
+import { asksAboutNotes, isWholeVaultQuestion } from '../memory/retrieval';
 
 // The Egress gate (invariant 5, G6; spec 4.3). Nothing reaches the cloud except through approve(), which sends the last
 // clean mint and writes the EgressLog row first.
@@ -57,11 +57,14 @@ interface Draft {
   coverage?: string; // a whole-vault ask that does not attach every note says so under the answer
 }
 
-// Added to a cloud_ask that has earlier turns and no notes. It goes last: the drawer expects the history block first.
-const CHAT_ONLY =
-  'No notes are attached, so just have a normal conversation. Use the earlier chat above as context, answer general ' +
-  'questions from what you know, and speak to the person asking as "you". Do not say or imply that anything in your ' +
-  'reply comes from notes, and never make up facts about the person asking.';
+// Added to a cloud_ask with no notes, when there are earlier turns or saved notes. It goes last: the drawer expects the
+// history block first.
+const noNotes = (withChat: boolean, vaultHasNotes: boolean) =>
+  'No notes are attached, so just have a normal conversation. ' +
+  (withChat ? 'Use the earlier chat above as context. ' : '') +
+  'Answer general questions from what you know, and speak to the person asking as "you". Do not say or imply that anything ' +
+  'in your reply comes from notes, and never make up facts about the person asking.' +
+  (vaultHasNotes ? NOTES_EXIST : '');
 
 const PLACEHOLDER = /\[[A-Z][A-Z_]*_\d+\]/g;
 const GATE_TOKEN = /^\[GATE_[A-Z0-9_]+_\d+\]$/;
@@ -166,7 +169,10 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         question = `Earlier in this chat:\n${lines.join('\n\n')}\n\nCurrent question:\n${question}`;
       }
       const notes = memories.map((m, i) => `Note ${i + 1}:\n${m.sanitizedText}`);
-      const assembled = [question, ...notes, ...(turns.length && !notes.length ? [CHAT_ONLY] : [])].join('\n\n');
+      const unflagged = () => db.memories.filter((m) => !m.injectionFlag).count();
+      const vaultHasNotes = req.purpose === 'cloud_ask' && !notes.length && (await unflagged()) > 0;
+      const instruction = !notes.length && (turns.length || vaultHasNotes) ? [noNotes(turns.length > 0, vaultHasNotes)] : [];
+      const assembled = [question, ...notes, ...instruction].join('\n\n');
       // Soft-tier values to review: Nano findings on the question plus each memory's pending suggestions (deduplicated).
       const defs: Def[] = [];
       for (const d of [...questionDefs, ...memories.flatMap((m) => (m.suggestions ?? []).filter((s) => s.status === 'pending').map((s) => ({ value: s.value, category: s.category })))]) {
@@ -200,9 +206,9 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       if (!minted.ok) throw new Error('egress: hard-tier match left after redaction: ' + minted.findings.map((f) => f.category).join(', '));
 
       const attached = memories.filter((m) => !m.injectionFlag).length;
-      const partial =
-        req.purpose === 'cloud_ask' && attached > 0 && isWholeVaultQuestion(req.prompt) &&
-        attached < (await db.memories.filter((m) => !m.injectionFlag).count());
+      // A whole-vault ask attaches the newest notes. A wider one does so only at the cap: a similarity match is at most 4.
+      const byRecency = isWholeVaultQuestion(req.prompt) || (attached >= CLOUD_VAULT_NOTES && asksAboutNotes(req.prompt));
+      const partial = req.purpose === 'cloud_ask' && attached > 0 && byRecency && attached < (await unflagged());
 
       const draftId = crypto.randomUUID();
       const draft: Draft = {
