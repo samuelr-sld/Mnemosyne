@@ -1,7 +1,8 @@
-import type { CaptureInput, CaptureProgress, Detection, MemoryItem, MemoryService, PrivacyChoice, PrivacyChoiceKind } from '@hybrid/contracts';
-import { choiceKey, choosableIn, mintSanitized, redact } from '@hybrid/shield';
-import type { StoredMemory } from './db';
-import { firstLine, ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
+import type { CaptureInput, CaptureProgress, Detection, Finding, MemoryItem, MemoryService, PrivacyChoice, PrivacyChoiceKind } from '@hybrid/contracts';
+import { choiceKey, choosableIn, findRules, mintSanitized, redact } from '@hybrid/shield';
+import type { StoredMemory, StoredSuggestion } from './db';
+import { analyze, firstLine, ingest, isConstraint, resolvePlaceholders, type IngestDeps, type IngestInput } from './ingest';
+import { nanoPass, type NanoPassResult, type NanoRun } from './nanoPass';
 import { parseFile, parseLink } from './parsers';
 import { fallbackSummary, hasPlaceholder, hideValues } from './summary';
 
@@ -28,7 +29,7 @@ function remint(rawText: string, detections: Detection[], kept: string[] = []) {
 
 // The personal details of a stored memory: those still unanswered, one per distinct value, and how many other values
 // (secrets, ids) were hidden without asking.
-function reviewOf(row: StoredMemory) {
+function reviewOf(row: { rawText: string; detections: Finding[]; suggestions?: StoredSuggestion[]; answeredHide?: string[] }) {
   const choosable = choosableIn(row.rawText);
   const keyOf = (f: { start: number; end: number }) => choiceKey(row.rawText.slice(f.start, f.end));
   const answered = new Set(row.answeredHide);
@@ -43,9 +44,17 @@ function reviewOf(row: StoredMemory) {
   return { review: { hiddenAutomatically, findings: [...open.values()] }, choosable, keyOf, open };
 }
 
+// What saving this text would ask about, without saving it (contract change 012: the inbox decides whether to save at once).
+export async function scanCapture(text: string, nano: NanoRun) {
+  const rules = findRules(text);
+  const pass = await nanoPass(text, nano);
+  const { findings: detections, suggestions } = analyze(text, rules, pass);
+  return { ...reviewOf({ rawText: text, detections, suggestions }).review, flagged: rules.injection !== null, pass };
+}
+
 // addCaptured is outside the contract: only the inbox uses it, because CaptureInput has no provenance or extension types.
 export type RealMemoryService = Required<MemoryService> & {
-  addCaptured(input: IngestInput, committed: () => Promise<void>): Promise<MemoryItem>;
+  addCaptured(input: IngestInput, committed: () => Promise<void>, scanned?: NanoPassResult): Promise<MemoryItem>;
 };
 
 export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemoryService {
@@ -101,8 +110,8 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
     void describeMemory(id, keepTitle).catch((e: Error) => console.warn('summary not saved: ' + e.name));
 
   // Ingests, runs committed() (the inbox ack) once the memory is in Dexie, then tells subscribers and starts the summary job.
-  async function store(input: IngestInput, onProgress?: (p: CaptureProgress) => void, committed?: () => Promise<void>, keepTitle?: boolean) {
-    const { memory } = await ingest({ db, nano, embed }, input, onProgress);
+  async function store(input: IngestInput, onProgress?: (p: CaptureProgress) => void, committed?: () => Promise<void>, keepTitle?: boolean, scanned?: NanoPassResult) {
+    const { memory } = await ingest({ db, nano, embed }, input, onProgress, scanned);
     try {
       await committed?.();
     } finally {
@@ -114,7 +123,7 @@ export function createMemoryService({ db, nano, embed }: IngestDeps): RealMemory
 
   return {
     // The page title from the extension is kept.
-    addCaptured: (input, committed) => store(input, undefined, committed, !!input.title?.trim()),
+    addCaptured: (input, committed, scanned) => store(input, undefined, committed, !!input.title?.trim(), scanned),
     async add(input: CaptureInput, onProgress?: (p: CaptureProgress) => void) {
       onProgress?.({ stage: 'parse' });
       const provenance = { channel: 'app' as const, capturedAt: Date.now() };
