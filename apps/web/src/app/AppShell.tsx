@@ -22,6 +22,7 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   SunIcon,
+  useAnimatedPresence,
   WifiOffIcon,
 } from '../components/ui';
 
@@ -70,6 +71,8 @@ export interface AppShellProps {
   onOpenSettings: () => void;
   /** Allows the active page to opt out of <main> padding so a canvas spans edge to edge. */
   fullBleed?: boolean;
+  /** Optional saved-chats list rendered inside the expanded sidebar under primary nav. */
+  sidebarChatsSlot?: ReactNode;
   children: ReactNode;
 }
 
@@ -94,6 +97,7 @@ export function AppShell({
   onToggleTheme,
   onOpenSettings,
   fullBleed = false,
+  sidebarChatsSlot,
   children,
 }: AppShellProps) {
   const [expanded, setExpanded] = useState<boolean>(() =>
@@ -103,6 +107,7 @@ export function AppShell({
   );
   const [knobStretching, setKnobStretching] = useState(false);
   const knobTimerRef = useRef<number | null>(null);
+  const recentsPresence = useAnimatedPresence(expanded, MOTION_DURATIONS.exitFast);
 
   useEffect(() => {
     return () => {
@@ -153,20 +158,20 @@ export function AppShell({
       <aside
         aria-label="Primary navigation"
         className={[
-          'flex shrink-0 flex-col justify-between border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-in-out)]',
+          'flex shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-in-out)] motion-reduce:transition-none',
           expanded ? 'w-56' : 'w-[72px]',
         ].join(' ')}
       >
-        <div className="flex flex-col gap-5 p-3">
+        <div className="flex shrink-0 flex-col gap-5 p-3 pb-2">
           <div className="flex flex-col items-start gap-2 pt-1">
             <button
               type="button"
               onClick={() => onNavigate('home')}
               aria-label={`${PRODUCT_NAME} Home`}
               title={expanded ? undefined : `${PRODUCT_NAME} Home`}
-              className="focus-ring pressable ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] text-left"
+              className="focus-ring pressable flex h-8 w-full cursor-pointer items-center justify-start overflow-hidden rounded-[var(--radius-sm)] p-0 text-left"
             >
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center">
+              <span className="inline-flex h-8 w-12 shrink-0 items-center justify-center">
                 <img
                   src="/brand/mnemosyne-logo.png"
                   alt=""
@@ -174,11 +179,15 @@ export function AppShell({
                   className="h-7 w-auto object-contain"
                 />
               </span>
-              {expanded && (
-                <span className="font-serif-display truncate text-[19px] font-semibold leading-none tracking-tight text-[var(--color-text)]">
-                  {PRODUCT_NAME}
-                </span>
-              )}
+              <span
+                aria-hidden={!expanded}
+                className={[
+                  'font-serif-display truncate pr-2 text-[19px] font-semibold leading-none tracking-tight text-[var(--color-text)] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
+                  expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+                ].join(' ')}
+              >
+                {PRODUCT_NAME}
+              </span>
             </button>
 
             <button
@@ -211,8 +220,7 @@ export function AppShell({
                   }
                   title={expanded ? undefined : item.label}
                   className={[
-                    'focus-ring pressable relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium transition-colors',
-                    expanded ? 'justify-start' : 'justify-center px-0',
+                    'focus-ring pressable relative flex min-h-[42px] w-full cursor-pointer items-center justify-start overflow-hidden rounded-[var(--radius-md)] p-0 text-sm font-medium transition-colors',
                     active
                       ? 'bg-[var(--color-surface-elevated)] text-[var(--color-text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--color-border-accent)]'
                       : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
@@ -220,18 +228,32 @@ export function AppShell({
                 >
                   <span
                     className={[
-                      'inline-flex shrink-0 items-center',
+                      'relative inline-flex h-[42px] w-12 shrink-0 items-center justify-center',
                       active ? 'text-[var(--color-primary-strong)]' : '',
                     ].join(' ')}
                   >
                     {renderNavIcon(item.id)}
+                    {!expanded && item.id === 'inbox' && inboxStatus.pending > 0 && (
+                      <span className="tabular-nums absolute top-1.5 right-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-primary-strong)] px-1 text-[10px] font-semibold text-[var(--color-on-primary)]">
+                        {inboxStatus.pending}
+                      </span>
+                    )}
                   </span>
-                  {expanded && <span className="min-w-0 truncate">{item.label}</span>}
+                  <span
+                    aria-hidden={!expanded}
+                    className={[
+                      'min-w-0 truncate whitespace-nowrap pr-2 transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
+                      expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+                    ].join(' ')}
+                  >
+                    {item.label}
+                  </span>
                   {item.id === 'inbox' && inboxStatus.pending > 0 && (
                     <span
+                      aria-hidden={!expanded}
                       className={[
-                        'tabular-nums inline-flex items-center justify-center rounded-full bg-[var(--color-primary-strong)] text-[10px] font-semibold text-[var(--color-on-primary)]',
-                        expanded ? 'ml-auto px-2 py-0.5' : 'absolute top-1.5 right-1.5 h-4 min-w-[16px] px-1',
+                        'tabular-nums ml-auto mr-3 inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-strong)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-on-primary)] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
+                        expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
                       ].join(' ')}
                     >
                       {inboxStatus.pending}
@@ -243,35 +265,53 @@ export function AppShell({
           </nav>
         </div>
 
-        <div className="flex flex-col gap-1.5 border-t border-[var(--color-border)] p-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2">
+          {recentsPresence.mounted && sidebarChatsSlot && (
+            <div
+              className={[
+                'flex min-h-0 flex-1 flex-col border-t border-[var(--color-border)] pt-3',
+                recentsPresence.state === 'exiting'
+                  ? 'animate-crossfade-exit pointer-events-none'
+                  : 'animate-crossfade-enter',
+              ].join(' ')}
+            >
+              {sidebarChatsSlot}
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-col gap-1.5 border-t border-[var(--color-border)] p-3">
           <button
             type="button"
             onClick={handleThemeClick}
             aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             title={expanded ? undefined : theme === 'light' ? 'Dark theme' : 'Light theme'}
-            className={[
-              'focus-ring pressable flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
-              expanded ? 'justify-start' : 'justify-center px-0',
-            ].join(' ')}
+            className="focus-ring pressable flex min-h-[40px] w-full cursor-pointer items-center justify-start overflow-hidden rounded-[var(--radius-md)] p-0 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
           >
-            <IconSwap iconKey={theme} className="shrink-0">
-              {theme === 'light' ? <MoonIcon size={18} /> : <SunIcon size={18} />}
-            </IconSwap>
-            {expanded && (
-              <>
-                <span className="truncate">{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
+            <span className="inline-flex h-[40px] w-12 shrink-0 items-center justify-center">
+              <IconSwap iconKey={theme}>
+                {theme === 'light' ? <MoonIcon size={18} /> : <SunIcon size={18} />}
+              </IconSwap>
+            </span>
+            <span
+              aria-hidden={!expanded}
+              className={[
+                'flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap pr-3 transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
+                expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+              ].join(' ')}
+            >
+              <span className="truncate">{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
+              <span
+                aria-hidden="true"
+                className="toggle-track ml-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-bg)] p-0.5"
+              >
                 <span
-                  aria-hidden="true"
-                  className="toggle-track ml-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-bg)] p-0.5"
-                >
-                  <span
-                    data-stretching={knobStretching ? 'true' : undefined}
-                    style={{ '--toggle-tx': theme === 'dark' ? '14px' : '0px' } as CSSProperties}
-                    className="toggle-knob block h-3.5 w-3.5 rounded-full bg-[var(--color-primary-strong)]"
-                  />
-                </span>
-              </>
-            )}
+                  data-stretching={knobStretching ? 'true' : undefined}
+                  style={{ '--toggle-tx': theme === 'dark' ? '14px' : '0px' } as CSSProperties}
+                  className="toggle-knob block h-3.5 w-3.5 rounded-full bg-[var(--color-primary-strong)]"
+                />
+              </span>
+            </span>
           </button>
 
           <button
@@ -279,15 +319,20 @@ export function AppShell({
             onClick={onOpenSettings}
             aria-label="Open Settings"
             title={expanded ? undefined : 'Settings'}
-            className={[
-              'focus-ring pressable flex min-h-[40px] cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]',
-              expanded ? 'justify-start' : 'justify-center px-0',
-            ].join(' ')}
+            className="focus-ring pressable flex min-h-[40px] w-full cursor-pointer items-center justify-start overflow-hidden rounded-[var(--radius-md)] p-0 text-sm font-medium text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
           >
-            <span className="inline-flex shrink-0 items-center">
+            <span className="inline-flex h-[40px] w-12 shrink-0 items-center justify-center">
               <SettingsIcon size={18} />
             </span>
-            {expanded && <span>Settings</span>}
+            <span
+              aria-hidden={!expanded}
+              className={[
+                'min-w-0 truncate whitespace-nowrap pr-3 transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none',
+                expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+              ].join(' ')}
+            >
+              Settings
+            </span>
           </button>
         </div>
       </aside>

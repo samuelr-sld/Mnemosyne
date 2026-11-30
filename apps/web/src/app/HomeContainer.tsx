@@ -2,14 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { PRIVACY_CLAIM, PRODUCT_NAME } from './branding';
 import type { HomeContainerProps } from './containerSlots';
 import {
-  Button,
   Chip,
   CodeIcon,
   Composer,
   FileTextIcon,
   LinkIcon,
-  PanelLeftIcon,
-  SidePanel,
   SparklesIcon,
   staggerStyle,
 } from '../components/ui';
@@ -28,14 +25,12 @@ export function HomeContainer({
   initialIntent,
   onConsumeIntent,
   streamSlot,
-  chatHistorySlot,
   captureStreamSlot,
   composerProps,
   onAskSubmit,
 }: HomeContainerProps) {
   const [question, setQuestion] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   const externalOnChange = composerProps?.onChange;
   const externalValue = composerProps?.value;
@@ -165,42 +160,15 @@ export function HomeContainer({
 
   return (
     <div className="mx-auto flex h-full w-full max-w-5xl flex-col">
-      {(chatHistorySlot || onDeviceAI.status === 'needs_download') && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {chatHistorySlot ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={<PanelLeftIcon size={15} />}
-              onClick={() => setHistoryOpen((prev) => !prev)}
-            >
-              {historyOpen ? 'Hide saved chats' : 'Saved chats'}
-            </Button>
-          ) : (
-            <span />
-          )}
-
-          {onDeviceAI.status === 'needs_download' && (
-            <Chip tone="warning" size="sm">
-              Basic privacy active until on-device AI is enabled
-            </Chip>
-          )}
+      {onDeviceAI.status === 'needs_download' && (
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+          <Chip tone="warning" size="sm">
+            Basic privacy active until on-device AI is enabled
+          </Chip>
         </div>
       )}
 
       <div className="flex min-h-0 flex-1 gap-4">
-        {chatHistorySlot && (
-          <SidePanel
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            title="Saved chats"
-            side="left"
-            widthClassName="lg:w-64 lg:rounded-[var(--radius-lg)] lg:border"
-          >
-            {chatHistorySlot}
-          </SidePanel>
-        )}
-
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
             {streamSlot ? (

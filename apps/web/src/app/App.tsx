@@ -319,6 +319,7 @@ export function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
+        sidebarChatsSlot={ask.chatHistorySlot}
       >
         <div
           className={route === 'home' ? 'h-full animate-crossfade-enter' : 'hidden'}
@@ -334,7 +335,6 @@ export function App() {
             onConsumeAskFragment={clearAskFragment}
             captureStreamSlot={homeCaptureSlot}
             streamSlot={ask.streamSlot}
-            chatHistorySlot={ask.chatHistorySlot}
             composerProps={{
               ...ask.composerProps,
               plusMenuOpen,

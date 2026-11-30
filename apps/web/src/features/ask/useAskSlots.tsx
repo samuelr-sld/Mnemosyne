@@ -1081,8 +1081,14 @@ export function useAskSlots({
       activeChatId={activeChatId}
       maxChatTurns={maxChatTurns}
       isLoading={isLoadingChats}
-      onNewChat={handleNewChat}
-      onSelectChat={(id) => void handleOpenChat(id)}
+      onNewChat={() => {
+        handleNewChat();
+        onNavigate('home');
+      }}
+      onSelectChat={(id) => {
+        onNavigate('home');
+        void handleOpenChat(id);
+      }}
       onDeleteChat={(id) => void handleDeleteChat(id)}
     />
   );
