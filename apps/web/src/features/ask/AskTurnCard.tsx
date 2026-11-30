@@ -3,7 +3,7 @@ import type { AskAnswer, Citation, EgressResult, MemoryItem } from '@hybrid/cont
 import type { AppRoute } from '../../app/router';
 import { EgressResultView } from '../../components/EgressGatePreview';
 import { SafeMarkdown } from '../../components/SafeMarkdown';
-import { Button, Chip, Details } from '../../components/ui';
+import { Button, Chip } from '../../components/ui';
 import { formatRanLine } from '../trace/traceHelpers';
 import { TracePanel } from '../trace/TracePanel';
 import type { ImproveWithCloudState } from './askHelpers';
@@ -60,6 +60,10 @@ export function AskTurnCard({
   const citedCount = citations.length || turn.restoredCitationIds.length;
   const hasRestoredAnswer = !turn.localAnswer && turn.restoredAnswerText !== null;
   const reasonId = 'ask-improve-offline-' + turn.id;
+  const traceId = 'ask-trace-' + turn.id;
+  const [showTrace, setShowTrace] = useState(false);
+  // A reopened chat has no trace to show: only where it ran is saved.
+  const hasTrace = Boolean(turn.localAnswer || turn.cloudResult);
   const ranLine = turn.cloudResult
     ? formatRanLine(turn.cloudResult.result)
     : formatRanLine(turn.localAnswer?.inference ?? null, turn.restoredSource);
@@ -116,7 +120,20 @@ export function AskTurnCard({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-[var(--color-text-muted)]">{ranLine}</p>
+          <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
+            <p>{ranLine}</p>
+            {hasTrace && (
+              <button
+                type="button"
+                aria-expanded={showTrace}
+                aria-controls={showTrace ? traceId : undefined}
+                onClick={() => setShowTrace((open) => !open)}
+                className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
+              >
+                {showTrace ? 'Hide trace' : 'Show trace'}
+              </button>
+            )}
+          </div>
           <Button
             variant="secondary"
             size="sm"
@@ -138,39 +155,29 @@ export function AskTurnCard({
           </p>
         )}
 
-        <Details summary="Details">
-          <div className="stagger-details">
-            <p className="font-mono">
-              Turn {turn.turnNumber}
-              {turn.askedAt !== null ? ' | ' + new Date(turn.askedAt).toLocaleTimeString() : ''}
-            </p>
+        {showTrace && hasTrace && (
+          <div id={traceId} className="animate-clip-reveal">
             {turn.cloudResult ? (
-              <div className="mt-2">
-                <TracePanel
-                  title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
-                  inference={turn.cloudResult.result}
-                  previousInference={turn.localAnswer?.inference ?? null}
-                  citationCount={citedCount}
-                  redactedCount={turn.cloudResult.log.redactedCount}
-                  isOffline={isOffline}
-                />
-              </div>
-            ) : turn.localAnswer ? (
-              <div className="mt-2">
+              <TracePanel
+                title={turn.localAnswer || hasRestoredAnswer ? 'Trace: on device, then cloud' : 'Cloud Ask trace'}
+                inference={turn.cloudResult.result}
+                previousInference={turn.localAnswer?.inference ?? null}
+                citationCount={citedCount}
+                redactedCount={turn.cloudResult.log.redactedCount}
+                isOffline={isOffline}
+              />
+            ) : (
+              turn.localAnswer && (
                 <TracePanel
                   title="On-device trace"
                   inference={turn.localAnswer.inference}
                   citationCount={turn.localAnswer.citations.length}
                   isOffline={isOffline}
                 />
-              </div>
-            ) : (
-              <p className="mt-2">
-                This chat was reopened. The saved copy keeps where the answer ran, not its timing or trace.
-              </p>
+              )
             )}
           </div>
-        </Details>
+        )}
       </div>
     </article>
   );

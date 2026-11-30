@@ -285,9 +285,9 @@ export function formatRanLine(
   const source = inference ? inference.inferenceSource : restoredSource;
   const where =
     source === 'ON_DEVICE'
-      ? 'Ran on your device'
+      ? 'On device'
       : source === 'IN_CLOUD'
-        ? 'Ran in cloud'
+        ? 'Cloud'
         : 'Source not reported';
   if (!inference || !Number.isFinite(inference.latencyMs) || inference.latencyMs < 0) {
     return where;
