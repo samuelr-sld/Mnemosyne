@@ -19,6 +19,7 @@ import {
   nextQuestionAfterAskStart,
   OFFLINE_CLOUD_REASON,
   openSavedChat,
+  pendingDecisionsNotice,
   readActiveChatId,
   readAskHistory,
   readAskLimits,
@@ -591,5 +592,12 @@ describe('Ask composer state while running and offline Improve with cloud (S1, S
       disabled: false,
       reason: null,
     });
+  });
+});
+
+describe('pendingDecisionsNotice', () => {
+  it('uses the singular only for one', () => {
+    expect(pendingDecisionsNotice(1)).toBe('1 memory needs your decision');
+    expect(pendingDecisionsNotice(2)).toBe('2 memories need your decision');
   });
 });

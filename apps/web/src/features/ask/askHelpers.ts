@@ -440,3 +440,7 @@ export function buildAnswerAnnouncement(input: {
     input.source === 'IN_CLOUD' ? 'in cloud (IN_CLOUD)' : 'on device (ON_DEVICE)';
   return 'Turn ' + input.turnNumber + ' answered ' + where + ', ' + citePart + '. ' + previewText;
 }
+
+export function pendingDecisionsNotice(count: number): string {
+  return count === 1 ? '1 memory needs your decision' : count + ' memories need your decision';
+}
