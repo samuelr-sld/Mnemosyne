@@ -109,7 +109,7 @@ export function AskTurnCard({
               )
             ) : (
               <p className="text-xs text-[var(--color-text-muted)]">
-                Answered from this chat (no notes cited)
+                No notes cited
               </p>
             )}
           </div>

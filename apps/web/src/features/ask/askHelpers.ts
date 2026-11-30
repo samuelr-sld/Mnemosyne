@@ -459,7 +459,7 @@ export function buildAnswerAnnouncement(input: {
   }
   const citePart =
     input.citationCount === 0 && input.answeredFromChat
-      ? 'answered from this chat (no notes cited)'
+      ? 'no notes cited'
       : input.citationCount === 1
         ? '1 cited chunk'
         : input.citationCount + ' cited chunks';
