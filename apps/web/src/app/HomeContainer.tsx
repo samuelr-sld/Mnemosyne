@@ -193,18 +193,18 @@ export function HomeContainer({
   );
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-5xl flex-col">
+    <div data-full-bleed="true" className="flex h-full w-full flex-col">
       {onDeviceAI.status === 'needs_download' && (
-        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6">
           <Chip tone="warning" size="sm">
             Basic privacy active until on-device AI is enabled
           </Chip>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 gap-4">
+      <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
+          <div data-slot="home-stream" className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6 sm:px-6">
             {streamSlot ? (
               <div className="mx-auto w-full max-w-5xl space-y-4">
                 {captureStreamSlot}
@@ -249,7 +249,7 @@ export function HomeContainer({
             )}
           </div>
 
-          <div className="mx-auto w-full max-w-3xl pt-2">
+          <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-4 sm:px-6">
             <Composer
               {...composerProps}
               inputId={composerProps?.inputId ?? 'ask-question-input'}
