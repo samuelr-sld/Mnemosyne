@@ -62,6 +62,8 @@ export interface AppShellProps {
   route: PrimaryRoute;
   onNavigate: (route: AppRoute) => void;
   inboxStatus: InboxStatus;
+  pendingDecisionsCount?: number;
+  showInbox?: boolean;
   onDeviceAI: OnDeviceAIState;
   isOffline: boolean;
   theme: ThemeMode;
@@ -89,6 +91,8 @@ export function AppShell({
   route,
   onNavigate,
   inboxStatus,
+  pendingDecisionsCount = 0,
+  showInbox,
   onDeviceAI,
   isOffline,
   theme,
@@ -136,8 +140,9 @@ export function AppShell({
     onToggleTheme(event);
   }
 
+  const inboxVisible = showInbox ?? shouldShowInbox(inboxStatus);
   const visibleRoutes = PRIMARY_ROUTES.filter(
-    (item) => item.id !== 'inbox' || shouldShowInbox(inboxStatus)
+    (item) => item.id !== 'inbox' || inboxVisible
   );
 
   return (
@@ -201,8 +206,8 @@ export function AppShell({
                   onClick={() => onNavigate(item.id)}
                   aria-current={active ? 'page' : undefined}
                   aria-label={
-                    item.id === 'inbox' && inboxStatus.pending > 0
-                      ? `${item.label} (${inboxStatus.pending} pending)`
+                    item.id === 'inbox' && pendingDecisionsCount > 0
+                      ? `${item.label} (${pendingDecisionsCount} pending)`
                       : item.label
                   }
                   title={expanded ? undefined : item.label}
@@ -220,9 +225,9 @@ export function AppShell({
                     ].join(' ')}
                   >
                     {renderNavIcon(item.id)}
-                    {!expanded && item.id === 'inbox' && inboxStatus.pending > 0 && (
+                    {!expanded && item.id === 'inbox' && pendingDecisionsCount > 0 && (
                       <span className="tabular-nums absolute top-1.5 right-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-primary-strong)] px-1 text-[10px] font-semibold text-[var(--color-on-primary)]">
-                        {inboxStatus.pending}
+                        {pendingDecisionsCount}
                       </span>
                     )}
                   </span>
@@ -235,7 +240,7 @@ export function AppShell({
                   >
                     {item.label}
                   </span>
-                  {item.id === 'inbox' && inboxStatus.pending > 0 && (
+                  {item.id === 'inbox' && pendingDecisionsCount > 0 && (
                     <span
                       aria-hidden={!expanded}
                       className={[
@@ -243,7 +248,7 @@ export function AppShell({
                         expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
                       ].join(' ')}
                     >
-                      {inboxStatus.pending}
+                      {pendingDecisionsCount}
                     </span>
                   )}
                 </button>

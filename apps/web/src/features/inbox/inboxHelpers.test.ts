@@ -9,10 +9,13 @@ import {
   formatInboxTypeLabel,
   formatPendingBadge,
   formatSiteOrigin,
+  getDecisionTitle,
   getInboxPreviewText,
   normalizeInboxMemories,
   safeReadInboxStatus,
+  safeReadPendingDecisions,
   shouldShowInbox,
+  shouldShowInboxRoute,
 } from './inboxHelpers';
 
 function makeMemory(overrides: Partial<MemoryItem> & { id: string }): MemoryItem {
@@ -197,5 +200,61 @@ describe('inboxHelpers (P2-FE-05)', () => {
     const listed = normalizeInboxMemories(await servicesInstalled.inbox.list());
     expect(listed.length).toBeGreaterThanOrEqual(4);
     expect(listed.slice(0, 2).map((m) => m.id)).toEqual(drained.map((m) => m.id));
+  });
+
+  it('safeReadPendingDecisions, getDecisionTitle, and shouldShowInboxRoute handle edge cases', async () => {
+    expect(await safeReadPendingDecisions({})).toEqual([]);
+    expect(
+      await safeReadPendingDecisions({
+        pendingDecisions: async () => {
+          throw new Error('decisions unavailable');
+        },
+      })
+    ).toEqual([]);
+
+    expect(getDecisionTitle('  Page Title  ', 'Body line')).toBe('Page Title');
+    expect(getDecisionTitle('   ', '\n  First capture line\nSecond line')).toBe(
+      'First capture line'
+    );
+    expect(getDecisionTitle('', 'x'.repeat(90))).toBe('x'.repeat(77) + '...');
+    expect(getDecisionTitle(' ', '\n  ')).toBe('Web capture');
+
+    expect(shouldShowInboxRoute({ installed: false, pending: 0 }, 0)).toBe(false);
+    expect(shouldShowInboxRoute({ installed: false, pending: 0 }, 2)).toBe(true);
+    expect(shouldShowInboxRoute({ installed: true, pending: 0 }, 0)).toBe(true);
+  });
+
+  it('createMockServices().inbox resolves, keeps unlisted findings hidden, preserves flags, and discards with live notifications', async () => {
+    const services = createMockServices();
+    const events: number[] = [];
+    const unsubscribe = services.inbox.subscribe!(() => {
+      events.push(Date.now());
+    });
+
+    const initial = await services.inbox.pendingDecisions!();
+    expect(initial).toHaveLength(2);
+    expect(initial[0].id).toBe('ext-decision-1');
+    expect(initial[1].id).toBe('ext-decision-2');
+    expect(initial[1].flagged).toBe(true);
+    expect(initial[1].findings).toEqual([]);
+
+    // Keep Maria Lopez; omit phone so unlisted finding stays hidden.
+    const saved = await services.inbox.resolve!('ext-decision-1', [
+      { text: 'Maria Lopez', hide: false },
+    ]);
+    expect(saved.id).toBe('ext-decision-1');
+    expect(saved.injectionFlag).toBe(false);
+    expect(String(saved.sanitizedText)).toContain('Maria Lopez');
+    expect(String(saved.sanitizedText)).not.toContain('09170000000');
+
+    const afterResolve = await services.inbox.pendingDecisions!();
+    expect(afterResolve.map((d) => d.id)).toEqual(['ext-decision-2']);
+    expect(events).toHaveLength(1);
+
+    await services.inbox.discard!('ext-decision-2');
+    expect(await services.inbox.pendingDecisions!()).toEqual([]);
+    expect(events).toHaveLength(2);
+
+    unsubscribe();
   });
 });

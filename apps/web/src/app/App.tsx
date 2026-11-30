@@ -21,7 +21,8 @@ import { useBrainSlots } from '../features/constellation/useBrainSlots';
 import {
   SAFE_ABSENT_STATUS,
   safeReadInboxStatus,
-  shouldShowInbox,
+  safeReadPendingDecisions,
+  shouldShowInboxRoute,
 } from '../features/inbox/inboxHelpers';
 import { InboxView } from '../features/inbox/InboxView';
 import { VaultDetailPanel } from '../features/vault/VaultDetailPanel';
@@ -54,6 +55,8 @@ export function App() {
 
   const [inboxStatus, setInboxStatus] = useState<InboxStatus>(SAFE_ABSENT_STATUS);
   const [inboxChecked, setInboxChecked] = useState(false);
+  const [pendingDecisionsCount, setPendingDecisionsCount] = useState(0);
+  const [decisionsChecked, setDecisionsChecked] = useState(false);
   const [focusedMemoryId, setFocusedMemoryId] = useState<string | null>(null);
   const [pendingFocusMemoryId, setPendingFocusMemoryId] = useState<string | null>(null);
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
@@ -163,16 +166,33 @@ export function App() {
         }
       });
     };
+    const syncPendingDecisions = () => {
+      void safeReadPendingDecisions(services.inbox).then((list) => {
+        if (active) {
+          setPendingDecisionsCount(list.length);
+          setDecisionsChecked(true);
+        }
+      });
+    };
     syncInboxStatus();
+    syncPendingDecisions();
     window.addEventListener('focus', syncInboxStatus);
+    window.addEventListener('focus', syncPendingDecisions);
     const unsubscribe = services.memory.subscribe(() => {
       syncInboxStatus();
+      syncPendingDecisions();
       void refreshOnDeviceAI();
     });
+    const unsubscribeInbox =
+      services.inbox.subscribe?.(() => {
+        syncPendingDecisions();
+      }) ?? (() => {});
     return () => {
       active = false;
       window.removeEventListener('focus', syncInboxStatus);
+      window.removeEventListener('focus', syncPendingDecisions);
       unsubscribe();
+      unsubscribeInbox();
     };
   }, [refreshKey, refreshOnDeviceAI]);
 
@@ -180,11 +200,13 @@ export function App() {
     void refreshOnDeviceAI();
   }, [refreshOnDeviceAI, route]);
 
+  const canShowInbox = shouldShowInboxRoute(inboxStatus, pendingDecisionsCount);
+
   useEffect(() => {
-    if (inboxChecked && !shouldShowInbox(inboxStatus) && route === 'inbox') {
+    if (inboxChecked && decisionsChecked && !canShowInbox && route === 'inbox') {
       replaceRoute('home');
     }
-  }, [inboxChecked, inboxStatus, replaceRoute, route]);
+  }, [canShowInbox, decisionsChecked, inboxChecked, replaceRoute, route]);
 
   const consumePendingFocus = useCallback(() => {
     setPendingFocusMemoryId(null);
@@ -333,6 +355,8 @@ export function App() {
         route={route}
         onNavigate={handleNavigate}
         inboxStatus={inboxStatus}
+        pendingDecisionsCount={pendingDecisionsCount}
+        showInbox={canShowInbox}
         onDeviceAI={onDeviceAI}
         isOffline={isOffline}
         theme={theme}
@@ -405,7 +429,7 @@ export function App() {
           </div>
         )}
 
-        {route === 'inbox' && shouldShowInbox(inboxStatus) && (
+        {route === 'inbox' && canShowInbox && (
           <div className="h-full min-h-0 animate-crossfade-enter">
             <InboxView
               refreshKey={refreshKey}
