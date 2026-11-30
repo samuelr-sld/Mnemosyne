@@ -155,7 +155,7 @@ describe('EgressService.edit and approve', () => {
   describe('chat history (contract change 004)', () => {
     const name = 'Maria Santos';
     const turn = (question: string, answer: string) => ({ question, answer, citationIds: [] as string[], source: 'ON_DEVICE' as const });
-    const chatOf = (turns: () => ReturnType<typeof turn>[]) => () => ({ earlier: turns(), before: turns, assertRoom: () => {}, record: async () => {} });
+    const chatOf = (turns: () => ReturnType<typeof turn>[]) => () => ({ earlier: turns(), talk: turns(), before: turns, assertRoom: () => {}, record: async () => {} });
     const seesName = async (p: string) =>
       JSON.stringify({ entities: p.includes(name) ? [{ text: name, category: 'person_name' }] : [] });
 
@@ -279,7 +279,7 @@ describe('EgressService.edit and approve', () => {
       const p = await ready(egress, { purpose: 'cloud_ask', prompt: 'Summarize everything so far.', memoryIds: [] });
       expect(p.payload.startsWith('Earlier in this chat:')).toBe(true);
       expect(p.payload).toContain('Current question:\nSummarize everything so far.');
-      expect(p.payload).toContain('neither your notes nor this chat have it');
+      expect(p.payload).toContain('have a normal conversation');
       expect(p.payload).not.toContain(maria);
       expect(p.payload).not.toContain(email);
       await egress.approve(p.draftId);
@@ -287,6 +287,11 @@ describe('EgressService.edit and approve', () => {
       expect(await db.egressLogs.count()).toBe(2);
       expect(ask.history().map((x) => x.question)).toEqual(['who owns the deploy?']);
       expect((await ask.openChat(ask.activeChatId()!)).turns.at(-1)).toMatchObject({ question: 'Summarize everything so far.', citationIds: [] });
+      // The uncited turn is carried into a cloud ask with no notes, and not into one with notes.
+      const talk = await ready(egress, { purpose: 'cloud_ask', prompt: 'thanks', memoryIds: [] });
+      expect(talk.payload).toContain('Q: (most recent) Summarize everything so far.');
+      const noted = await ready(egress, { purpose: 'cloud_ask', prompt: 'and the deploy?', memoryIds: [m.id] });
+      expect(noted.payload).not.toContain('Summarize everything');
     });
 
     it('adds no instruction to a cloud ask with no notes and no history, or to synthesis', async () => {
