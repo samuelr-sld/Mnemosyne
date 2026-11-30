@@ -95,40 +95,41 @@ export function AskTurnCard({
             {turn.cloudResult && (
               <EgressResultView result={turn.cloudResult} isOffline={isOffline} showTrace={false} />
             )}
-
-            {citedCount > 0 || !turn.answeredFromChat ? (
-              (citedCount > 0 || turn.localAnswer) && (
-                <CitedChunksList
-                  citations={citations}
-                  restoredMemoryIds={citations.length === 0 ? turn.restoredCitationIds : []}
-                  memoryById={memoryById}
-                  memoriesLoaded={memoriesLoaded}
-                  onNavigate={onNavigate}
-                  onOpenMemory={onOpenMemory}
-                />
-              )
-            ) : (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                No notes cited
-              </p>
-            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-text-muted)]">
           <p>{ranLine}</p>
           {hasTrace && (
-            <button
-              type="button"
-              aria-expanded={showTrace}
-              aria-controls={showTrace ? traceId : undefined}
-              onClick={() => setShowTrace((open) => !open)}
-              className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
-            >
-              {showTrace ? 'Hide trace' : 'Show trace'}
-            </button>
+            <>
+              <span aria-hidden="true">{'\u00B7'}</span>
+              <button
+                type="button"
+                aria-expanded={showTrace}
+                aria-controls={showTrace ? traceId : undefined}
+                onClick={() => setShowTrace((open) => !open)}
+                className="focus-ring min-h-[24px] cursor-pointer rounded-[var(--radius-sm)] underline underline-offset-2 hover:text-[var(--color-text)]"
+              >
+                {showTrace ? 'Hide trace' : 'Show trace'}
+              </button>
+            </>
           )}
         </div>
+
+        {citedCount > 0 || !turn.answeredFromChat ? (
+          (citedCount > 0 || turn.localAnswer) && (
+            <CitedChunksList
+              citations={citations}
+              restoredMemoryIds={citations.length === 0 ? turn.restoredCitationIds : []}
+              memoryById={memoryById}
+              memoriesLoaded={memoriesLoaded}
+              onNavigate={onNavigate}
+              onOpenMemory={onOpenMemory}
+            />
+          )
+        ) : (
+          <p className="text-xs text-[var(--color-text-muted)]">No notes cited</p>
+        )}
 
         {showTrace && hasTrace && (
           <div id={traceId} className="animate-clip-reveal space-y-2">

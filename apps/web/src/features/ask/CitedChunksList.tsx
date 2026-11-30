@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import type { Citation, MemoryItem } from '@hybrid/contracts';
 import type { AppRoute } from '../../app/router';
-import { Button, Details, formatSourceTypeLabel } from '../../components/ui';
+import { Button, Details } from '../../components/ui';
 import { setMoveOrigin } from '../constellation/sharedMove';
 import {
   enrichCitations,
-  formatSourceDetailMeta,
   getCitedNoteTitle,
   needsSourcePassageExpand,
 } from './askHelpers';
@@ -56,17 +55,9 @@ export function CitedChunksList({
   function renderTitleHeader(memoryId: string) {
     const mem = memoryById.get(memoryId);
     const title = getCitedNoteTitle(mem, memoriesLoaded);
-    const meta = mem
-      ? formatSourceDetailMeta(formatSourceTypeLabel(mem.type), mem.protection)
-      : memoriesLoaded
-        ? 'No longer saved'
-        : '';
 
     return (
-      <div
-        className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
-        onClickCapture={(e) => setMoveOrigin(e.currentTarget)}
-      >
+      <div onClickCapture={(e) => setMoveOrigin(e.currentTarget)}>
         {mem && onOpenMemory ? (
           <button
             type="button"
@@ -78,7 +69,6 @@ export function CitedChunksList({
         ) : (
           <span className="text-xs font-medium text-[var(--color-text)]">{title}</span>
         )}
-        {meta && <span className="text-[11px] text-[var(--color-text-muted)]">{meta}</span>}
       </div>
     );
   }

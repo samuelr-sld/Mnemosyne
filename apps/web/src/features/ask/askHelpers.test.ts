@@ -9,7 +9,6 @@ import {
   enrichCitations,
   formatChatUpdatedAt,
   formatCitationScore,
-  formatSourceDetailMeta,
   getAskComposerState,
   getCitedNoteTitle,
   hasPriorGroundedTurn,
@@ -597,7 +596,7 @@ describe('pendingDecisionsNotice', () => {
 });
 
 describe('Source details plain formatting helpers', () => {
-  it('formats note titles, deleted/loading fallbacks, meta lines, and Show more thresholds', () => {
+  it('formats note titles, deleted/loading fallbacks, and Show more thresholds', () => {
     const seeds = createInitialSeedRecords();
     const note = seeds[0];
 
@@ -605,9 +604,6 @@ describe('Source details plain formatting helpers', () => {
     expect(getCitedNoteTitle({ ...note, title: '   ' }, true)).toBe('Untitled note');
     expect(getCitedNoteTitle(undefined, true)).toBe('Deleted note');
     expect(getCitedNoteTitle(undefined, false)).toBe('Loading note...');
-
-    expect(formatSourceDetailMeta('Note', 'full')).toBe('Note \u00B7 Full privacy');
-    expect(formatSourceDetailMeta('Code', 'rules_only')).toBe('Code \u00B7 Basic privacy');
 
     expect(needsSourcePassageExpand('')).toBe(false);
     expect(needsSourcePassageExpand('One short line.')).toBe(false);

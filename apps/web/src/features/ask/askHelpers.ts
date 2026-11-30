@@ -419,14 +419,6 @@ export function pendingDecisionsNotice(count: number): string {
   return count === 1 ? '1 memory needs your decision' : count + ' memories need your decision';
 }
 
-export function formatSourceDetailMeta(
-  typeLabel: string,
-  protection: MemoryItem['protection']
-): string {
-  const privacy = protection === 'full' ? 'Full privacy' : 'Basic privacy';
-  return typeLabel + ' \u00B7 ' + privacy;
-}
-
 export function getCitedNoteTitle(memory: MemoryItem | undefined, memoriesLoaded: boolean): string {
   if (memory) {
     return memory.title.trim() || 'Untitled note';
