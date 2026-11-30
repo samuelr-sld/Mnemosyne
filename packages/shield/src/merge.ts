@@ -34,10 +34,14 @@ export interface RulesResult {
   injection: RawResult['injection'];
 }
 
-export function findRules(text: string): RulesResult {
-  const raw = scanRaw(text);
+export function findRules(text: string, reservedMail = false): RulesResult {
+  const raw = scanRaw(text, reservedMail);
   return { findings: mergeFindings(raw.findings), injection: raw.injection };
 }
+
+// For the user's own text (saving a note, building a cloud payload): also reports addresses at the reserved documentation
+// domains. findRules skips those so that code and docs samples do not count as findings (evaluation, extension guard).
+export const findPrivate = (text: string): RulesResult => findRules(text, true);
 
 // Replaces each merged finding with the placeholder chosen by placeholderFor(finding, matchedText).
 // The caller owns the registry: it can resolve placeholders first (one Dexie transaction, G3) and pass a sync lookup.

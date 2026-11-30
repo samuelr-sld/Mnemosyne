@@ -11,7 +11,7 @@ import type {
   RehydratedText,
   SanitizedText,
 } from '@hybrid/contracts';
-import { choiceKey, findRules, keptIn, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
+import { choiceKey, findPrivate, keptIn, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb } from '../memory/db';
 import { CLOUD_VAULT_NOTES, clockLine, coverageNote, latestMark, NOTES_EXIST, type ChatSnapshot } from './askService';
 import { isConstraint, resolvePlaceholders } from '../memory/ingest';
@@ -88,11 +88,11 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
     }
   }
 
-  const redactRules = (text: string) => scrub(text, mergeFindings(findRules(text).findings), valueIn(text));
+  const redactRules = (text: string) => scrub(text, mergeFindings(findPrivate(text).findings), valueIn(text));
 
   // Nano findings on raw text come back as defs, not redactions. Spans the rules already cover are dropped.
   async function softDefs(text: string): Promise<Def[]> {
-    const findings = mergeFindings(findRules(text).findings);
+    const findings = mergeFindings(findPrivate(text).findings);
     const pass = await nanoPass(text, nano); // never throws; available is false when the model could not be called
     return pass.findings
       .filter((n) => !findings.some((r) => n.start < r.end && r.start < n.end))
@@ -203,7 +203,7 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
       // Pre-redacted soft values (account ids) are replaced in the same pass.
       const isKept = keptIn(assembled, kept);
-      const ruled = findRules(assembled).findings;
+      const ruled = findPrivate(assembled).findings;
       // Left alone: placeholders (a value such as "API" inside [API_KEY_1]) and values the user chose to keep.
       const placed = [
         ...[...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length })),

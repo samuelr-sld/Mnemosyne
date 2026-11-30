@@ -1,5 +1,5 @@
 import type { CaptureProgress, Finding, MemoryType, Provenance } from '@hybrid/contracts';
-import { findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
+import { findPrivate, findRules, labelFor, mergeFindings, mintSanitized, redact } from '@hybrid/shield';
 import type { HybridDb, StoredMemory, StoredSuggestion } from './db';
 import type { Embed } from './embedClient';
 import { collapse, nanoPass, type NanoPassResult, type NanoRun, type NanoStats } from './nanoPass';
@@ -86,7 +86,7 @@ export async function ingest(
 ): Promise<IngestResult> {
   const { text } = input;
   onProgress?.({ stage: 'rules' });
-  const rules = findRules(text);
+  const rules = findPrivate(text);
   const pass = scanned ?? (await nanoPass(text, nano, (done, total) => onProgress?.({ stage: 'nano', done, total })));
   const { findings, valueOf, suggestions } = analyze(text, rules, pass);
 

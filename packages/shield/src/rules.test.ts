@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRules } from './merge';
+import { findPrivate, findRules } from './merge';
 import { FAKE } from './fixtures';
 
 // [category, matched text] for every merged finding, in order.
@@ -307,5 +307,21 @@ describe('tuning: other false-positive classes', () => {
   it('does not read an institution as a person with an affiliation', () => {
     expect(hits('Central Bank of the Philippines and National Museum of Fine Arts')).toEqual([]);
     expect(cats('Juan Dela Cruz of Acme')).toEqual(['name_with_affiliation']);
+  });
+});
+
+describe('findPrivate (the app’s own scan of saved notes and cloud payloads)', () => {
+  it('also reports reserved documentation domains, which findRules keeps skipping', () => {
+    const text = 'write to juan.test@example.com or ana@mail.example.org';
+    expect(findRules(text).findings).toEqual([]);
+    expect(findPrivate(text).findings.map((f) => [f.category, text.slice(f.start, f.end)])).toEqual([
+      ['email', 'juan.test@example.com'],
+      ['email', 'ana@mail.example.org'],
+    ]);
+  });
+
+  it('does not read a landmark "of the" phrase as a person with an affiliation, but still reads a person', () => {
+    expect(findRules('The Banaue Rice Terraces of the Philippine Cordilleras were carved by hand.').findings).toEqual([]);
+    expect(findRules('We met Juan Cruz of the Finance Office.').findings.map((f) => f.category)).toEqual(['name_with_affiliation']);
   });
 });
