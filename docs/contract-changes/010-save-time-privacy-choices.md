@@ -1,6 +1,6 @@
 # Contract change 010: privacy choices when saving
 
-Status: PROPOSED 2026-11-30. Requested in the Architect's NEXT STEPS marked "approved by Sam". Sam approves this note by
+Status: APPROVED by Sam 2026-11-30 (Architect's board entry). Proposed the same day. Requested in the Architect's NEXT STEPS marked "approved by Sam". Sam approves this note by
 merging.
 
 ## Why

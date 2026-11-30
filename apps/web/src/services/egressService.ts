@@ -179,14 +179,17 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
       for (const d of [...questionDefs, ...memories.flatMap((m) => (m.suggestions ?? []).filter((s) => s.status === 'pending').map((s) => ({ value: s.value, category: s.category })))]) {
         if (!defs.some((x) => x.category === d.category && x.value.toLowerCase() === d.value.toLowerCase())) defs.push(d);
       }
-      // With history in the payload, every value already in the registry (accepted in the Vault, or removed in an earlier
-      // gate) is pre-redacted under its registry alias, whether or not Nano saw it this time. The drawer can undo it.
+      // In a cloud ask, or with history in the payload, every value already in the registry (hidden at save, accepted in the
+      // Vault, or removed in an earlier gate) is pre-redacted under its registry alias, whether or not Nano saw it this time.
       // Contract change 010: what the user chose to keep in an attached memory was answered at save time, so it is not
       // redacted, suggested or pre-redacted again here.
       const kept = memories.flatMap((m) => m.kept ?? []);
       const keptKeys = new Set(kept.map(choiceKey));
       const known = new Set<Def>();
-      if (turns.length) {
+      // A cloud ask is sent with no approval step (contract change 011), so whatever the user was never asked about is
+      // hidden by default: every Nano finding on the question and history, and every unanswered one in the notes.
+      const hideByDefault = req.purpose === 'cloud_ask';
+      if (turns.length || hideByDefault) {
         for (const row of await db.entities.toArray()) {
           if (!findOccurrences(assembled, row.value).length) continue;
           let def = defs.find((x) => x.value.toLowerCase() === row.value.toLowerCase());
@@ -195,16 +198,21 @@ export function createEgressService({ db, nano, runCloud, rehydrate, chat, warm,
         }
       }
       for (let i = defs.length - 1; i >= 0; i--) if (keptKeys.has(choiceKey(defs[i].value))) defs.splice(i, 1);
-      const isPre = (d: Def) => PRE_REDACT.has(d.category) || known.has(d);
+      const isPre = (d: Def) => hideByDefault || PRE_REDACT.has(d.category) || known.has(d);
       // Final rules pass over the assembled payload (G6): stored text may predate a rule, so anything left is replaced too.
       // Pre-redacted soft values (account ids) are replaced in the same pass.
-      const placed = [...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+      const isKept = keptIn(assembled, kept);
+      const ruled = findRules(assembled).findings;
+      // Left alone: placeholders (a value such as "API" inside [API_KEY_1]) and values the user chose to keep.
+      const placed = [
+        ...[...assembled.matchAll(PLACEHOLDER)].map((m) => ({ start: m.index, end: m.index + m[0].length })),
+        ...ruled.filter(isKept),
+      ];
       const preSpans: Finding[] = defs
         .filter(isPre)
         .flatMap((d) => findOccurrences(assembled, d.value).map((h) => ({ ...h, category: d.category, tier: 'soft' as const, source: 'nano' as const })))
-        .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end)); // a value such as "API" inside [API_KEY_1]
-      const isKept = keptIn(assembled, kept);
-      const left = mergeFindings([...findRules(assembled).findings.filter((f) => !isKept(f)), ...preSpans]);
+        .filter((s) => !placed.some((p) => s.start < p.end && p.start < s.end));
+      const left = mergeFindings([...ruled.filter((f) => !isKept(f)), ...preSpans]);
       const final = left.length ? await scrub(assembled, left, valueIn(assembled), false) : assembled; // the parts are already escaped
       for (const d of defs.filter(isPre)) {
         d.placeholder = (await db.entities.where('value').equalsIgnoreCase(d.value).first())?.placeholder;
