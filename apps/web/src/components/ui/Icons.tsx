@@ -281,3 +281,23 @@ export function InfoIcon({ size = 18, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function CheckSquareIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+      <path d="m8.2 12.2 2.5 2.5 5.1-5.2" />
+    </svg>
+  );
+}
+
+export function MaximizeIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 3.5H5A1.5 1.5 0 0 0 3.5 5v3" />
+      <path d="M16 3.5h3A1.5 1.5 0 0 1 20.5 5v3" />
+      <path d="M8 20.5H5A1.5 1.5 0 0 1 3.5 19v-3" />
+      <path d="M16 20.5h3a1.5 1.5 0 0 0 1.5-1.5v-3" />
+    </svg>
+  );
+}

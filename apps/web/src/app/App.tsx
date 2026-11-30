@@ -8,6 +8,7 @@ import {
 import type { InboxStatus } from '@hybrid/contracts';
 import { EvalSlideModal } from '../components/EvalSlideModal';
 import {
+  Button,
   CodeIcon,
   FileTextIcon,
   LinkIcon,
@@ -361,6 +362,13 @@ export function App() {
               onDeviceAI={onDeviceAI}
               constellationSlot={brain.constellationSlot}
               listSlot={brainListSlot}
+              toolbarSlot={
+                brainView === 'list' && selectedMemoryIds.length > 0 ? (
+                  <Button variant="secondary" size="sm" onClick={brain.openSynthesize}>
+                    Synthesize or Safe Copy ({selectedMemoryIds.length})
+                  </Button>
+                ) : undefined
+              }
               detailPanelSlot={
                 brainView === 'constellation' && focusedMemoryId !== null ? (
                   <VaultDetailPanel

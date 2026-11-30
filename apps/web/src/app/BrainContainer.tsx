@@ -12,7 +12,6 @@ export function BrainContainer({
   onViewModeChange,
   focusedMemoryId,
   onFocusMemory,
-  selectedMemoryIds,
   initialIntent,
   onConsumeIntent,
   isOffline,
@@ -87,11 +86,6 @@ export function BrainContainer({
 
         <div className="flex flex-wrap items-center gap-2">
           {toolbarSlot}
-          {selectedMemoryIds.length > 0 && (
-            <Chip tone="accent" size="md" className="tabular-nums">
-              {selectedMemoryIds.length} selected
-            </Chip>
-          )}
           {isOffline && (
             <Chip tone="warning" size="sm">
               Offline (cloud synthesis paused)

@@ -18,6 +18,7 @@ export interface BrainSlotsProps {
 export interface BrainSlots {
   constellationSlot: ReactNode; // the legend is part of it, because it names this graph's topics
   synthesizeBarSlot: ReactNode;
+  openSynthesize: () => void;
 }
 
 /** Brain's FE-2 slots. The selection is App's state, so the map, the list and the Synthesize bar share it. */
@@ -47,7 +48,7 @@ export function useBrainSlots({
         onNavigate={onNavigate}
       />
     ),
-    synthesizeBarSlot: (
+    synthesizeBarSlot: synthesizeOpen ? (
       <SynthesizeView
         refreshKey={refreshKey}
         isOffline={isOffline}
@@ -57,6 +58,7 @@ export function useBrainSlots({
         open={synthesizeOpen}
         onOpenChange={setSynthesizeOpen}
       />
-    ),
+    ) : null,
+    openSynthesize: () => setSynthesizeOpen(true),
   };
 }

@@ -18,11 +18,13 @@ import type { AppRoute } from '../../app/router';
 import { useServices } from '../../app/services';
 import {
   Button,
+  CheckSquareIcon,
   Chip,
   Details,
+  MaximizeIcon,
   MOTION_DURATIONS,
   prefersReducedMotion,
-  staggerStyle,
+  RefreshIcon,
 } from '../../components/ui';
 import { ConstellationLegend } from './ConstellationLegend';
 import {
@@ -583,7 +585,14 @@ export function ConstellationView({
 
   return (
     // Without onOpenMemory this is App.tsx's old form, framed in a fixed dark panel.
-    <div data-theme={onOpenMemory ? undefined : 'dark'} className="space-y-3 tabular-nums">
+    <div
+      data-theme={onOpenMemory ? undefined : 'dark'}
+      className={
+        onOpenMemory
+          ? 'flex h-full min-h-[360px] flex-col space-y-3 tabular-nums'
+          : 'space-y-3 tabular-nums'
+      }
+    >
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
@@ -633,7 +642,7 @@ export function ConstellationView({
         data && (
           <>
             {/* No box of its own: the graph is drawn on whatever is behind it. The controls float over it. */}
-            <div className="relative">
+            <div className={onOpenMemory ? 'relative min-h-[360px] flex-1' : 'relative'}>
               <div
                 ref={containerRef}
                 onPointerDownCapture={(e) => {
@@ -682,7 +691,7 @@ export function ConstellationView({
                     reheatForCursor();
                   }
                 }}
-                className={CANVAS_HEIGHT_CLASS + ' overflow-hidden'}
+                className={(onOpenMemory ? 'h-full min-h-[360px]' : CANVAS_HEIGHT_CLASS) + ' overflow-hidden'}
               >
                 <Suspense
                   fallback={
@@ -753,29 +762,47 @@ export function ConstellationView({
 
               <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3">
                 <div className="flex min-h-0 flex-1 flex-wrap items-start justify-between gap-2">
-            <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
-              {onSelectedMemoryIdsChange && (
-                <Button
-                  variant={selectMode ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-pressed={selectMode}
-                  title="Shift or Ctrl and click also selects"
-                  onClick={() => setSelectMode((prev) => !prev)}
-                >
-                  Select notes
-                </Button>
-              )}
+            <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-1.5">
               {onSynthesize && selectedMemoryIds.length > 0 && (
                 <Button variant="secondary" size="sm" onClick={onSynthesize}>
                   Synthesize or Safe Copy ({selectedMemoryIds.length})
                 </Button>
               )}
-              <Button variant="secondary" size="sm" onClick={() => void loadGraph()}>
-                Refresh
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => fitConstellationView(300)}>
-                Fit view
-              </Button>
+              {onSelectedMemoryIdsChange && (
+                <button
+                  type="button"
+                  aria-label="Select notes"
+                  aria-pressed={selectMode}
+                  title="Select notes (Shift or Ctrl + click also selects)"
+                  onClick={() => setSelectMode((prev) => !prev)}
+                  className={
+                    'focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent transition-colors ' +
+                    (selectMode
+                      ? 'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)] hover:bg-[var(--color-primary-strong-hover)]'
+                      : 'bg-transparent text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]')
+                  }
+                >
+                  <CheckSquareIcon size={16} />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Refresh"
+                title="Refresh"
+                onClick={() => void loadGraph()}
+                className="focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]"
+              >
+                <RefreshIcon size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Fit view"
+                title="Fit view"
+                onClick={() => fitConstellationView(300)}
+                className="focus-ring pressable inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface)]/80 hover:text-[var(--color-text)]"
+              >
+                <MaximizeIcon size={16} />
+              </button>
             </div>
 
             {activeNode && (
@@ -839,69 +866,6 @@ export function ConstellationView({
                   <div className="pointer-events-auto shrink-0">
                     <ConstellationLegend groups={topics.groups} />
                   </div>
-            {/* Keyboard and screen reader equivalent of the canvas. */}
-            <Details
-              className="pointer-events-auto w-full min-w-0 max-w-sm !bg-[var(--color-surface-elevated)]"
-              summary={'All notes (' + data.nodes.length + ')'}
-              badge={summary.highlightedCount > 0 ? <Chip tone="accent">{summary.highlightedCount} cited</Chip> : undefined}
-            >
-              <ul aria-label="Constellation node directory" className="max-h-64 space-y-1 overflow-y-auto">
-                {data.nodes.map((node, rowIndex) => {
-                  const privacy = privacyById.get(node.id);
-                  const topic = topics.groups.find((g) => g.index === topics.topicById.get(node.id));
-                  return (
-                    <li key={node.id} className="stagger-row flex items-center gap-2" style={staggerStyle(rowIndex)}>
-                      {onSelectedMemoryIdsChange && (
-                        <input
-                          type="checkbox"
-                          className="focus-ring h-4 w-4 shrink-0"
-                          aria-label={'Select ' + node.label}
-                          checked={selectedSet.has(node.id)}
-                          onChange={() => toggleSelected(node.id)}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        aria-current={node.id === activeNodeId ? 'true' : undefined}
-                        onClick={() => openNode(node.id)}
-                        className={
-                          'focus-ring flex min-h-[40px] min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-x-3 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-[var(--color-surface-hover)]' +
-                          (node.id === activeNodeId ? ' bg-[var(--color-accent-tint)] font-semibold' : '')
-                        }
-                      >
-                        <span className="min-w-0 truncate text-sm text-[var(--color-text)]">{node.label}</span>
-                        <span className="text-xs">
-                          {[
-                            topic && 'Topic: ' + topic.name,
-                            PRIVACY_RING_LABEL[privacy?.ring ?? 'unknown'],
-                            privacy?.flagged && 'Flagged',
-                            activeHighlightedSet.has(node.id) && 'Cited',
-                          ]
-                            .filter(Boolean)
-                            .join(', ')}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            {summary.nodeCount === 1 ? (
-              <p className="mt-2">
-                Save one more memory to see how notes connect.
-              </p>
-            ) : (
-              summary.isolatedCount > 0 && (
-                <p className="mt-2">
-                  {summary.isolatedCount} note{summary.isolatedCount === 1 ? ' is' : 's are'} not
-                  connected yet.
-                </p>
-              )
-            )}
-
-              <p className="mt-2">
-                {summary.nodeCount} nodes, {summary.linkCount} links
-              </p>
-            </Details>
                 </div>
               </div>
             </div>
